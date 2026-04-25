@@ -16,6 +16,9 @@ steps:
       - 'beauty-persona-api'
       - '--image=us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$COMMIT_SHA'
       - '--region=us-east1'
+      - '--allow-unauthenticated'
+      - '--set-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT,MOCK_AI=true'
+      - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest'
       - '--quiet'
 
 images:
