@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "bundles": [
+    {
+      "id": "psr_hlh",
+      "title": "Editorial Classic",
+      "subtitle": "The precise statement, polished edges",
+      "aboutYou": "You lead with a clear statement, drawn in sharp lines and polished to a finish. Cool classic red lips, refined taupe-rose brown eyes, sculpted satin skin — every element considered, nothing accidental.",
+      "focus": [
+        {
+          "icon": "brush",
+          "label": "Lips",
+          "detail": "Classic Cool Red Luxe"
+        },
+        {
+          "icon": "palette",
+          "label": "Eyes",
+          "detail": "Refined Taupe-Rose Brown"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Sculpted Satin Flush"
+        },
+        {
+          "icon": "architecture",
+          "label": "Brows",
+          "detail": "Sculpted Defined"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_llh",
+      "title": "Quiet Luxury",
+      "subtitle": "Restrained polish, sharp intellect",
+      "aboutYou": "Your beauty whispers. Restrained, sharp, and meticulously polished — sculpted nude lips, taupe-bronze rose-brown eyes, polished satin skin. Nothing loud, nothing casual; quietly expensive by design.",
+      "focus": [
+        {
+          "icon": "brush",
+          "label": "Lips",
+          "detail": "Sculpted Nude"
+        },
+        {
+          "icon": "palette",
+          "label": "Eyes",
+          "detail": "Taupe-Bronze Rose-Brown"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Polished Satin"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Feathery Natural"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_lhh",
+      "title": "Polished Romantic",
+      "subtitle": "Soft-focus, quietly luminous",
+      "aboutYou": "You glow in soft-focus, dewy, and deliberately polished beauty. Layered cool pink eyes, rosy pink-nude lips, luminous polished skin — romantic without being loud, refined without being severe.",
+      "focus": [
+        {
+          "icon": "drop",
+          "label": "Lips",
+          "detail": "Rosy Pink-Nude"
+        },
+        {
+          "icon": "palette",
+          "label": "Eyes",
+          "detail": "Layered Cool Pink"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Luminous Polished Flush"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Soft Defined"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_hhh",
+      "title": "Radiant Heiress",
+      "subtitle": "Main-character dewy glow",
+      "aboutYou": "You carry the main-character glow. Visible, soft, and fully polished — champagne-gold sparkle eyes, glossy warm nude lips, sharp lifted liner, luminous satin-glow skin. The whole room knows you are here.",
+      "focus": [
+        {
+          "icon": "drop",
+          "label": "Lips",
+          "detail": "Glossy Warm Nude"
+        },
+        {
+          "icon": "sparkle",
+          "label": "Eyes",
+          "detail": "Champagne-Gold Sparkle"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Luminous Satin-Glow"
+        },
+        {
+          "icon": "brush",
+          "label": "Brows",
+          "detail": "Sharp Lifted Groomed"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_lhl",
+      "title": "Soft Ingénue",
+      "subtitle": "Blurred, unforced, gentle",
+      "aboutYou": "You're most yourself in gentle, soft, unforced beauty. Natural flushed pink lips, soft organic brows, petal-toned eyes, breathable satin skin. Nothing sharpened, nothing performed — just a romantic ease.",
+      "focus": [
+        {
+          "icon": "blur",
+          "label": "Lips",
+          "detail": "Natural Flushed Pink"
+        },
+        {
+          "icon": "palette",
+          "label": "Eyes",
+          "detail": "Soft Petal-Toned"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Breathable Satin Flush"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Soft Organic Flow"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_lll",
+      "title": "Cool Purist",
+      "subtitle": "Oxygen clean, barely-there neutrals",
+      "aboutYou": "You lean into beauty that steps out of the way. Restrained, cool, and deliberately unfussed — silk-satin oxygen skin, lifted clean lashes, milk-tea neutral tones. Minimal on purpose, not by default.",
+      "focus": [
+        {
+          "icon": "drop",
+          "label": "Lips",
+          "detail": "Milk-Tea Neutral"
+        },
+        {
+          "icon": "line",
+          "label": "Eyes",
+          "detail": "Lifted Clean Lashes"
+        },
+        {
+          "icon": "heart",
+          "label": "Cheeks",
+          "detail": "Oxygen Silk-Satin"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Natural Soft"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_hll",
+      "title": "Graphic Rebel",
+      "subtitle": "Bold, sharp, rule-breaking",
+      "aboutYou": "Your beauty is bold, sharp, and rule-breaking. A graphic eye line, a saturated lip, an asymmetric accent — you'd rather look striking than polished. Rules are a starting point.",
+      "focus": [
+        {
+          "icon": "brush",
+          "label": "Lips",
+          "detail": "Saturated Matte Statement"
+        },
+        {
+          "icon": "line",
+          "label": "Eyes",
+          "detail": "Sharp Graphic Winged Liner"
+        },
+        {
+          "icon": "sculpt",
+          "label": "Cheeks",
+          "detail": "Raw Matte-Natural"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Brushed-Up Natural"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    },
+    {
+      "id": "psr_hhl",
+      "title": "Golden It-Girl",
+      "subtitle": "Sun-warmed, playful, casual",
+      "aboutYou": "You radiate playful warmth — visible, soft, and casually undone. Silk-satin fresh skin, sun-warmed peach-apricot flush, soft freckles, clean lifted lashes. Bold enough to notice, gentle enough to feel unposed.",
+      "focus": [
+        {
+          "icon": "drop",
+          "label": "Lips",
+          "detail": "Natural Nude-Peach"
+        },
+        {
+          "icon": "line",
+          "label": "Eyes",
+          "detail": "Clean Lifted Lashes"
+        },
+        {
+          "icon": "sun",
+          "label": "Cheeks",
+          "detail": "Sun-Warmed Peach-Apricot"
+        },
+        {
+          "icon": "feather",
+          "label": "Brows",
+          "detail": "Soft Bushy Natural"
+        }
+      ],
+      "picks": [],
+      "imagePrompt": ""
+    }
+  ]
+}

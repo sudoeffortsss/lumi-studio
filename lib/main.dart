@@ -1,0 +1,163 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'app/data/api_client.dart';
+import 'app/data/archetype_repository.dart';
+import 'app/data/env.dart';
+import 'app/data/sources/remote_archetype_source.dart';
+import 'app/screens/splash_screen.dart';
+import 'app/state/generations_store.dart';
+import 'app/state/profile_store.dart';
+import 'app/state/results_store.dart';
+import 'app/ui/generation_banner.dart';
+import 'app/ui/tokens.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+  ));
+
+  await Supabase.initialize(
+    url: Env.supabaseUrl,
+    anonKey: Env.supabaseAnonKey,
+  );
+
+  // Reuse any stored session across restarts; if expired, refresh via the
+  // stored refresh_token; if that fails (or there's no session at all),
+  // sign in anonymously. This gives every user a stable auth.users row so
+  // the backend can attribute quiz history and generations to them, and
+  // guarantees the first API call goes out with a live JWT.
+  final auth = Supabase.instance.client.auth;
+  final session = auth.currentSession;
+  if (session == null) {
+    try {
+      await auth.signInAnonymously();
+    } catch (e) {
+      debugPrint('signInAnonymously failed: $e — app still runs on seed data');
+    }
+  } else if (session.isExpired) {
+    try {
+      await auth.refreshSession();
+    } catch (e) {
+      debugPrint('refreshSession failed: $e — falling back to new anon signin');
+      try {
+        await auth.signOut();
+        await auth.signInAnonymously();
+      } catch (e) {
+        debugPrint('anon re-signin failed: $e — app still runs on seed data');
+      }
+    }
+  }
+
+  runApp(const BeautyPersonaApp());
+}
+
+class BeautyPersonaApp extends StatefulWidget {
+  const BeautyPersonaApp({super.key});
+
+  @override
+  State<BeautyPersonaApp> createState() => _BeautyPersonaAppState();
+}
+
+class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
+  late final ApiClient _api;
+  late final ArchetypeRepository _archetypes;
+  late final ResultsStore _results;
+  late final GenerationsStore _generations;
+  late final ProfileStore _profile;
+  late final Future<void> _bootstrap;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = ApiClient(baseUrl: Env.apiBaseUrl);
+    _archetypes = ArchetypeRepository(
+      remote: RemoteArchetypeSource(api: _api),
+    );
+    _results = ResultsStore(api: _api);
+    _generations = GenerationsStore(api: _api);
+    _profile = ProfileStore(api: _api);
+
+    _bootstrap = _boot();
+  }
+
+  Future<void> _boot() async {
+    // 1. Local seed loads first — guarantees bundle(id) is non-null
+    //    before any screen builds. (Sub-frame latency.)
+    await _archetypes.loadSeed();
+
+    // 2. Everything else best-effort, in parallel. All swallow failures
+    //    so the app still boots offline; splash routes based on whatever
+    //    state ProfileStore settled on.
+    await Future.wait([
+      _archetypes.refresh(),
+      _results.load(),
+      _profile.load(),
+    ]);
+
+    // 3. If the user has no persisted quiz history (fresh install or
+    //    backend unreachable), seed a few mock rows so Home — when
+    //    eventually reached post-onboarding — has something to render.
+    if (!_results.hasHistory) {
+      _results.seedMocksIfEmpty();
+    }
+  }
+
+  @override
+  void dispose() {
+    _profile.dispose();
+    _generations.dispose();
+    _results.dispose();
+    _archetypes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ArchetypeScope(
+      repository: _archetypes,
+      child: ProfileScope(
+        store: _profile,
+        child: ResultsScope(
+          store: _results,
+          child: GenerationsScope(
+            store: _generations,
+            child: MaterialApp(
+              title: 'Apricot Glow',
+              debugShowCheckedModeBanner: false,
+              theme: buildBrandTheme(),
+              builder: (context, child) => GenerationBanner(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: FutureBuilder<void>(
+                future: _bootstrap,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const _BootSplash();
+                  }
+                  return const SplashScreen();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BootSplash extends StatelessWidget {
+  const _BootSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: brand.bg1,
+      body: const SizedBox.shrink(),
+    );
+  }
+}

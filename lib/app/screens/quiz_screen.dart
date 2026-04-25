@@ -1,0 +1,405 @@
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import '../models/persona_result.dart';
+import '../models/quiz.dart';
+import '../state/results_store.dart';
+import '../ui/dev_only.dart';
+import '../ui/glass_chip.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/lumi.dart';
+import '../ui/tokens.dart';
+import 'result_screen.dart';
+
+class QuizScreen extends StatefulWidget {
+  const QuizScreen({super.key});
+
+  @override
+  State<QuizScreen> createState() => _QuizScreenState();
+}
+
+class _QuizScreenState extends State<QuizScreen> {
+  final Map<int, int> _answers = {};
+  int _index = 0;
+
+  QuizQuestion get _q => quizQuestions[_index];
+  int get _total => quizQuestions.length;
+  bool get _isLast => _index == _total - 1;
+
+  /// Every slider is pre-seeded to NEUTRAL (2), so the Continue button is
+  /// always enabled. The user adjusts only if NEUTRAL isn't accurate.
+  int get _value => _answers[_index] ??= 2;
+
+  void _setValue(int v) {
+    setState(() => _answers[_index] = v);
+  }
+
+  void _advance() {
+    if (_isLast) {
+      final result = computeResult(_answers);
+      ResultsScope.of(context).add(result);
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => ResultScreen(result: result, isFreshResult: true),
+        ),
+      );
+    } else {
+      setState(() => _index++);
+    }
+  }
+
+  void _back() {
+    if (_index == 0) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _index--);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const GlowBackdrop(),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: AppSpace.md),
+                  _TopBar(
+                    index: _index,
+                    total: _total,
+                    onBack: _back,
+                  ),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        // Reactive mascot — reads the current slider
+                        // value and mirrors the user's gesture: left
+                        // slide (not me at all) shakes "no", right
+                        // slide (exactly me) nods "yes". Amplitude +
+                        // frequency scale with distance from neutral,
+                        // so mild answers get subtle motion and strong
+                        // answers get emphatic ones. Neutral (2) = still.
+                        Align(
+                          alignment: const Alignment(0, -0.7),
+                          child: _ReactiveMascot(value: _value),
+                        ),
+                        // Question pulled down to near-center for
+                        // visual balance — −0.45 left a heavy
+                        // "title at top / slider at bottom" feel with
+                        // an empty middle band. Tiny upper bias
+                        // (−0.05) keeps the question reading as "above
+                        // the slider" without sitting on the dead-
+                        // center axis line.
+                        Align(
+                          alignment: const Alignment(0, -0.05),
+                          child: _QuestionHeader(q: _q, keyIndex: _index),
+                        ),
+                        // Slider: tuned independently of the question.
+                        Align(
+                          alignment: const Alignment(0, 0.78),
+                          child: KeyedSubtree(
+                            key: ValueKey('slider-$_index'),
+                            child: _SliderCard(
+                              value: _value,
+                              onChanged: _setValue,
+                            )
+                                .animate()
+                                .fadeIn(duration: 320.ms)
+                                .slideY(
+                                    begin: 0.08,
+                                    end: 0,
+                                    duration: 320.ms,
+                                    curve: Curves.easeOut),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpace.xl),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: GlassChip(
+                        size: 60,
+                        iconSize: 28,
+                        icon: Icons.arrow_forward_rounded,
+                        onTap: _advance,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  final int index;
+  final int total;
+  final VoidCallback onBack;
+  const _TopBar(
+      {required this.index, required this.total, required this.onBack});
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (index + 1) / total;
+    // One-row layout: [back-button slot] | flexible progress bar |
+    // counter snug to the bar's right end. The 44×44 slot is always
+    // reserved so the bar's start x and the counter's position stay
+    // identical between dev (button rendered) and release (slot is
+    // empty space) — visual skeleton doesn't move when the dev-only
+    // affordance disappears.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 44,
+          height: 44,
+          child: DevOnly(child: _BackButton(onTap: onBack)),
+        ),
+        const SizedBox(width: AppSpace.lg),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 4,
+              backgroundColor: brand.inkSoft.withValues(alpha: 0.25),
+              valueColor: AlwaysStoppedAnimation(brand.accentHi),
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Text(
+          'Question ${index + 1} of $total',
+          style: AppText.labelStrong().copyWith(
+            fontSize: 15,
+            letterSpacing: 0.3,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Frosted rounded-square back button — sits on top of [GlowBackdrop]'s
+/// glass language (same blur 16 + white α 0.25 + 0.5px hairline as the
+/// slider/option cards). 14px radius keeps the shape reading as a
+/// rounded-square, not a pill.
+class _BackButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _BackButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.5),
+                width: 0.5,
+              ),
+            ),
+            child: Icon(Icons.chevron_left_rounded,
+                color: brand.ink, size: 26),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lumi reacting to the current slider value as a head-shake ↔ nod
+/// gesture. The face doesn't move — all motion is in the eyes.
+///   • value < 2 → eyes dip and sweep horizontally (shake).
+///   • value > 2 → eyes oscillate vertically (nod).
+///   • value == 2 → still: default Lissajous gaze + blink resume.
+///
+/// Strength scales with distance from neutral (1 or 2). Stardust orbit
+/// keeps twinkling regardless so Lumi's halo identity is preserved
+/// during reactive states.
+class _ReactiveMascot extends StatelessWidget {
+  final int value;
+  // Outer = mascot / 0.8 to match the selfie page's 130/160 ratio,
+  // so the stardust orbit sits the same distance off the face.
+  static const double mascotSize = 72;
+  static const double outerSize = 90;
+  const _ReactiveMascot({required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final dist = (value - 2).abs();
+    final shake = value < 2 ? dist : 0;
+    final nod = value > 2 ? dist : 0;
+    return Lumi(
+      size: outerSize,
+      mascotSize: mascotSize,
+      // Quiz mascot reads as a neutral observer asking the question;
+      // the selfie-page tilt would conflict with that posture.
+      tilt: 0,
+      // Sparse orbit (every 3rd dot, ~5 total) — full halo would
+      // compete with the slider for attention. Just an accent here.
+      dotStride: 2,
+      reactiveShake: shake,
+      reactiveNod: nod,
+    );
+  }
+}
+
+class _QuestionHeader extends StatelessWidget {
+  final QuizQuestion q;
+  final int keyIndex;
+  const _QuestionHeader({required this.q, required this.keyIndex});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      q.prompt,
+      key: ValueKey('q-$keyIndex'),
+      style: AppText.title(),
+      textAlign: TextAlign.center,
+    ).animate().fadeIn(duration: 260.ms).slideY(
+        begin: 0.06, end: 0, duration: 260.ms, curve: Curves.easeOut);
+  }
+}
+
+/// 5-dot scale with pole labels, chrome-free. No frosted card wrapping:
+/// the dots + labels sit directly on the backdrop so the slider reads
+/// as a native page element rather than content in a container — the
+/// rest of the product uses the same chrome-light approach for its
+/// primary interactive surfaces (input pills, camera viewfinder).
+class _SliderCard extends StatelessWidget {
+  final int value;
+  final ValueChanged<int> onChanged;
+  const _SliderCard({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _DotScale(value: value, onChanged: onChanged),
+          const SizedBox(height: AppSpace.md),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                sliderStops.first,
+                style: AppText.labelStrong().copyWith(
+                  fontSize: 15,
+                  color: brand.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                sliderStops.last,
+                style: AppText.labelStrong().copyWith(
+                  fontSize: 15,
+                  color: brand.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Five dots on a horizontal axis. Sizes taper toward the middle so the
+/// poles read as "strong" opinions. Full row is one tap+drag surface: each
+/// dot's slot is ~1/5 of the row width, so precise aim on the small middle
+/// dot isn't required.
+class _DotScale extends StatelessWidget {
+  final int value;
+  final ValueChanged<int> onChanged;
+  const _DotScale({required this.value, required this.onChanged});
+
+  static const List<double> _sizes = [24, 16, 10, 16, 24];
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        int slotAt(double dx) => (dx / w * 5).floor().clamp(0, 4);
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => onChanged(slotAt(d.localPosition.dx)),
+          onHorizontalDragUpdate: (d) =>
+              onChanged(slotAt(d.localPosition.dx)),
+          child: SizedBox(
+            height: 44,
+            width: double.infinity,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Hairline track behind the dots — subtle drag affordance.
+                Container(
+                  height: 1,
+                  color: brand.inkSoft.withValues(alpha: 0.3),
+                ),
+                Row(
+                  children: [
+                    for (int i = 0; i < 5; i++)
+                      Expanded(
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            width: _sizes[i],
+                            height: _sizes[i],
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: value == i
+                                  ? brand.accentHi
+                                  : brand.inkSoft.withValues(alpha: 0.45),
+                              boxShadow: value == i
+                                  ? [
+                                      BoxShadow(
+                                        color: brand.accentHi
+                                            .withValues(alpha: 0.4),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

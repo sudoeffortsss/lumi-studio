@@ -1,0 +1,37 @@
+'''
+它是全自动的配置搬运工：在程序启动时把 .env 里的密钥读进内存并检查有没有少填，
+让其他代码能安全、方便地直接调用，而不用每次都去读文件。
+'''
+from pathlib import Path
+from pydantic_settings import BaseSettings
+
+# 定位到 api/.env 文件 (无论从哪里运行脚本)
+ENV_FILE = Path(__file__).parent.parent / ".env"
+
+class Settings(BaseSettings):
+    SUPABASE_URL: str
+    SUPABASE_KEY: str  # anon key, 用于普通读写
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None  # service role key, 绕过 RLS
+
+    # Google Gemini (AI image generation)
+    GOOGLE_API_KEY: str | None = None
+
+    # OpenAI (GPT Image generation)
+    OPENAI_API_KEY: str | None = None
+
+    # RapidAPI (Sephora product sync)
+    RAPID_API_KEY: str | None = None
+    RAPID_API_HOST: str | None = None
+
+    # RevenueCat (subscription verification)
+    REVENUECAT_SECRET_KEY: str | None = None
+    REVENUECAT_PROJECT_ID: str | None = None
+
+    # 测试模式：跳过 Gemini 生图，返回假图
+    MOCK_AI: bool = False
+
+    class Config:
+        env_file = ENV_FILE
+        extra = "ignore"
+
+settings = Settings()

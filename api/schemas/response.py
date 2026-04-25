@@ -1,0 +1,95 @@
+# api/schemas/response.py
+from typing import Optional, List
+from pydantic import BaseModel, Field
+from datetime import datetime
+
+
+# --- 1. Product pick (one of 4 per archetype) ---
+class Pick(BaseModel):
+    slot: str = Field(..., description="Lips / Eyes / Cheeks / Brows")
+    productId: str
+    name: str = ""
+    brand: str = ""
+    imageUrl: str = ""
+    purchaseLink: str = ""
+    shade: str
+    hex: str
+
+
+# --- 2. Focus row (one of 4 per archetype) ---
+class FocusRow(BaseModel):
+    icon: str
+    label: str
+    detail: str
+
+
+# --- 3. Archetype bundle (what the Flutter client consumes) ---
+class ArchetypeBundle(BaseModel):
+    id: str = Field(..., description="PSR octant key, e.g. 'psr_hhh'")
+    title: str
+    subtitle: str
+    aboutYou: str
+    focus: List[FocusRow]
+    picks: List[Pick]
+    imagePrompt: str = Field("", description="Inline prompt; may be empty if templateId is set")
+    templateId: Optional[str] = Field(None, description="FK into templates.id — prompt source")
+
+
+class ArchetypeBundlesResponse(BaseModel):
+    schemaVersion: int = 1
+    bundles: List[ArchetypeBundle]
+
+
+# --- 4. Generate response ---
+class ProductRecommendation(BaseModel):
+    id: str
+    name: str
+    brand: Optional[str] = None
+    image_url: Optional[str] = None
+    purchase_link: Optional[str] = None
+
+
+class GenerateResponse(BaseModel):
+    status: str = "success"
+    signed_url: Optional[str] = Field(None, description="1-hr signed URL of after image")
+    storage_path: Optional[str] = Field(None, description="Permanent Supabase Storage path")
+    generation_id: Optional[str] = None
+    recommendations: List[ProductRecommendation] = []
+    error_message: Optional[str] = None
+
+
+# --- 5. Redeem ---
+class RedeemResponse(BaseModel):
+    success: bool
+    new_balance: int
+    message: str
+
+
+# --- 6. Portfolio item ---
+class GenerationItem(BaseModel):
+    id: str
+    image_url: str
+    original_image_url: Optional[str] = None
+    is_favorite: bool = False
+    created_at: datetime
+    archetype_id: Optional[str] = None
+
+
+# --- 7a. User profile (onboarding state) ---
+class UserProfileResponse(BaseModel):
+    display_name: Optional[str] = None
+    onboarding_selfie_path: Optional[str] = None
+
+
+# --- 7. Quiz result (persisted) ---
+class QuizResultItem(BaseModel):
+    id: str
+    archetype_id: str
+    presence: float
+    softness: float
+    refinement: float
+    taken_at: datetime
+
+
+class QuizResultsResponse(BaseModel):
+    results: List[QuizResultItem]

@@ -1,0 +1,481 @@
+# api/main.py
+#
+# beauty_persona backend — forked from lumistudio-dev, trimmed to drop
+# Lumi-specific Reading/Era systems, rewired to the PSR octant model
+# (archetype_id = psr_<P><S><R>).
+
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import FastAPI, Depends, HTTPException, status, Header
+from fastapi.middleware.cors import CORSMiddleware
+
+from api.core.database import supabase, supabase_admin
+from api.auth.security import get_current_user as verify_token, UserPayload
+from api.schemas import request as req_models
+from api.schemas import response as res_models
+from api.services.ai_painter import ai_painter
+from api.services.referral_manager import referral_manager
+from api.services.subscription_manager import subscription_manager
+from api.services.product_finder import product_finder
+
+
+app = FastAPI(title="beauty_persona API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ==================================================================
+# Auth helper: auto-create a users row on first hit (anonymous signin).
+# ==================================================================
+def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload:
+    db = supabase_admin or supabase
+    res = db.table("users").select("id").eq("id", user.id).execute()
+    if not res.data:
+        try:
+            new_row = {"id": user.id, "free_credits": 3}  # 3 free generations on signup
+            try:
+                if supabase_admin:
+                    auth_user = supabase_admin.auth.admin.get_user_by_id(user.id)
+                    name = (auth_user.user.user_metadata or {}).get("display_name")
+                    if name:
+                        new_row["display_name"] = name
+            except Exception:
+                pass
+            db.table("users").insert(new_row).execute()
+            print(f"🆕 Auto-created user row for {user.id}")
+        except Exception as e:
+            if "duplicate" not in str(e).lower():
+                raise
+    return user
+
+
+# ==================================================================
+# System
+# ==================================================================
+@app.get("/health", tags=["System"])
+def health_check():
+    return {"status": "ok", "message": "beauty_persona API is running."}
+
+
+@app.post("/admin/sync-sephora", tags=["System"])
+def admin_sync_sephora(x_cron_token: str = Header(default="")):
+    """Cloud Scheduler trigger — daily Sephora product sync."""
+    import os
+    expected = os.environ.get("CRON_TOKEN", "")
+    if not expected or x_cron_token != expected:
+        raise HTTPException(status_code=403, detail="Invalid cron token")
+    from api.admin_tools.sync_sephora import fetch_and_sync_products
+    fetch_and_sync_products()
+    return {"status": "ok"}
+
+
+# ==================================================================
+# Archetype bundles — 8 PSR octant bundles; Flutter's remote overlay.
+# ==================================================================
+@app.get("/api/archetype-bundles",
+         response_model=res_models.ArchetypeBundlesResponse,
+         tags=["Content"])
+def get_archetype_bundles(user: UserPayload = Depends(verify_token)):
+    """Return all 8 archetype bundles. Flutter's RemoteArchetypeSource
+    consumes this; on failure the app falls back to the shipped seed.
+    """
+    db = supabase_admin or supabase
+    rows = db.table("archetype_bundles").select("*").execute().data or []
+    bundles = [
+        res_models.ArchetypeBundle(
+            id=row["id"],
+            title=row.get("title", ""),
+            subtitle=row.get("subtitle", ""),
+            aboutYou=row.get("about_you", ""),
+            focus=[res_models.FocusRow(**f) for f in (row.get("focus") or [])],
+            picks=[res_models.Pick(**p) for p in (row.get("picks") or [])],
+            imagePrompt=row.get("image_prompt", ""),
+            templateId=row.get("template_id"),
+        )
+        for row in rows
+    ]
+    return res_models.ArchetypeBundlesResponse(bundles=bundles)
+
+
+# ==================================================================
+# Generate — selfie → Gemini after-makeup image.
+# ==================================================================
+@app.post("/api/generate",
+          response_model=res_models.GenerateResponse,
+          tags=["Core"])
+async def generate_image(
+    payload: req_models.GenerateRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    user_id = user.id
+    db = supabase_admin or supabase
+
+    # Resolve archetype_id → template_id (prompt source).
+    bundle_res = (
+        db.table("archetype_bundles")
+        .select("id, template_id, image_prompt, picks")
+        .eq("id", payload.archetype_id)
+        .maybe_single()
+        .execute()
+    )
+    bundle = bundle_res.data if bundle_res else None
+    if not bundle:
+        raise HTTPException(status_code=404,
+                            detail=f"Unknown archetype_id: {payload.archetype_id}")
+
+    template_id = bundle.get("template_id")
+    if not template_id:
+        raise HTTPException(status_code=500,
+                            detail=f"archetype {payload.archetype_id} has no template_id")
+
+    # VIP / credit gating.
+    is_vip = subscription_manager.check_status_local(user_id)
+    if not is_vip:
+        if not referral_manager.deduct_credit(user_id, amount=1):
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="Insufficient credits. Please subscribe or invite friends.",
+            )
+
+    try:
+        ai_result = await ai_painter.generate(
+            user_id=user_id,
+            template_id=template_id,
+            user_image_path=payload.user_image_path,
+        )
+
+        # Recommendations = the 4 curated picks on this archetype bundle.
+        picks_json = bundle.get("picks") or []
+        recommendations = [
+            res_models.ProductRecommendation(
+                id=p.get("productId", ""),
+                name=p.get("name", ""),
+                brand=p.get("brand") or None,
+                image_url=p.get("imageUrl") or None,
+                purchase_link=p.get("purchaseLink") or None,
+            )
+            for p in picks_json
+        ]
+
+        # Backfill generations.archetype_id if the ai_painter only wrote template_id.
+        gen_id = ai_result.get("generation_id")
+        if gen_id:
+            try:
+                db.table("generations").update({
+                    "archetype_id": payload.archetype_id,
+                }).eq("id", gen_id).execute()
+            except Exception:
+                pass
+
+        return res_models.GenerateResponse(
+            status="success",
+            signed_url=ai_result["signed_url"],
+            storage_path=ai_result["storage_path"],
+            generation_id=gen_id,
+            recommendations=recommendations,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"🔥 Generation failed: {e}")
+        if not is_vip:
+            referral_manager.refund_credit(user_id, 1)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="AI generation failed. Credits have been refunded.",
+        )
+
+
+# ==================================================================
+# Quiz results — persist PSR quiz history.
+# ==================================================================
+@app.post("/api/quiz-results",
+          response_model=res_models.QuizResultItem,
+          tags=["Quiz"])
+def save_quiz_result(
+    payload: req_models.SaveQuizResultRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    db = supabase_admin or supabase
+    row = {
+        "user_id": user.id,
+        "archetype_id": payload.archetype_id,
+        "presence": payload.presence,
+        "softness": payload.softness,
+        "refinement": payload.refinement,
+        "taken_at": payload.taken_at
+        or datetime.now(timezone.utc).isoformat(),
+    }
+    res = db.table("quiz_results").insert(row).execute()
+    inserted = res.data[0] if res.data else None
+    if not inserted:
+        raise HTTPException(status_code=500, detail="Failed to save quiz result")
+    return res_models.QuizResultItem(**inserted)
+
+
+@app.get("/api/quiz-results",
+         response_model=res_models.QuizResultsResponse,
+         tags=["Quiz"])
+def list_quiz_results(user: UserPayload = Depends(verify_token)):
+    db = supabase_admin or supabase
+    res = (
+        db.table("quiz_results")
+        .select("id, archetype_id, presence, softness, refinement, taken_at")
+        .eq("user_id", user.id)
+        .order("taken_at", desc=True)
+        .limit(100)
+        .execute()
+    )
+    items = [res_models.QuizResultItem(**row) for row in (res.data or [])]
+    return res_models.QuizResultsResponse(results=items)
+
+
+# ==================================================================
+# Growth — referral codes.
+# ==================================================================
+@app.post("/api/redeem",
+          response_model=res_models.RedeemResponse,
+          tags=["Growth"])
+def redeem_code(
+    payload: req_models.RedeemRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    result = referral_manager.redeem_code(user.id, payload.code)
+    if not result["success"]:
+        raise HTTPException(status_code=400, detail=result["message"])
+    return result
+
+
+@app.post("/api/referral/my-code", tags=["Growth"])
+def get_my_referral_code(user: UserPayload = Depends(ensure_user_exists)):
+    result = referral_manager.get_or_create_my_code(user.id)
+    if not result["success"]:
+        raise HTTPException(status_code=500, detail=result["message"])
+    return result
+
+
+# ==================================================================
+# Subscription.
+# ==================================================================
+@app.post("/api/subscription/sync", tags=["Subscription"])
+def sync_subscription(user: UserPayload = Depends(ensure_user_exists)):
+    result = subscription_manager.sync_with_revenuecat(user.id)
+    if not result["success"]:
+        raise HTTPException(status_code=500, detail=result["message"])
+    return result
+
+
+@app.get("/api/subscription/status", tags=["Subscription"])
+def get_subscription_status(user: UserPayload = Depends(ensure_user_exists)):
+    return {"is_subscribed": subscription_manager.check_status_local(user.id)}
+
+
+# ==================================================================
+# Profile — onboarding identity (display name + persistent selfie).
+# ==================================================================
+@app.get("/api/profile",
+         response_model=res_models.UserProfileResponse,
+         tags=["Profile"])
+def get_profile(user: UserPayload = Depends(ensure_user_exists)):
+    """Fetch the two fields the onboarding flow sets. Both may be null if
+    the user hasn't finished onboarding yet — splash routes accordingly."""
+    db = supabase_admin or supabase
+    res = (
+        db.table("users")
+        .select("display_name, onboarding_selfie_path")
+        .eq("id", user.id)
+        .maybe_single()
+        .execute()
+    )
+    row = res.data if res else None
+    return res_models.UserProfileResponse(
+        display_name=(row or {}).get("display_name"),
+        onboarding_selfie_path=(row or {}).get("onboarding_selfie_path"),
+    )
+
+
+@app.post("/api/profile",
+          response_model=res_models.UserProfileResponse,
+          tags=["Profile"])
+def upsert_profile(
+    payload: req_models.UpsertProfileRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    """Partial update — any non-null field is written. Onboarding calls
+    this twice (once after name, once after selfie) so backend doesn't
+    block on a half-filled profile."""
+    updates: dict = {}
+    if payload.display_name is not None:
+        updates["display_name"] = payload.display_name
+    if payload.onboarding_selfie_path is not None:
+        updates["onboarding_selfie_path"] = payload.onboarding_selfie_path
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    db = supabase_admin or supabase
+    db.table("users").update(updates).eq("id", user.id).execute()
+
+    # Return the current full profile so the client has a single source of truth.
+    res = (
+        db.table("users")
+        .select("display_name, onboarding_selfie_path")
+        .eq("id", user.id)
+        .maybe_single()
+        .execute()
+    )
+    row = (res.data if res else None) or {}
+    return res_models.UserProfileResponse(
+        display_name=row.get("display_name"),
+        onboarding_selfie_path=row.get("onboarding_selfie_path"),
+    )
+
+
+@app.post("/api/profile/name", tags=["Profile"])
+def update_display_name(
+    payload: req_models.UpdateNameRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    """Legacy endpoint kept for backward compat — use POST /api/profile."""
+    db = supabase_admin or supabase
+    db.table("users").update({"display_name": payload.display_name}).eq(
+        "id", user.id
+    ).execute()
+    return {"success": True, "display_name": payload.display_name}
+
+
+# ==================================================================
+# Data — templates and products (admin / debug).
+# ==================================================================
+@app.get("/api/templates", tags=["Data"])
+def get_templates(user: UserPayload = Depends(verify_token)):
+    try:
+        return (supabase_admin or supabase).table("templates").select("*").execute().data
+    except Exception as e:
+        print(f"Error fetching templates: {e}")
+        return []
+
+
+@app.get("/api/products", tags=["Data"])
+def get_products(
+    template_id: Optional[str] = None,
+    user: UserPayload = Depends(verify_token),
+):
+    if template_id:
+        return product_finder.get_products_for_template(template_id)
+    return product_finder.get_all_products()
+
+
+# ==================================================================
+# Portfolio — user's saved generations.
+# ==================================================================
+@app.get("/api/generations",
+         response_model=List[res_models.GenerationItem],
+         tags=["Portfolio"])
+def get_generations(user: UserPayload = Depends(verify_token)):
+    db = supabase_admin or supabase
+    try:
+        response = (
+            db.table("generations")
+            .select(
+                "id, result_image_path, original_image_path, is_favorite, created_at, archetype_id"
+            )
+            .eq("user_id", user.id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        rows = response.data or []
+        if not rows:
+            return []
+
+        result_paths = [row["result_image_path"] for row in rows]
+        result_signed = db.storage.from_("generations").create_signed_urls(
+            result_paths, 3600
+        )
+
+        original_paths = [row.get("original_image_path") for row in rows]
+        has_originals = [p for p in original_paths if p]
+        original_signed_map: dict[str, str] = {}
+        if has_originals:
+            original_signed = db.storage.from_("user_uploads").create_signed_urls(
+                has_originals, 3600
+            )
+            for path, signed in zip(has_originals, original_signed):
+                original_signed_map[path] = signed.get("signedURL")
+
+        items = []
+        for row, result_s in zip(rows, result_signed):
+            orig_path = row.get("original_image_path")
+            items.append(
+                res_models.GenerationItem(
+                    id=row["id"],
+                    image_url=result_s["signedURL"],
+                    original_image_url=(
+                        original_signed_map.get(orig_path) if orig_path else None
+                    ),
+                    is_favorite=row.get("is_favorite", False),
+                    created_at=row["created_at"],
+                    archetype_id=row.get("archetype_id"),
+                )
+            )
+        return items
+    except Exception as e:
+        print(f"Error fetching generations: {e}")
+        return []
+
+
+@app.post("/api/generations/{generation_id}/favorite", tags=["Portfolio"])
+def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token)):
+    db = supabase_admin or supabase
+    res = (
+        db.table("generations")
+        .select("is_favorite")
+        .eq("id", generation_id)
+        .eq("user_id", user.id)
+        .maybe_single()
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Generation not found")
+    new_value = not res.data.get("is_favorite", False)
+    db.table("generations").update({"is_favorite": new_value}).eq("id", generation_id).eq(
+        "user_id", user.id
+    ).execute()
+    return {"success": True, "is_favorite": new_value}
+
+
+@app.delete("/api/generations/{generation_id}", tags=["Portfolio"])
+def delete_generation(generation_id: str, user: UserPayload = Depends(verify_token)):
+    db = supabase_admin or supabase
+    res = (
+        db.table("generations")
+        .select("result_image_path")
+        .eq("id", generation_id)
+        .eq("user_id", user.id)
+        .maybe_single()
+        .execute()
+    )
+    if not res.data:
+        return {"success": True, "message": "Already deleted"}
+    result_path = res.data.get("result_image_path")
+    db.table("generations").delete().eq("id", generation_id).eq("user_id", user.id).execute()
+    if result_path:
+        try:
+            db.storage.from_("generations").remove([result_path])
+        except Exception as e:
+            print(f"⚠️ Storage delete non-blocking: {e}")
+    return {"success": True, "message": "Generation deleted"}
+
+
+# ==================================================================
+# Local entry.
+# ==================================================================
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
