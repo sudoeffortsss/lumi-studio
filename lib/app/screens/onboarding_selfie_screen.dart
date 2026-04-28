@@ -1,37 +1,32 @@
 import 'dart:io';
 
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../services/selfie_picker.dart';
 import '../services/selfie_uploader.dart';
 import '../state/profile_store.dart';
-import '../ui/bracket_frame.dart';
 import '../ui/dev_only.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
-import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'onboarding_name_screen.dart';
 import 'quiz_screen.dart';
 
 /// Second onboarding screen — asks for a selfie.
 ///
-/// Composition (F2 APRICOT GLOW language, understated):
-///   • Greeting + one-line subcopy, top-left in Urbanist w300.
-///   • A small FrostedMascot nested into the top-right corner, not
-///     claiming hero space — this screen's focus is the viewfinder.
-///   • White-bracket BracketFrame centered, kept truly empty so the
-///     cream backdrop reads as "ready, waiting."
-///   • A thin composition hint line directly beneath the frame — no
-///     in-frame outline graphics, which would fight the minimalism.
+/// Composition (F7 APRICOT GLOW language, understated):
+///   • Greeting top-left in Urbanist w300.
+///   • A small Lumi nested into the top-right corner.
+///   • White-bracket BracketFrame centered hosts a *live* front-camera
+///     preview — the user sees themselves immediately (option A).
+///     The preview is mirrored so it reads like a real mirror, not a
+///     reverse-image webcam feed.
 ///   • Bottom action row is state-dependent:
-///       – Empty: single glass camera chip (tap to capture).
-///       – Picked: ghost "Retake" + OrangeArrowButton. Two affordances
-///         so the user always has the exit door in view (morphing one
-///         chip between camera/arrow icons hid the retake option).
+///       – Live preview: single glass shutter chip (tap to capture).
+///       – Captured:    ghost "Retake" + arrow chip (continue).
 class OnboardingSelfieScreen extends StatefulWidget {
   const OnboardingSelfieScreen({super.key});
 
@@ -40,19 +35,121 @@ class OnboardingSelfieScreen extends StatefulWidget {
       _OnboardingSelfieScreenState();
 }
 
-class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
+class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
+    with WidgetsBindingObserver {
+  CameraController? _camera;
+  bool _initializing = true;
   File? _picked;
   bool _uploading = false;
   String? _errorMessage;
 
-  Future<void> _pick() async {
-    if (_uploading) return;
-    final file = await SelfiePicker.captureFromCamera();
-    if (file == null) return;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initCamera();
+  }
+
+  /// One-shot front-camera bring-up. Falls back to whatever's first
+  /// available if there's no front cam (rare on phones, common on
+  /// some simulators). On any failure (permission denied, no cam in
+  /// simulator), surfaces a friendly error so the screen doesn't sit
+  /// silent — the user can retake to retry.
+  Future<void> _initCamera() async {
     setState(() {
-      _picked = file;
+      _initializing = true;
       _errorMessage = null;
     });
+    try {
+      final cams = await availableCameras();
+      if (cams.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _initializing = false;
+          _errorMessage = 'No camera available on this device.';
+        });
+        return;
+      }
+      final front = cams.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => cams.first,
+      );
+      final controller = CameraController(
+        front,
+        ResolutionPreset.high,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.jpeg,
+      );
+      await controller.initialize();
+      // Hard-off the flash. Default is FlashMode.auto, which on iOS
+      // front-camera capture triggers a "screen flash" (full white
+      // frame for fill light). We never want that — it shifts skin
+      // tone and contradicts the cream-glow visual.
+      try {
+        await controller.setFlashMode(FlashMode.off);
+        debugPrint('[selfie] flash mode set to off');
+      } catch (e) {
+        // Some platforms throw if the lens has no flash hardware. Log
+        // so we can tell whether off-by-default-because-no-hardware vs
+        // off-because-we-set-it.
+        debugPrint('[selfie] setFlashMode(off) threw — assuming off by default. err=$e');
+      }
+      // Belt-and-braces: also disable exposure / focus / white-balance
+      // auto-modes from changing mid-capture. Locking to auto on init,
+      // then we don't fight iOS's adaptive brightening on front cam.
+      try {
+        await controller.setExposureMode(ExposureMode.auto);
+        await controller.setFocusMode(FocusMode.auto);
+      } catch (_) {}
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _camera = controller;
+        _initializing = false;
+      });
+    } catch (e) {
+      debugPrint('camera init failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _initializing = false;
+        _errorMessage =
+            'Camera unavailable — check permissions in Settings and tap Retake.';
+      });
+    }
+  }
+
+  /// iOS releases the camera on background; reinit on resume so the
+  /// user sees a live feed when they come back. Disposing on inactive
+  /// frees the hardware so other apps can use it.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final c = _camera;
+    if (c == null) return;
+    if (state == AppLifecycleState.inactive) {
+      c.dispose();
+      if (mounted) setState(() => _camera = null);
+    } else if (state == AppLifecycleState.resumed && _camera == null) {
+      _initCamera();
+    }
+  }
+
+  Future<void> _capture() async {
+    final c = _camera;
+    if (c == null || !c.value.isInitialized || _uploading) return;
+    try {
+      final shot = await c.takePicture();
+      if (!mounted) return;
+      setState(() {
+        _picked = File(shot.path);
+        _errorMessage = null;
+      });
+    } catch (e) {
+      debugPrint('takePicture failed: $e');
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Capture failed — try again.');
+    }
   }
 
   void _retake() {
@@ -61,25 +158,14 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
       _picked = null;
       _errorMessage = null;
     });
-    _pick();
+    if (_camera == null) _initCamera();
   }
 
-  /// TEMP dev-only — bypass capture + upload + Gemini entirely. Marks
-  /// the profile onboarded with a sentinel path so splash routing still
-  /// treats this user as done, and jumps straight to the quiz. Remove
-  /// (button + method) once the capture flow is stable.
-  Future<void> _skip() async {
-    if (_uploading) return;
-    try {
-      await ProfileScope.of(context)
-          .save(onboardingSelfiePath: 'dev/skipped.jpg');
-    } catch (_) {
-      // Swallow — dev shortcut, not user-facing.
-    }
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const QuizScreen()),
-    );
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _camera?.dispose();
+    super.dispose();
   }
 
   Future<void> _continue() async {
@@ -171,7 +257,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const SizedBox(height: 96),
+                  const SizedBox(height: 64),
                   // Title constrained to the same max-width box as the
                   // bracket frame below, left-aligned inside that box —
                   // so title's left edge sits directly above the
@@ -211,20 +297,29 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
                   const SizedBox(height: AppSpace.xl),
                   Expanded(
                     child: Center(
+                      // BracketFrame is `AspectRatio(3/4)` portrait.
+                      // Wrapping it in `ConstrainedBox(maxWidth: 280)`
+                      // alone gave the AspectRatio a bounded width but
+                      // an unbounded-feeling height path through the
+                      // intermediate `Column(mainAxisSize.min)` — on
+                      // shorter screens the frame demanded the full
+                      // 280 × 373 height and overflowed the Expanded.
+                      // Letting AspectRatio see Center's bounded
+                      // box directly (no Column wrapper) lets it fall
+                      // back to height-preferred sizing when width-
+                      // preferred would overflow: width=280,h=373 if
+                      // it fits, otherwise h=available, w=h*3/4.
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 280),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            BracketFrame(
-                              color: Colors.white,
-                              child: _SelfiePreview(
-                                file: _picked,
-                                uploading: _uploading,
-                                onTap: _pick,
-                              ),
-                            ),
-                          ],
+                        child: AspectRatio(
+                          aspectRatio: 3 / 4,
+                          child: _SelfiePreview(
+                            camera: _camera,
+                            initializing: _initializing,
+                            captured: _picked,
+                            uploading: _uploading,
+                            onTapWhenIdle: _capture,
+                          ),
                         ),
                       ),
                     ),
@@ -250,9 +345,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              GhostButton(
-                                label: 'Retake',
-                                onPressed: _uploading ? null : _retake,
+                              GlassChip(
+                                icon: Icons.refresh_rounded,
+                                enabled: !_uploading,
+                                onTap: _retake,
                               ),
                               const SizedBox(width: AppSpace.lg),
                               GlassChip(
@@ -264,41 +360,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
                           )
                         : GlassChip(
                             icon: Icons.photo_camera_rounded,
-                            enabled: !_uploading,
-                            onTap: _pick,
+                            enabled: _camera != null &&
+                                !_initializing &&
+                                !_uploading,
+                            onTap: _capture,
                           ),
-                  ),
-                  // Dev-only skip — bypass capture/upload/Gemini and
-                  // jump to the quiz. DevOnly tree-shakes both the
-                  // spacer and the button in release builds, so the
-                  // bottom of the column collapses cleanly.
-                  DevOnly(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(height: AppSpace.sm),
-                        Center(
-                          child: TextButton(
-                            onPressed: _uploading ? null : _skip,
-                            style: TextButton.styleFrom(
-                              foregroundColor: brand.inkSoft,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 8),
-                            ),
-                            child: Text(
-                              'Skip (dev)',
-                              style: GoogleFonts.urbanist(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color:
-                                    brand.inkSoft.withValues(alpha: 0.7),
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               ),
@@ -310,23 +376,37 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen> {
   }
 }
 
-/// Frame contents. Empty: truly empty — brackets alone define the
-/// region; the cream backdrop shows through. Populated: picked image.
-/// Uploading: apricot spinner over a 45% white veil.
+/// Frame contents — four states:
+///   • initializing → faint apricot spinner on cream backdrop
+///   • live preview (no captured) → mirrored front-camera feed,
+///     cropped to fill the 3:4 bracket window
+///   • captured → still image of the shot, also mirrored so the user's
+///     left/right matches what they saw in the live preview
+///   • uploading → captured image dimmed under a 45% white veil + spinner
 class _SelfiePreview extends StatelessWidget {
-  final File? file;
+  final CameraController? camera;
+  final bool initializing;
+  final File? captured;
   final bool uploading;
-  final VoidCallback onTap;
+
+  /// Tapping anywhere on the live preview also captures, so the whole
+  /// frame is one big shutter (matches the chip below). No-op once a
+  /// shot has been taken.
+  final VoidCallback onTapWhenIdle;
+
   const _SelfiePreview({
-    required this.file,
+    required this.camera,
+    required this.initializing,
+    required this.captured,
     required this.uploading,
-    required this.onTap,
+    required this.onTapWhenIdle,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasShot = captured != null;
     return GestureDetector(
-      onTap: onTap,
+      onTap: hasShot ? null : onTapWhenIdle,
       behavior: HitTestBehavior.opaque,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -334,7 +414,29 @@ class _SelfiePreview extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             const SizedBox.expand(),
-            if (file != null) Image.file(file!, fit: BoxFit.cover),
+            if (hasShot)
+              // Mirror the captured shot horizontally so it matches
+              // what the user just saw in the live preview. Skipping
+              // this would flip text / hair part / etc on capture.
+              Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
+                child: Image.file(captured!, fit: BoxFit.cover),
+              )
+            else if (camera != null && camera!.value.isInitialized)
+              _MirroredCameraPreview(controller: camera!)
+            else if (initializing)
+              Center(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.0,
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(brand.accent),
+                  ),
+                ),
+              ),
             if (uploading)
               Container(
                 color: Colors.white.withValues(alpha: 0.45),
@@ -344,11 +446,43 @@ class _SelfiePreview extends StatelessWidget {
                   height: 34,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.4,
-                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Front-camera preview, scaled to fill the 3:4 bracket frame regardless
+/// of the camera's native aspect ratio. Center-cropped rather than
+/// letterboxed so the user's face fills the frame.
+///
+/// The camera plugin's iOS implementation already mirrors the front
+/// camera live preview (videoMirrored = YES on the AVCaptureConnection),
+/// so we do NOT apply an extra Matrix4 mirror here — that would double-
+/// flip back to the un-mirrored "as the camera literally sees" view.
+/// The captured shot from `takePicture()` IS un-mirrored (iOS saves
+/// the raw frame), so the captured-state branch in [_SelfiePreview]
+/// applies its own mirror to keep the visual consistent.
+class _MirroredCameraPreview extends StatelessWidget {
+  final CameraController controller;
+  const _MirroredCameraPreview({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = controller.value.previewSize!;
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: preview.height,
+          height: preview.width,
+          child: CameraPreview(controller),
         ),
       ),
     );

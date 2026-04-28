@@ -22,6 +22,6 @@ class Env {
   /// Cloud Run: set at build time.
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:8000',
+    defaultValue: 'https://YOUR_SERVICE.a.run.app',
   );
 }

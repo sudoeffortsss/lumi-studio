@@ -52,6 +52,12 @@ api/**/__pycache__/
 *.pyc
 .venv/
 
+# Secrets — every .env, anywhere
+.env
+**/.env
+
 # Content pipeline (large regenerable API/image cache)
 tools/archetypes/cache/
+tools/look_library/output/
+tools/look_library/__pycache__/
 

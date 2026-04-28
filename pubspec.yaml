@@ -15,6 +15,9 @@ dependencies:
   supabase_flutter: ^2.8.0
   http: ^1.2.0
   image_picker: ^1.1.0
+  camera: ^0.11.0
+  share_plus: ^10.0.0
+  path_provider: ^2.1.0
 
 dev_dependencies:
   flutter_test:
@@ -25,4 +28,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/looks/
     - assets/archetype_bundles.json
+    - assets/look_bundles.json

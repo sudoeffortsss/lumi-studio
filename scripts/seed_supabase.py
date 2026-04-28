@@ -4,10 +4,28 @@ Reads:
   - tools/pipeline/cache/lumi_templates.json  (10 Lumi templates)
   - tools/pipeline/cache/*_v1.txt             (custom overrides)
   - assets/archetype_bundles.json             (8 archetype bundles)
+  - assets/look_bundles.json                  (10 curated looks —
+                                               source of truth for
+                                               per-template curation
+                                               and γ binding)
 
 Writes:
-  - templates      (13 rows: 10 Lumi + 3 custom)
-  - archetype_bundles (8 rows, each with template_id FK)
+  - templates           — Gemini prompts + curation (title, tagline,
+                          palette, focus, picks) + archetype_id FK.
+                          Curation columns expect the migration
+                          20260427000001_template_curation.sql to be
+                          applied; older schemas silently no-op those
+                          fields.
+  - archetype_bundles   — 8 PSR identities. primary_template_id is
+                          set from look_bundles.json's `is_primary`
+                          marker (the canonical look for that
+                          archetype, used by ResultScreen).
+  - generations.archetype_id FK is preserved.
+
+Run order:
+  1. supabase db push (apply migrations including
+     20260427000001_template_curation.sql)
+  2. python scripts/seed_supabase.py
 
 Usage:
   export SUPABASE_URL=https://<ref>.supabase.co
@@ -42,30 +60,73 @@ TEMPLATE_MAP = {
 }
 
 
+def load_look_curation() -> dict[str, dict]:
+    """Index assets/look_bundles.json by id (== template id).
+
+    Each entry carries the template-level curation (title, tagline,
+    palette, focus, picks) plus the γ binding (archetype_id,
+    is_primary). Returns dict id → row so the templates loader can
+    overlay curation on top of the V1 prompt-only data.
+    """
+    path = ROOT / "assets" / "look_bundles.json"
+    if not path.exists():
+        return {}
+    doc = json.loads(path.read_text())
+    return {row["id"]: row for row in doc}
+
+
 def load_all_templates() -> list[dict]:
-    """Collect every Gemini prompt: Lumi cache JSON + custom *_v1.txt overrides."""
+    """Collect every Gemini prompt + per-template curation overlay.
+
+    Source priority for prompt: Lumi cache JSON (10 V1 prompts) →
+    custom *_v1.txt overrides. Source priority for curation:
+    look_bundles.json (the JSON that the Flutter client and the
+    pipeline both treat as canonical for title / tagline / palette /
+    focus / picks / γ binding).
+
+    Output rows match the templates table shape after migration
+    20260427000001_template_curation.sql: legacy columns
+    (display_name, category, image_url, product_tags) plus curation
+    columns (archetype_id, title, tagline, palette, focus, picks).
+    """
     out: list[dict] = []
+    look_curation = load_look_curation()
 
     # 1. Lumi pack (10 templates).
     lumi_json = ROOT / "tools" / "pipeline" / "cache" / "lumi_templates.json"
     if lumi_json.exists():
         for t in json.loads(lumi_json.read_text()):
+            tid = t["id"]
+            cur = look_curation.get(tid, {})
             out.append({
-                "id": t["id"],
+                "id": tid,
                 "ai_prompt": t["ai_prompt"],
                 "display_name": t.get("display_name"),
                 "category": t.get("category"),
                 "image_url": t.get("image_url"),
                 "product_tags": t.get("product_tags") or [],
+                # Curation overlay from look_bundles.json. Empty
+                # defaults are safe — the templates table columns have
+                # NOT NULL DEFAULT '[]' for the jsonb fields.
+                "archetype_id": cur.get("archetype_id"),
+                "title": cur.get("title"),
+                "tagline": cur.get("tagline"),
+                "palette": cur.get("palette") or [],
+                "focus": cur.get("focus") or [],
+                "picks": cur.get("picks") or [],
             })
 
-    # 2. Custom overrides (graphic_rebel_v1 / radiant_heiress_v1 / soft_ingenue_v1 etc).
+    # 2. Custom overrides (graphic_rebel_v1 / radiant_heiress_v1 /
+    #    soft_ingenue_v1 etc) — covers archetypes whose Gemini prompt
+    #    isn't in the Lumi pack. No look_bundles entry expected
+    #    (these are archetype-prompt-only); leave curation empty.
     cache_dir = ROOT / "tools" / "pipeline" / "cache"
     existing_ids = {t["id"] for t in out}
     for txt in sorted(cache_dir.glob("*_v1.txt")):
-        tid = txt.stem  # e.g. 'graphic_rebel_v1'
+        tid = txt.stem
         if tid in existing_ids:
-            continue  # Lumi version already covers it
+            continue
+        cur = look_curation.get(tid, {})
         out.append({
             "id": tid,
             "ai_prompt": txt.read_text(),
@@ -73,14 +134,42 @@ def load_all_templates() -> list[dict]:
             "category": "Custom",
             "image_url": None,
             "product_tags": [],
+            "archetype_id": cur.get("archetype_id"),
+            "title": cur.get("title"),
+            "tagline": cur.get("tagline"),
+            "palette": cur.get("palette") or [],
+            "focus": cur.get("focus") or [],
+            "picks": cur.get("picks") or [],
         })
 
     return out
 
 
 def load_bundles() -> list[dict]:
-    """Load assets/archetype_bundles.json and attach template_id via TEMPLATE_MAP."""
+    """Load assets/archetype_bundles.json + attach γ FKs.
+
+    Sets two template FKs per archetype row:
+      - template_id          — legacy 1:1 mapping via TEMPLATE_MAP.
+                               Kept until backend reads exclusively
+                               from primary_template_id.
+      - primary_template_id  — the canonical look for ResultScreen,
+                               sourced from look_bundles.json by
+                               finding the row whose archetype_id
+                               matches AND is_primary is true.
+                               Falls back to TEMPLATE_MAP if no
+                               look_bundles row is marked primary
+                               (defensive — should not happen post
+                               2026-04-27 curation).
+    """
     doc = json.loads((ROOT / "assets" / "archetype_bundles.json").read_text())
+    look_curation = load_look_curation()
+
+    # Build archetype_id → primary template id index from look_bundles.
+    primary_by_archetype: dict[str, str] = {}
+    for tid, row in look_curation.items():
+        if row.get("is_primary") and row.get("archetype_id"):
+            primary_by_archetype[row["archetype_id"]] = tid
+
     rows = []
     for b in doc["bundles"]:
         aid = b["id"]
@@ -93,6 +182,8 @@ def load_bundles() -> list[dict]:
             "focus": b.get("focus", []),
             "picks": b.get("picks", []),
             "template_id": TEMPLATE_MAP.get(aid),
+            "primary_template_id": primary_by_archetype.get(aid)
+                                   or TEMPLATE_MAP.get(aid),
             "image_prompt": b.get("imagePrompt", ""),
         })
     return rows

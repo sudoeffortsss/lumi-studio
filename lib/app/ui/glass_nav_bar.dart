@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'tokens.dart';
 
-/// Floating 4-chip glass nav bar. Tabs: Home / Scan / Journal / Profile.
-/// Scan (index 1) is an action, not a content tab — the parent shell
-/// should push Quiz on tap and leave [activeIndex] unchanged.
+/// Floating 3-chip glass nav bar. Tabs: Today / Gallery / Profile.
+///   • Today    — daily ritual home (Lumi greeting, Today's Edit)
+///   • Gallery  — browse the full template wardrobe
+///   • Profile  — persona rings, settings, retake quiz
 class GlassNavBar extends StatelessWidget {
   final int activeIndex;
   final ValueChanged<int> onTap;
@@ -19,31 +20,24 @@ class GlassNavBar extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _NavChip(
-          icon: Icons.home_outlined,
-          activeIcon: Icons.home_rounded,
+          icon: Icons.wb_sunny_outlined,
+          activeIcon: Icons.wb_sunny_rounded,
           active: activeIndex == 0,
           onTap: () => onTap(0),
         ),
         const SizedBox(width: AppSpace.xxs),
         _NavChip(
-          icon: Icons.center_focus_weak,
-          activeIcon: Icons.center_focus_strong,
+          icon: Icons.collections_outlined,
+          activeIcon: Icons.collections_rounded,
           active: activeIndex == 1,
           onTap: () => onTap(1),
         ),
         const SizedBox(width: AppSpace.xxs),
         _NavChip(
-          icon: Icons.sticky_note_2_outlined,
-          activeIcon: Icons.sticky_note_2,
+          icon: Icons.person_outline,
+          activeIcon: Icons.person_rounded,
           active: activeIndex == 2,
           onTap: () => onTap(2),
-        ),
-        const SizedBox(width: AppSpace.xxs),
-        _NavChip(
-          icon: Icons.person_outline,
-          activeIcon: Icons.person,
-          active: activeIndex == 3,
-          onTap: () => onTap(3),
         ),
       ],
     );

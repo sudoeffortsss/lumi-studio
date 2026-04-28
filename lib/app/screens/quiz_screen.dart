@@ -58,8 +58,22 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
+    // Intercept iOS swipe-back / Android back so a stray gesture mid-
+    // quiz doesn't blow away every answer. Two-mode behaviour:
+    //   - On question 1 (`_index == 0`): allow the system pop so the
+    //     user can exit back to the selfie screen as expected.
+    //   - On any later question: block the pop and step backward
+    //     through the questions instead, mirroring the dev-only back
+    //     button. Answers stay in `_answers` because we only mutate
+    //     `_index`, so navigating back+forward preserves prior input.
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _back();
+      },
+      child: Scaffold(
+        body: Stack(
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
@@ -138,6 +152,7 @@ class _QuizScreenState extends State<QuizScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

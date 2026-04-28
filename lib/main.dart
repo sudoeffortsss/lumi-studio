@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/data/api_client.dart';
 import 'app/data/archetype_repository.dart';
 import 'app/data/env.dart';
+import 'app/data/look_bundle_repository.dart';
 import 'app/data/sources/remote_archetype_source.dart';
 import 'app/screens/splash_screen.dart';
 import 'app/state/generations_store.dart';
@@ -66,6 +67,7 @@ class BeautyPersonaApp extends StatefulWidget {
 class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   late final ApiClient _api;
   late final ArchetypeRepository _archetypes;
+  late final LookBundleRepository _lookBundles;
   late final ResultsStore _results;
   late final GenerationsStore _generations;
   late final ProfileStore _profile;
@@ -78,6 +80,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
     _archetypes = ArchetypeRepository(
       remote: RemoteArchetypeSource(api: _api),
     );
+    _lookBundles = LookBundleRepository();
     _results = ResultsStore(api: _api);
     _generations = GenerationsStore(api: _api);
     _profile = ProfileStore(api: _api);
@@ -86,9 +89,12 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   }
 
   Future<void> _boot() async {
-    // 1. Local seed loads first — guarantees bundle(id) is non-null
-    //    before any screen builds. (Sub-frame latency.)
-    await _archetypes.loadSeed();
+    // 1. Local seeds load first — guarantees bundle(id) is non-null
+    //    on both repos before any screen builds. (Sub-frame latency.)
+    await Future.wait([
+      _archetypes.loadSeed(),
+      _lookBundles.loadSeed(),
+    ]);
 
     // 2. Everything else best-effort, in parallel. All swallow failures
     //    so the app still boots offline; splash routes based on whatever
@@ -112,6 +118,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
     _profile.dispose();
     _generations.dispose();
     _results.dispose();
+    _lookBundles.dispose();
     _archetypes.dispose();
     super.dispose();
   }
@@ -120,7 +127,9 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   Widget build(BuildContext context) {
     return ArchetypeScope(
       repository: _archetypes,
-      child: ProfileScope(
+      child: LookBundleScope(
+        repository: _lookBundles,
+        child: ProfileScope(
         store: _profile,
         child: ResultsScope(
           store: _results,
@@ -145,6 +154,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

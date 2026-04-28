@@ -53,6 +53,16 @@ class FrostedMascot extends StatefulWidget {
   /// left↔right; `Alignment(0.5, 0)` shifts the sweep slightly right
   /// of center. Ignored if reactive-shake/nod is active.
   final Alignment? gazeBias;
+  /// When true, the eyes lock dead-center facing the camera — no
+  /// Lissajous drift, no bias offset. Useful for splash / hero
+  /// frames where Lumi should read as "looking at the user," not
+  /// scanning the room. Reactive shake/nod still override.
+  final bool lockGaze;
+  /// When true, only the right eye blinks; the left stays open. Reads
+  /// as a wink, not a blink. Asymmetric blink lag is bypassed (left
+  /// eye scaleY pinned to 1.0). Combine with [lockGaze] for a "Lumi
+  /// is winking right at you" effect on splash / mascot beats.
+  final bool wink;
   const FrostedMascot({
     super.key,
     this.size = 160,
@@ -60,6 +70,8 @@ class FrostedMascot extends StatefulWidget {
     this.reactiveShake = 0,
     this.reactiveNod = 0,
     this.gazeBias,
+    this.lockGaze = false,
+    this.wink = false,
     this.blinkSpeed = 1.0,
     this.gradientRadius = 0.72,
   });
@@ -200,6 +212,13 @@ class _FrostedMascotState extends State<FrostedMascot>
                   // affirmation rather than a metronome.
                   dx = face * 0.022 * n;
                   dy = sin(2 * pi * g * freq) * amp;
+                } else if (widget.lockGaze) {
+                  // Eyes pinned dead-center, no Lissajous, no offset —
+                  // reads as Lumi looking straight at the user. Splash
+                  // / hero beats use this so the only motion on the
+                  // face is the (single-eye) blink.
+                  dx = 0;
+                  dy = 0;
                 } else if (widget.gazeBias != null) {
                   // Parked gaze: y locked to the bias height, x runs
                   // the default Lissajous horizontal sweep with the
@@ -214,8 +233,13 @@ class _FrostedMascotState extends State<FrostedMascot>
                   dy = 0;
                 }
                 final bl = _blink.value;
-                final leftScale = _scaleY(bl);
-                final rightScale = _scaleY(bl - _blinkLag);
+                // Wink mode: only the right eye participates. Left
+                // stays scaleY=1 (open). Skips the asymmetric blink
+                // lag — a wink IS the asymmetry.
+                final leftScale = widget.wink ? 1.0 : _scaleY(bl);
+                final rightScale = widget.wink
+                    ? _scaleY(bl)
+                    : _scaleY(bl - _blinkLag);
 
                 Widget eye(double scale) => Transform.translate(
                       offset: Offset(dx, dy),

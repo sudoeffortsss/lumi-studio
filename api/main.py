@@ -165,12 +165,23 @@ async def generate_image(
         ]
 
         # Backfill generations.archetype_id if the ai_painter only wrote template_id.
+        # Same query reads is_favorite back so the client can hydrate the
+        # bookmark chip's filled/outline state without a follow-up call.
         gen_id = ai_result.get("generation_id")
+        is_favorite = False
         if gen_id:
             try:
                 db.table("generations").update({
                     "archetype_id": payload.archetype_id,
                 }).eq("id", gen_id).execute()
+                row = (
+                    db.table("generations")
+                    .select("is_favorite")
+                    .eq("id", gen_id)
+                    .maybe_single()
+                    .execute()
+                )
+                is_favorite = bool((row.data or {}).get("is_favorite", False))
             except Exception:
                 pass
 
@@ -179,6 +190,7 @@ async def generate_image(
             signed_url=ai_result["signed_url"],
             storage_path=ai_result["storage_path"],
             generation_id=gen_id,
+            is_favorite=is_favorite,
             recommendations=recommendations,
         )
     except HTTPException:

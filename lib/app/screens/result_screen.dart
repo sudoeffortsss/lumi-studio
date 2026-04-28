@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../data/archetype_repository.dart';
+import '../data/look_bundle_repository.dart';
 import '../models/persona_result.dart';
 import '../services/selfie_picker.dart';
 import '../state/generations_store.dart';
@@ -65,9 +67,36 @@ class ResultScreen extends StatelessWidget {
   }
 
   void _pushFullLook(BuildContext context) {
+    // γ cardinality: each archetype owns 1 or 2 looks. ResultScreen's
+    // "See in full" is deterministic — always the primary. If the
+    // repository didn't load (e.g. asset registration regression like
+    // the look_bundles.json one we hit on 2026-04-26) or the archetype
+    // somehow has no bound look, surface a SnackBar instead of
+    // silently no-op'ing — dev / users have a chance to see what's
+    // wrong rather than mash the CTA wondering why nothing happens.
+    final lookId = LookBundleScope.of(context)
+        .primaryBundleFor(result.archetypeId)
+        ?.id;
+    if (lookId == null) {
+      debugPrint(
+        '[ResultScreen] No look bundle for archetype '
+        '${result.archetypeId} — repo loaded? '
+        '${LookBundleScope.of(context).all.length} bundles in memory.',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Look library isn't ready — pull-to-refresh or restart."),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => FullLookScreen(archetypeId: result.archetypeId),
+        builder: (_) => FullLookScreen(
+          lookBundleId: lookId,
+          fromFreshFlow: isFreshResult,
+        ),
       ),
     );
   }
@@ -129,11 +158,11 @@ class ResultScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpace.xl),
+                  const SizedBox(height: AppSpace.md),
                   _DimensionRings(result: result)
                       .animate()
                       .fadeIn(delay: 140.ms, duration: 460.ms),
-                  const SizedBox(height: AppSpace.xl),
+                  const SizedBox(height: AppSpace.md),
                   // Bottom half: same trick with mainAxisAlignment.start
                   // — About You hugs the top of the flex zone, full
                   // width. The empty space below sits naturally between
@@ -176,7 +205,7 @@ class ResultScreen extends StatelessWidget {
                   // the right edge. Tapping either advances to the
                   // FullLook screen.
                   Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpace.xl),
+                    padding: const EdgeInsets.only(bottom: AppSpace.sm),
                     child: GestureDetector(
                       onTap: () => _openLook(context),
                       behavior: HitTestBehavior.opaque,

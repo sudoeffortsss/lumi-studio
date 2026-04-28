@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 
 import '../ui/frosted_card.dart';
@@ -33,15 +35,31 @@ class SelfiePicker {
 
   static Future<File?> _capture(ImageSource source) async {
     final picker = ImagePicker();
-    final XFile? picked = await picker.pickImage(
-      source: source,
-      maxWidth: _maxDim.toDouble(),
-      maxHeight: _maxDim.toDouble(),
-      imageQuality: _quality,
-      preferredCameraDevice: CameraDevice.front,
-    );
-    if (picked == null) return null;
-    return File(picked.path);
+    try {
+      final XFile? picked = await picker.pickImage(
+        source: source,
+        maxWidth: _maxDim.toDouble(),
+        maxHeight: _maxDim.toDouble(),
+        imageQuality: _quality,
+        preferredCameraDevice: CameraDevice.front,
+      );
+      if (picked == null) return null;
+      return File(picked.path);
+    } on PlatformException catch (e) {
+      // iOS throws PlatformException with code 'camera_access_denied'
+      // / 'photo_access_denied' when the user has denied permission.
+      // Android: similar codes. Treat as "user said no" — bubble null
+      // so callers can show a friendly retry / explainer instead of
+      // crashing. Other platform errors (e.g. unavailable camera in
+      // simulator) also fall through here.
+      debugPrint('SelfiePicker: PlatformException ${e.code} — ${e.message}');
+      return null;
+    } catch (e) {
+      // Unknown failure — log and return null. Same defensive principle
+      // as above: better an empty viewfinder than a crash.
+      debugPrint('SelfiePicker: unexpected error — $e');
+      return null;
+    }
   }
 }
 

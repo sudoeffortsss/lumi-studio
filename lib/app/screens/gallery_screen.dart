@@ -1,0 +1,252 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:google_fonts/google_fonts.dart';
+
+import '../data/look_bundle_repository.dart';
+import '../models/look_bundle.dart';
+import '../ui/frosted_card.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/tokens.dart';
+import 'full_look_screen.dart';
+
+/// Gallery — the full Lumi wardrobe of looks. Lands here first after
+/// onboarding's instant-gratification reveal so the user sees "this
+/// is a coffee shop, not just a fortune teller." Renders the 10
+/// curated looks from `LookBundleScope` as a 2-column scrollable
+/// grid; each cell is a portrait-aspect tile of the V1 template
+/// render with title + tagline laid over a bottom-anchored vignette
+/// for legibility.
+///
+/// Tapping a tile pushes [FullLookScreen] for that exact look —
+/// confirms "this is the look I just selected" because the
+/// FullLook hero photo falls back to the same `look.imageAsset`
+/// when no live Gemini job is bound to that archetype.
+class GalleryScreen extends StatelessWidget {
+  const GalleryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = LookBundleScope.of(context);
+    final looks = repo.all;
+
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const GlowBackdrop(),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.xl, AppSpace.md, AppSpace.xl, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('GALLERY', style: AppText.eyebrow()),
+                  const SizedBox(height: 4),
+                  Text('All looks', style: AppText.title()),
+                  const SizedBox(height: AppSpace.lg),
+                  Expanded(
+                    child: looks.isEmpty
+                        ? const _EmptyGallery()
+                        : _LookGrid(looks: looks),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 2-column scrollable grid. Bottom padding clears the GlassNavBar
+/// (~112pt: nav bar height + safe-area inset + breathing room) so
+/// the last row scrolls past the chrome cleanly.
+class _LookGrid extends StatelessWidget {
+  final List<LookBundle> looks;
+  const _LookGrid({required this.looks});
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 112),
+      physics: const BouncingScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: AppSpace.md,
+        mainAxisSpacing: AppSpace.md,
+        // 0.78 ≈ 4:5.1 portrait — matches typical face-portrait V1
+        // renders without cropping the chin or forehead. Slight tall-
+        // bias gives room for the title + tagline overlay.
+        childAspectRatio: 0.78,
+      ),
+      itemCount: looks.length,
+      itemBuilder: (context, i) {
+        final look = looks[i];
+        return _LookCell(
+          look: look,
+          // Stagger entrance so the grid feels assembled rather than
+          // popped into place. 50ms per index plays the whole 10-card
+          // grid in under half a second.
+          animationDelay: Duration(milliseconds: 50 * i),
+        );
+      },
+    );
+  }
+}
+
+class _LookCell extends StatelessWidget {
+  final LookBundle look;
+  final Duration animationDelay;
+  const _LookCell({
+    required this.look,
+    required this.animationDelay,
+  });
+
+  void _open(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FullLookScreen(lookBundleId: look.id),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _open(context),
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Look photo. Top-biased alignment matches the FullLook
+            // hero crop so a tile and its destination read as the
+            // same image.
+            Image.asset(
+              look.imageAsset,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.55),
+              // Defensive errorBuilder — if the asset path resolves
+              // wrong (typo in JSON, missing PNG) the cell shows a
+              // neutral placeholder instead of a broken-image icon.
+              errorBuilder: (_, _, _) => Container(
+                color: brand.bg2,
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.image_outlined,
+                  color: brand.inkSoft,
+                  size: 32,
+                ),
+              ),
+            ),
+            // Bottom vignette — black-fade so the title + tagline
+            // read against any underlying photo (Gilda's gold-lit
+            // skin and Pure's cool oxygen complexion both need it).
+            const Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.45, 1.0],
+                      colors: [
+                        Color(0x00000000),
+                        Color(0x99000000),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Title + tagline anchored bottom-left.
+            Positioned(
+              left: AppSpace.md,
+              right: AppSpace.md,
+              bottom: AppSpace.md,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    look.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.playfairDisplay(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      height: 1.05,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  if (look.tagline.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      look.tagline,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.urbanist(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        fontStyle: FontStyle.italic,
+                        height: 1.25,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    )
+        .animate(delay: animationDelay)
+        .fadeIn(duration: 320.ms)
+        .slideY(
+          begin: 0.06,
+          end: 0,
+          duration: 320.ms,
+          curve: Curves.easeOut,
+        );
+  }
+}
+
+/// Shown if the LookBundle repository hasn't loaded yet (rare —
+/// `_boot()` awaits `loadSeed()` before splash dismisses) or has
+/// loaded zero looks (asset registration regression like the
+/// 2026-04-26 pubspec bug). Mirrors the prior placeholder styling
+/// so the screen never reads as broken.
+class _EmptyGallery extends StatelessWidget {
+  const _EmptyGallery();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: FrostedCard(
+        padding: const EdgeInsets.all(AppSpace.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.collections_outlined,
+                size: 56, color: brand.accent),
+            const SizedBox(height: AppSpace.md),
+            Text('All looks', style: AppText.subtitle()),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              "Looks haven't loaded yet — pull-to-refresh or restart the app.",
+              textAlign: TextAlign.center,
+              style: AppText.bodySoft(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

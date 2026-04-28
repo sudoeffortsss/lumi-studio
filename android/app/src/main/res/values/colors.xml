@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand cream — matches lib/app/ui/tokens.dart::brand.bg1
+         (Apricot Glow #EFE9E0). Used by the launch_background drawable
+         so the native Android launch frame and the Flutter SplashScreen
+         share the same backdrop, no white-to-cream pop on cold start. -->
+    <color name="lumi_cream">#EFE9E0</color>
+</resources>

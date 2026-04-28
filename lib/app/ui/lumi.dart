@@ -48,6 +48,16 @@ class Lumi extends StatefulWidget {
   /// keep the face saturated when Lumi sits over a darker background
   /// region that washes out the default pale apricot rim.
   final double gradientRadius;
+  /// Passthrough for [FrostedMascot.lockGaze] — pin the eyes dead-
+  /// center facing camera, no Lissajous drift. Use on splash / hero.
+  final bool lockGaze;
+  /// Passthrough for [FrostedMascot.wink] — only the right eye blinks
+  /// (left stays open). Reads as a wink, not a blink.
+  final bool wink;
+  /// Passthrough for [FrostedMascot.blinkSpeed] — multiplier on blink
+  /// frequency. Splash uses ~3-4 to guarantee at least one wink during
+  /// its 1.5s lifespan.
+  final double blinkSpeed;
 
   const Lumi({
     super.key,
@@ -60,6 +70,9 @@ class Lumi extends StatefulWidget {
     this.reactiveNod = 0,
     this.dotStride = 1,
     this.gradientRadius = 0.72,
+    this.lockGaze = false,
+    this.wink = false,
+    this.blinkSpeed = 1.0,
   });
 
   @override
@@ -112,6 +125,9 @@ class _LumiState extends State<Lumi>
               reactiveShake: widget.reactiveShake,
               reactiveNod: widget.reactiveNod,
               gradientRadius: widget.gradientRadius,
+              lockGaze: widget.lockGaze,
+              wink: widget.wink,
+              blinkSpeed: widget.blinkSpeed,
             ),
           ),
         ),

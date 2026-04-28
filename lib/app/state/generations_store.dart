@@ -45,6 +45,7 @@ class GenerationsStore extends ChangeNotifier {
       });
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
+      job.isFavorite = body['is_favorite'] as bool? ?? false;
       job.status = GenerationStatus.complete;
       notifyListeners();
     } catch (e, st) {
@@ -80,6 +81,7 @@ class GenerationsStore extends ChangeNotifier {
       });
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
+      job.isFavorite = body['is_favorite'] as bool? ?? false;
       job.status = GenerationStatus.complete;
       notifyListeners();
     } catch (e, st) {
@@ -88,6 +90,34 @@ class GenerationsStore extends ChangeNotifier {
       job.status = GenerationStatus.failed;
       job.errorMessage = e.toString();
       notifyListeners();
+    }
+  }
+
+  /// Toggle the current job's favourite flag. Optimistic UI: flip
+  /// in-memory immediately so the bookmark chip fills/unfills
+  /// instantly, then send `POST /api/generations/{id}/favorite`.
+  /// Server is the source of truth; if the response disagrees we
+  /// adopt the server value. On network failure we revert.
+  Future<void> toggleFavorite() async {
+    final job = _current;
+    if (job == null || job.generationId == null) return;
+    final original = job.isFavorite;
+    job.isFavorite = !original;
+    notifyListeners();
+    try {
+      final body = await _api.postJson(
+        '/api/generations/${job.generationId}/favorite',
+      );
+      final actual = body['is_favorite'] as bool? ?? !original;
+      if (job.isFavorite != actual) {
+        job.isFavorite = actual;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('toggleFavorite failed: $e — reverting');
+      job.isFavorite = original;
+      notifyListeners();
+      rethrow;
     }
   }
 

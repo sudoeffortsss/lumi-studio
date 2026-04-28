@@ -18,6 +18,7 @@ class GenerationJob {
     this.signedUrl,
     this.generationId,
     this.errorMessage,
+    this.isFavorite = false,
   });
 
   final String archetypeId;
@@ -28,6 +29,7 @@ class GenerationJob {
   String? signedUrl;     // the after-image signed URL, filled on complete
   String? generationId;  // DB row id, filled on complete
   String? errorMessage;  // human-readable, filled on failed
+  bool isFavorite;       // mirrors generations.is_favorite, toggled via API
 
   bool get isInFlight =>
       status == GenerationStatus.uploading || status == GenerationStatus.generating;

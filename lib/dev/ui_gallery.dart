@@ -105,6 +105,18 @@ class _GalleryHomeState extends State<_GalleryHome> {
                   child: _CardsDemo(),
                 ),
 
+                const _Section(
+                  title: 'Hero card',
+                  eyebrow: 'hero_card.dart',
+                  child: _HeroCardDemo(),
+                ),
+
+                const _Section(
+                  title: 'Glass surfaces',
+                  eyebrow: 'glass_panel.dart · glass_chip.dart',
+                  child: _GlassDemo(),
+                ),
+
                 _Section(
                   title: 'Page dots',
                   eyebrow: 'page_indicator.dart',
@@ -500,6 +512,99 @@ class _CardsDemo extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── hero card ───────────────────────────────────────────────────────
+
+class _HeroCardDemo extends StatelessWidget {
+  const _HeroCardDemo();
+
+  @override
+  Widget build(BuildContext context) {
+    return HeroCard(
+      padding: const EdgeInsets.all(AppSpace.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("TODAY'S EDIT", style: AppText.eyebrow()),
+          const SizedBox(height: AppSpace.sm),
+          Text('A whisper of light', style: AppText.title()),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'TL→BR cream→apricot fill + warm-bloom shadow + thin '
+            'white porcelain edge. The hero of any cream-bg screen.',
+            style: AppText.bodySoft(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── glass surfaces ──────────────────────────────────────────────────
+
+class _GlassDemo extends StatelessWidget {
+  const _GlassDemo();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassPanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('GlassPanel', style: AppText.subtitle()),
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                'Recessed glass — backdrop blur 24 + four edge-aligned '
+                'tint gradients (TL/Top dark, BR/Bottom light) + tapered '
+                'white rim with TR + BL gaps. Centre stays untinted.',
+                style: AppText.bodySoft(),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(
+          children: [
+            GlassChip(
+              icon: Icons.bookmark_border_rounded,
+              onTap: () {},
+            ),
+            const SizedBox(width: AppSpace.md),
+            GlassChip(
+              icon: Icons.ios_share_rounded,
+              size: 48,
+              iconSize: 22,
+              onTap: () {},
+            ),
+            const SizedBox(width: AppSpace.md),
+            GlassChip(
+              icon: Icons.compare_rounded,
+              size: 36,
+              iconSize: 18,
+              onTap: () {},
+            ),
+            const SizedBox(width: AppSpace.md),
+            GlassChip(
+              icon: Icons.favorite_border_rounded,
+              size: 36,
+              iconSize: 18,
+              enabled: false,
+              onTap: () {},
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          'GlassChip — circular sibling, default 64pt then 48 / 36 / 36-disabled.',
+          style: AppText.label(),
         ),
       ],
     );

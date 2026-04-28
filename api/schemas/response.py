@@ -54,6 +54,7 @@ class GenerateResponse(BaseModel):
     signed_url: Optional[str] = Field(None, description="1-hr signed URL of after image")
     storage_path: Optional[str] = Field(None, description="Permanent Supabase Storage path")
     generation_id: Optional[str] = None
+    is_favorite: bool = False
     recommendations: List[ProductRecommendation] = []
     error_message: Optional[str] = None
 

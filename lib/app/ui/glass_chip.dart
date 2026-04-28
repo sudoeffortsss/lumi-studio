@@ -56,9 +56,12 @@ class _GlassChipPainter extends CustomPainter {
     final radius = size.width / 2;
     final rect = Rect.fromCircle(center: center, radius: radius);
 
-    // Uniform darken — chip reads as slightly deeper than the bg.
+    // Uniform darken — chip reads as a deeper grey pebble against
+    // either cream (nav bar / onboarding) or dark (full-look panel)
+    // backdrops. Bumped from 0.10 to 0.22 so the disc is clearly
+    // legible on the full-look panel's dark gradient.
     final fillPaint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.10);
+      ..color = Colors.black.withValues(alpha: 0.22);
     canvas.drawCircle(center, radius, fillPaint);
 
     // Short-range TL/BR corner smudges — adds a soft bevel on top
