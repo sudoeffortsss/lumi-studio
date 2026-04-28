@@ -93,7 +93,7 @@ def load_all_templates() -> list[dict]:
     look_curation = load_look_curation()
 
     # 1. Lumi pack (10 templates).
-    lumi_json = ROOT / "tools" / "pipeline" / "cache" / "lumi_templates.json"
+    lumi_json = ROOT / "tools" / "archetypes" / "cache" / "lumi_templates.json"
     if lumi_json.exists():
         for t in json.loads(lumi_json.read_text()):
             tid = t["id"]
@@ -120,7 +120,7 @@ def load_all_templates() -> list[dict]:
     #    soft_ingenue_v1 etc) — covers archetypes whose Gemini prompt
     #    isn't in the Lumi pack. No look_bundles entry expected
     #    (these are archetype-prompt-only); leave curation empty.
-    cache_dir = ROOT / "tools" / "pipeline" / "cache"
+    cache_dir = ROOT / "tools" / "archetypes" / "cache"
     existing_ids = {t["id"] for t in out}
     for txt in sorted(cache_dir.glob("*_v1.txt")):
         tid = txt.stem
@@ -198,22 +198,78 @@ def main():
     client = create_client(url, key)
 
     templates = load_all_templates()
-    print(f"→ seeding {len(templates)} templates…")
-    client.table("templates").upsert(templates, on_conflict="id").execute()
-    print(f"  ok ({len(templates)} rows)")
-
     bundles = load_bundles()
+
+    # ── Step 1: upsert templates with archetype_id stripped. ────────
+    # templates.archetype_id has a FK to archetype_bundles.id, and
+    # archetype_bundles.{template_id, primary_template_id} have FKs
+    # back to templates.id — circular. Default Postgres FK checks
+    # are IMMEDIATE, so first-time inserts must satisfy whichever FK
+    # already has rows. We break the cycle by:
+    #   (a) seed templates with archetype_id = null first
+    #   (b) seed archetype_bundles (template FKs now resolve)
+    #   (c) update templates with the real archetype_id
+    # On reruns this is harmless — step (c) just rewrites the same
+    # value.
+    templates_first_pass = [
+        {**row, "archetype_id": None} for row in templates
+    ]
+    print(f"→ seeding {len(templates_first_pass)} templates "
+          f"(pass 1/2, archetype_id deferred)…")
+    client.table("templates").upsert(
+        templates_first_pass, on_conflict="id").execute()
+    print(f"  ok ({len(templates_first_pass)} rows)")
+
+    # ── Step 2: archetype_bundles (now templates rows exist). ───────
     print(f"→ seeding {len(bundles)} archetype_bundles…")
-    client.table("archetype_bundles").upsert(bundles, on_conflict="id").execute()
+    client.table("archetype_bundles").upsert(
+        bundles, on_conflict="id").execute()
     print(f"  ok ({len(bundles)} rows)")
 
-    # Sanity check: every archetype bundle should reference a template that exists.
+    # ── Step 3: backfill templates.archetype_id. ────────────────────
+    archetype_links = [
+        {"id": t["id"], "archetype_id": t["archetype_id"]}
+        for t in templates if t.get("archetype_id")
+    ]
+    if archetype_links:
+        print(f"→ linking {len(archetype_links)} templates to archetypes "
+              f"(pass 2/2)…")
+        for link in archetype_links:
+            client.table("templates").update(
+                {"archetype_id": link["archetype_id"]}
+            ).eq("id", link["id"]).execute()
+        print(f"  ok ({len(archetype_links)} rows)")
+
+    # ── Sanity checks ───────────────────────────────────────────────
     template_ids = {t["id"] for t in templates}
-    orphans = [b["id"] for b in bundles if b["template_id"] not in template_ids]
+    orphans = [
+        b["id"] for b in bundles
+        if b.get("template_id") and b["template_id"] not in template_ids
+    ]
     if orphans:
-        print(f"⚠️  orphan bundles (template_id not in templates table): {orphans}")
+        print(f"⚠️  orphan bundles (template_id not in templates): {orphans}")
     else:
-        print("✓ every bundle.template_id resolves to a templates row")
+        print("✓ every archetype.template_id resolves")
+
+    primary_orphans = [
+        b["id"] for b in bundles
+        if b.get("primary_template_id")
+        and b["primary_template_id"] not in template_ids
+    ]
+    if primary_orphans:
+        print(f"⚠️  primary_template_id orphans: {primary_orphans}")
+    else:
+        print("✓ every archetype.primary_template_id resolves")
+
+    archetype_ids = {b["id"] for b in bundles}
+    template_arch_orphans = [
+        t["id"] for t in templates
+        if t.get("archetype_id") and t["archetype_id"] not in archetype_ids
+    ]
+    if template_arch_orphans:
+        print(f"⚠️  templates.archetype_id orphans: {template_arch_orphans}")
+    else:
+        print("✓ every template.archetype_id resolves")
 
     print("\ndone. Confirm in Supabase Dashboard → Table Editor.")
 
