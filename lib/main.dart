@@ -96,27 +96,43 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
       _lookBundles.loadSeed(),
     ]);
 
-    // 2. Everything else best-effort, in parallel. All swallow failures
-    //    so the app still boots offline; splash routes based on whatever
-    //    state ProfileStore settled on.
+    // 2. Everything else best-effort, in parallel. Each future is
+    //    individually try-catch-wrapped — a rejection from any one
+    //    must NOT short-circuit Future.wait and skip step 3.
+    //    (Profile-mode iOS-sim sandbox wipes have surfaced this:
+    //    auth + cache reset together, and a single transient API
+    //    failure used to silently leave the RECENT PRODUCTS strip
+    //    blank for the rest of the session.)
+    Future<void> safe(String label, Future<void> Function() op) async {
+      try {
+        await op();
+      } catch (e, st) {
+        debugPrint('boot/$label failed: $e\n$st');
+      }
+    }
+
     await Future.wait([
-      _archetypes.refresh(),
-      _results.load(),
-      _profile.load(),
-      _generations.loadHistory(),
-      _generations.loadRecentRecommendations(),
+      safe('archetypes.refresh', _archetypes.refresh),
+      safe('results.load', _results.load),
+      safe('profile.load', _profile.load),
+      safe('generations.loadHistory', _generations.loadHistory),
+      safe('generations.loadRecentRecommendations',
+          _generations.loadRecentRecommendations),
     ]);
 
-    // 3. Backstop Home's "RECENT PRODUCTS" strip. If the local cache
-    //    survived hot-restart / cold-launch, ensure() returns immediately.
-    //    If not, it tries history.first.templateId, then a deterministic
-    //    look-bundle fallback so a fresh user with zero generations still
-    //    sees real products instead of a hidden section. Sequenced AFTER
-    //    the parallel block so both history + cache are settled.
-    await _generations.ensureRecentRecommendations(
-      fallbackTemplateId: _lookBundles.all.isNotEmpty
-          ? _lookBundles.all.first.id
-          : null,
+    // 3. Backstop Home's "RECENT PRODUCTS" strip. Layered fallback:
+    //    cache → history-template → caller-provided template (today's
+    //    look) → any products on server. Last tier guarantees a
+    //    non-empty strip whenever the products table has any rows.
+    //    Wrapped so a transient network failure here can't poison
+    //    the rest of boot (step 4 still needs to run).
+    await safe(
+      'generations.ensureRecentRecommendations',
+      () => _generations.ensureRecentRecommendations(
+        fallbackTemplateId: _lookBundles.all.isNotEmpty
+            ? _lookBundles.all.first.id
+            : null,
+      ),
     );
 
     // 4. If the user has no persisted quiz history (fresh install or

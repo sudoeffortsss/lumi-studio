@@ -53,6 +53,17 @@ class ApiClient {
         const <Map<String, dynamic>>[];
   }
 
+  /// Final-tier fallback for the Home "RECENT PRODUCTS" strip: pull
+  /// any rows from the `products` table, regardless of template. Used
+  /// when both the local cache AND template-specific fetches return
+  /// empty (e.g. fresh-install user on a new sim sandbox with no
+  /// generation history yet). Backend caps server-side at 50 rows.
+  Future<List<Map<String, dynamic>>> getAnyProducts() async {
+    final body = await getJson('/api/products');
+    return (body['_list'] as List?)?.cast<Map<String, dynamic>>() ??
+        const <Map<String, dynamic>>[];
+  }
+
   Map<String, dynamic> _decode(http.Response resp) {
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw ApiException(resp.statusCode, resp.body);

@@ -55,9 +55,26 @@ class GenerationsStore extends ChangeNotifier {
     return File('${dir.path}/$_recentCacheFile');
   }
 
+  /// Drop entries that are unrenderable (no image_url) — those are
+  /// `templates.picks` mock-data leakage from `/api/generate` (the
+  /// curated picks in `look_bundles.json` only carry name/brand and
+  /// were authored before the Sephora products table was synced).
+  /// Surfacing them yields blank-white-tile cards, which is worse
+  /// than an empty section that lets the fallback chain re-fetch.
+  static List<ProductRecommendation> _filterRenderable(
+      List<ProductRecommendation> recs) {
+    return recs
+        .where((r) => r.imageUrl != null && r.imageUrl!.isNotEmpty)
+        .toList();
+  }
+
   /// Read the cached recommendations from disk into memory. Called
   /// once at boot. Failures are swallowed — the strip just stays
   /// hidden until the next successful generation.
+  ///
+  /// Also drops cached entries with null/empty `image_url` and, if
+  /// nothing renderable survives the filter, deletes the corrupt
+  /// cache file so the boot fallback chain can refresh from server.
   Future<void> loadRecentRecommendations() async {
     try {
       final f = await _recentCachePath();
@@ -71,8 +88,23 @@ class GenerationsStore extends ChangeNotifier {
         return;
       }
       final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
-      _recentRecommendations =
-          list.map(ProductRecommendation.fromJson).toList();
+      final parsed = list.map(ProductRecommendation.fromJson).toList();
+      final renderable = _filterRenderable(parsed);
+      if (renderable.isEmpty) {
+        debugPrint('recentRecs cache had ${parsed.length} entries but '
+            'none have image_url — purging corrupt cache at ${f.path}');
+        try {
+          await f.delete();
+        } catch (e) {
+          debugPrint('cache file delete failed: $e');
+        }
+        return;
+      }
+      if (renderable.length != parsed.length) {
+        debugPrint('recentRecs filtered ${parsed.length - renderable.length} '
+            'unrenderable entries from cache (kept ${renderable.length})');
+      }
+      _recentRecommendations = renderable;
       debugPrint(
           'recentRecs loaded ${_recentRecommendations.length} from ${f.path}');
       notifyListeners();
@@ -111,42 +143,103 @@ class GenerationsStore extends ChangeNotifier {
       String templateId) async {
     try {
       final list = await _api.getProductsForTemplate(templateId);
-      return list.map(ProductRecommendation.fromJson).toList();
+      return _filterRenderable(
+          list.map(ProductRecommendation.fromJson).toList());
     } catch (e) {
       debugPrint('fetchProductsForTemplate($templateId) failed: $e');
       return const [];
     }
   }
 
+  Future<List<ProductRecommendation>> _fetchAnyProducts({int limit = 6}) async {
+    try {
+      final list = await _api.getAnyProducts();
+      final parsed = list.map(ProductRecommendation.fromJson).toList();
+      return _filterRenderable(parsed).take(limit).toList();
+    } catch (e) {
+      debugPrint('_fetchAnyProducts failed: $e');
+      return const [];
+    }
+  }
+
   /// Backstop the "RECENT PRODUCTS" strip when the local cache is
-  /// empty (fresh install, sandbox wipe, manual delete). Tries the
-  /// most recent generation's template first — that's the truest
-  /// "recent" — then falls back to [fallbackTemplateId] (typically
-  /// today's look) so brand-new users still see real products
-  /// instead of an empty section. No-op when the cache is already
-  /// populated. Result is persisted, so subsequent boots avoid the
-  /// network round-trip.
+  /// empty (fresh install, sandbox wipe — common when toggling between
+  /// `flutter run` debug and `flutter run --profile` on iOS sim, since
+  /// each install gets a fresh container UUID and the previous
+  /// Documents dir is orphaned).
+  ///
+  /// Layered fallback — picks the first tier that returns rows:
+  ///
+  ///   1. **history.first.templateId** — truest "recent" (last
+  ///      generation the user actually performed).
+  ///   2. **[fallbackTemplateId]** — caller-provided (typically the
+  ///      first look bundle, so brand-new users see real products).
+  ///   3. **any-products** — `/api/products` with no filter, pulls
+  ///      whatever rows exist server-side. Last-resort guarantee that
+  ///      the strip never goes blank as long as the products table
+  ///      has any rows.
+  ///
+  /// Each tier independently logged so failures are diagnosable.
+  /// Result is persisted at every tier — same alpha-equivalent UX
+  /// regardless of which tier hydrated; next real generation
+  /// overwrites everything.
   Future<void> ensureRecentRecommendations({
     String? fallbackTemplateId,
   }) async {
-    if (_recentRecommendations.isNotEmpty) return;
-
-    String? templateId;
-    if (_history.isNotEmpty) {
-      templateId = _history.first.templateId;
-    } else if (fallbackTemplateId != null) {
-      templateId = fallbackTemplateId;
+    if (_recentRecommendations.isNotEmpty) {
+      debugPrint('recentRecs already in memory '
+          '(${_recentRecommendations.length}) — skipping ensure');
+      return;
     }
-    if (templateId == null) return;
 
-    final products = await fetchProductsForTemplate(templateId);
-    if (products.isEmpty) return;
+    // Tier 1 — history-based. `templateId` is nullable on
+    // GenerationItem (legacy archetype-only rows can lack it), so
+    // we walk the history until we find the first row that has one.
+    final firstWithTemplate = _history
+        .where((g) => g.templateId != null && g.templateId!.isNotEmpty)
+        .firstOrNull;
+    if (firstWithTemplate != null) {
+      final tid = firstWithTemplate.templateId!;
+      final products = await fetchProductsForTemplate(tid);
+      if (products.isNotEmpty) {
+        _recentRecommendations = products;
+        await _persistRecentRecommendations(products);
+        debugPrint('recentRecs T1/history hydrated from $tid: '
+            '${products.length} products');
+        notifyListeners();
+        return;
+      }
+      debugPrint('recentRecs T1/history miss for $tid — falling through');
+    }
 
-    _recentRecommendations = products;
-    await _persistRecentRecommendations(products);
-    debugPrint('recentRecs hydrated from template=$templateId '
-        '(history=${_history.isNotEmpty ? "yes" : "no"})');
-    notifyListeners();
+    // Tier 2 — caller-provided fallback (e.g. today's look).
+    if (fallbackTemplateId != null) {
+      final products = await fetchProductsForTemplate(fallbackTemplateId);
+      if (products.isNotEmpty) {
+        _recentRecommendations = products;
+        await _persistRecentRecommendations(products);
+        debugPrint('recentRecs T2/fallback hydrated from '
+            '$fallbackTemplateId: ${products.length} products');
+        notifyListeners();
+        return;
+      }
+      debugPrint('recentRecs T2/fallback miss for $fallbackTemplateId '
+          '— falling through');
+    }
+
+    // Tier 3 — any products on the server.
+    final any = await _fetchAnyProducts(limit: 6);
+    if (any.isNotEmpty) {
+      _recentRecommendations = any;
+      await _persistRecentRecommendations(any);
+      debugPrint('recentRecs T3/any-products backstop hydrated: '
+          '${any.length} products');
+      notifyListeners();
+      return;
+    }
+
+    debugPrint('recentRecs hydration FAILED at all tiers '
+        '(history=${_history.length}, fallback=$fallbackTemplateId)');
   }
 
   /// Persistent history of past generations for this user, mirrored
@@ -186,10 +279,11 @@ class GenerationsStore extends ChangeNotifier {
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
       job.isFavorite = body['is_favorite'] as bool? ?? false;
-      job.recommendations = (body['recommendations'] as List? ?? const [])
-          .cast<Map<String, dynamic>>()
-          .map(ProductRecommendation.fromJson)
-          .toList();
+      job.recommendations = _filterRenderable(
+          (body['recommendations'] as List? ?? const [])
+              .cast<Map<String, dynamic>>()
+              .map(ProductRecommendation.fromJson)
+              .toList());
       job.status = GenerationStatus.complete;
       if (job.recommendations.isNotEmpty) {
         _recentRecommendations = job.recommendations;
@@ -239,10 +333,11 @@ class GenerationsStore extends ChangeNotifier {
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
       job.isFavorite = body['is_favorite'] as bool? ?? false;
-      job.recommendations = (body['recommendations'] as List? ?? const [])
-          .cast<Map<String, dynamic>>()
-          .map(ProductRecommendation.fromJson)
-          .toList();
+      job.recommendations = _filterRenderable(
+          (body['recommendations'] as List? ?? const [])
+              .cast<Map<String, dynamic>>()
+              .map(ProductRecommendation.fromJson)
+              .toList());
       job.status = GenerationStatus.complete;
       if (job.recommendations.isNotEmpty) {
         _recentRecommendations = job.recommendations;

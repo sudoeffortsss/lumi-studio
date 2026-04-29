@@ -126,7 +126,6 @@ async def generate_image(
     #      (the γ canonical look for that archetype). This keeps older
     #      app builds rendering correctly during rollout.
     template_id: str | None = payload.template_id
-    archetype_picks: list = []  # legacy fallback; templates.picks preferred
 
     if template_id:
         tpl_res = (
@@ -171,7 +170,6 @@ async def generate_image(
                 status_code=500,
                 detail=f"archetype {payload.archetype_id} has no template",
             )
-        archetype_picks = bundle.get("picks") or []
 
     # VIP / credit gating. Skipped wholesale when BYPASS_CREDITS=true
     # (pricing strategy still being finalised — every user generates
@@ -196,43 +194,25 @@ async def generate_image(
             user_image_path=payload.user_image_path,
         )
 
-        # Recommendations: prefer the per-template picks (templates.picks
-        # populated by 2026-04-27 curation migration); fall back to the
-        # archetype-level picks if the template hasn't been curated yet
-        # (custom *_v1 prompts seeded without look_bundles entries).
-        # Picks shape uses snake_case in templates.picks (slot/brand/
-        # name/accent/sephora_sku) versus the legacy archetype_bundles
-        # camelCase (productId/name/brand/imageUrl/purchaseLink); fish
-        # both spellings.
-        tpl_picks = []
-        if payload.template_id is None:
-            tpl_picks = archetype_picks  # legacy archetype-derived
-        else:
-            tpl_picks_res = (
-                db.table("templates")
-                .select("picks")
-                .eq("id", template_id)
-                .maybe_single()
-                .execute()
-            )
-            tpl_picks = (tpl_picks_res.data or {}).get("picks") or []
-
-        def _pick_field(p: dict, *names: str, default: str = "") -> str:
-            for n in names:
-                v = p.get(n)
-                if v:
-                    return v
-            return default
-
+        # Recommendations: pull real Sephora-synced rows from the
+        # `products` table via product_finder (matched on the template's
+        # `product_tags`). The previous path read `templates.picks` ←
+        # `look_bundles.json`, but those curation entries only carry
+        # name/brand (no image_url / purchase_link / id), which yielded
+        # blank-white-tile cards on the client's RECENT PRODUCTS strip.
+        # product_finder.get_products_for_template handles its own
+        # fallback (random 3 from products table) when the template has
+        # no product_tags or no matching rows.
+        finder_rows = product_finder.get_products_for_template(template_id)
         recommendations = [
             res_models.ProductRecommendation(
-                id=_pick_field(p, "sephora_sku", "productId"),
-                name=_pick_field(p, "name"),
-                brand=_pick_field(p, "brand") or None,
-                image_url=_pick_field(p, "image_url", "imageUrl") or None,
-                purchase_link=_pick_field(p, "purchase_link", "purchaseLink") or None,
+                id=p.get("id") or "",
+                name=p.get("name") or "",
+                brand=p.get("brand"),
+                image_url=p.get("image_url"),
+                purchase_link=p.get("purchase_link"),
             )
-            for p in tpl_picks
+            for p in finder_rows
         ]
 
         # Backfill generations.archetype_id if the ai_painter only wrote

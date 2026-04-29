@@ -741,7 +741,17 @@ class _ProductCard extends StatelessWidget {
                           fit: BoxFit.contain,
                           gaplessPlayback: true,
                           frameBuilder: fadeInImageFrame,
-                          errorBuilder: (_, _, _) => const SizedBox.expand(),
+                          errorBuilder: (_, err, _) {
+                            debugPrint('img ERROR ${item.id} '
+                                'url=${item.imageUrl} err=$err');
+                            return Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                size: 28,
+                                color: brand.inkSoft.withValues(alpha: 0.4),
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ),
