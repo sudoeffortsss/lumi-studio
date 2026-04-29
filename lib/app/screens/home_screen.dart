@@ -14,6 +14,7 @@ import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/palette_dot.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
@@ -358,7 +359,7 @@ class _TodaysLookCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  for (final s in look.palette) _Swatch(color: s.color),
+                  for (final s in look.palette) PaletteDot(color: s.color),
                 ],
               ),
             ],
@@ -404,34 +405,6 @@ class _TodaysLookCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Swatch extends StatelessWidget {
-  final Color color;
-  const _Swatch({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: color,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.85),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.10),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
     );
   }

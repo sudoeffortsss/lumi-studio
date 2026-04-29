@@ -17,6 +17,7 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
+import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
@@ -464,8 +465,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           initSize: _initSize,
           maxSize: _maxSize,
           onTogglePeek: _togglePeeking,
-          onGoHome: _goHome,
-          showGoHome: widget.showGoHome,
           // Save / Share are enabled when we have *something*
           // personalised to act on — either a complete in-flight job
           // for this look, or a durable historical entry. For browsing
@@ -484,17 +483,51 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           },
         ),
 
-        // Floating back button — top-left, always above the sheet.
+        // Top-bar — exactly one chip per flow:
+        //   - history viewing → back-arrow chip at top-LEFT
+        //   - onboarding fresh flow → home chip at top-RIGHT
+        // Both states use the same canonical chip family — fresh flow
+        // adopts `GlassChip` (the same painter the BottomPanel's
+        // Compare/Save/Share chips use), which keeps the chrome
+        // visually unified across the screen. The earlier 140-pt
+        // labeled pill was overlapping the centred BEFORE badge while
+        // peeking; a 56-pt round chip clears 60+pt away from the
+        // badge, so the two top-zone elements never collide.
+        //
+        // `Align(topRight/topLeft)` (not Row+spaceBetween) is the
+        // explicit fix for vertical centring — the SafeArea+Padding
+        // inherits StackFit.expand's tight full-screen constraints,
+        // and a Row with default crossAxisAlignment.center vertically
+        // centred the chip on the entire screen. Align with topRight/
+        // topLeft pins to the intended corner unambiguously.
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
                 AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
             child: Align(
-              alignment: Alignment.topLeft,
-              child: FrostedIconButton(
-                icon: Icons.arrow_back_rounded,
-                onTap: () => Navigator.of(context).maybePop(),
-              ),
+              alignment: widget.fromFreshFlow
+                  ? Alignment.topRight
+                  : Alignment.topLeft,
+              child: widget.fromFreshFlow
+                  ? GlassChip(
+                      icon: Icons.home_rounded,
+                      onTap: _goHome,
+                      // Dark-backdrop variant — chip sits over the
+                      // photo, so the cream-bg default 0.10 fill is
+                      // invisible. 0.22 matches the panel-header trio
+                      // so all four chips on this screen tone-match.
+                      fillAlpha: 0.22,
+                      // 56pt: a hair smaller than the 64pt nav default
+                      // and noticeably larger than the 36pt panel-
+                      // header chips, so it reads as page-level chrome
+                      // rather than a panel action.
+                      size: 56,
+                      iconSize: 26,
+                    )
+                  : FrostedIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onTap: () => Navigator.of(context).maybePop(),
+                    ),
             ),
           ),
         ),
@@ -859,57 +892,6 @@ class _PanelTopEdgePainter extends CustomPainter {
       oldDelegate.radius != radius;
 }
 
-/// White-outline pill — "Go to home →" — quiet on the dark panel
-/// without the amber heft of [PillButton] (which would over-compete
-/// with the photo above) or the action-on-look semantics of
-/// [GlassChip] (which would mis-read as a third Save/Share twin).
-class _GoHomePill extends StatelessWidget {
-  final VoidCallback onTap;
-  const _GoHomePill({required this.onTap});
-
-  static const double _height = 40;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: _height,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.55),
-            width: 0.8,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Go to home',
-              style: GoogleFonts.urbanist(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.6,
-                color: Colors.white.withValues(alpha: 0.92),
-              ),
-            ),
-            const SizedBox(width: AppSpace.xs),
-            Icon(
-              Icons.arrow_forward_rounded,
-              color: Colors.white.withValues(alpha: 0.92),
-              size: 16,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Frosted bottom sheet. Free drag (no snap), clamped to a tight range
 /// so the photo above is never fully covered and the palette row is
 /// always at least partially visible. Save / Share / Compare live in
@@ -923,8 +905,6 @@ class _BottomPanel extends StatelessWidget {
   final double initSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
-  final VoidCallback onGoHome;
-  final bool showGoHome;
   /// True when there's *something* personalised to save or share —
   /// either a completed in-flight job for this look or a durable past
   /// generation handed in via [FullLookScreen.historicalItem]. False →
@@ -943,8 +923,6 @@ class _BottomPanel extends StatelessWidget {
     required this.initSize,
     required this.maxSize,
     required this.onTogglePeek,
-    required this.onGoHome,
-    required this.showGoHome,
     required this.canAct,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -1020,13 +998,6 @@ class _BottomPanel extends StatelessWidget {
                           _FocusSection(focus: look.focus),
                           const SizedBox(height: AppSpace.xl),
                           _ShopSection(look: look),
-                          if (showGoHome) ...[
-                            const SizedBox(height: AppSpace.xxl),
-                            // "Go to home" closing CTA — onboarding-only narrative end.
-                            Center(
-                              child: _GoHomePill(onTap: onGoHome),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -1250,57 +1221,16 @@ class _PaletteSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final s in palette) _Swatch(color: s.color, name: s.name),
+            for (final s in palette)
+              PaletteDot(
+                color: s.color,
+                size: 64,
+                name: s.name,
+                onDarkBackdrop: true,
+              ),
           ],
         ),
       ],
-    );
-  }
-}
-
-class _Swatch extends StatelessWidget {
-  final Color color;
-  final String name;
-  const _Swatch({required this.color, required this.name});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 72,
-      child: Column(
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: color,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.55),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            name,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.urbanist(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w500,
-              height: 1.2,
-              color: Colors.white.withValues(alpha: 0.88),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
