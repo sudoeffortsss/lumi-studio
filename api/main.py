@@ -10,6 +10,7 @@ from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, status, Header
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.core.config import settings
 from api.core.database import supabase, supabase_admin
 from api.auth.security import get_current_user as verify_token, UserPayload
 from api.schemas import request as req_models
@@ -117,32 +118,76 @@ async def generate_image(
     user_id = user.id
     db = supabase_admin or supabase
 
-    # Resolve archetype_id → template_id (prompt source).
-    bundle_res = (
-        db.table("archetype_bundles")
-        .select("id, template_id, image_prompt, picks")
-        .eq("id", payload.archetype_id)
-        .maybe_single()
-        .execute()
-    )
-    bundle = bundle_res.data if bundle_res else None
-    if not bundle:
-        raise HTTPException(status_code=404,
-                            detail=f"Unknown archetype_id: {payload.archetype_id}")
+    # Resolve template_id → ai_prompt + curated picks. Two paths:
+    #   1. payload.template_id present (Gallery / post-2026-04-27
+    #      clients): direct lookup. archetype_id is optional metadata.
+    #   2. payload.template_id absent (legacy clients, only archetype_id
+    #      sent): fall back to archetype_bundles.primary_template_id
+    #      (the γ canonical look for that archetype). This keeps older
+    #      app builds rendering correctly during rollout.
+    template_id: str | None = payload.template_id
+    archetype_picks: list = []  # legacy fallback; templates.picks preferred
 
-    template_id = bundle.get("template_id")
-    if not template_id:
-        raise HTTPException(status_code=500,
-                            detail=f"archetype {payload.archetype_id} has no template_id")
-
-    # VIP / credit gating.
-    is_vip = subscription_manager.check_status_local(user_id)
-    if not is_vip:
-        if not referral_manager.deduct_credit(user_id, amount=1):
+    if template_id:
+        tpl_res = (
+            db.table("templates")
+            .select("id, picks, archetype_id")
+            .eq("id", template_id)
+            .maybe_single()
+            .execute()
+        )
+        tpl = tpl_res.data if tpl_res else None
+        if not tpl:
             raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail="Insufficient credits. Please subscribe or invite friends.",
+                status_code=404,
+                detail=f"Unknown template_id: {template_id}",
             )
+    else:
+        if not payload.archetype_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Either template_id or archetype_id is required.",
+            )
+        bundle_res = (
+            db.table("archetype_bundles")
+            .select("id, template_id, primary_template_id, image_prompt, picks")
+            .eq("id", payload.archetype_id)
+            .maybe_single()
+            .execute()
+        )
+        bundle = bundle_res.data if bundle_res else None
+        if not bundle:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Unknown archetype_id: {payload.archetype_id}",
+            )
+        # Prefer primary_template_id (γ-aware) over legacy template_id.
+        template_id = (
+            bundle.get("primary_template_id")
+            or bundle.get("template_id")
+        )
+        if not template_id:
+            raise HTTPException(
+                status_code=500,
+                detail=f"archetype {payload.archetype_id} has no template",
+            )
+        archetype_picks = bundle.get("picks") or []
+
+    # VIP / credit gating. Skipped wholesale when BYPASS_CREDITS=true
+    # (pricing strategy still being finalised — every user generates
+    # for free, no deduct/refund accounting). Re-enable by flipping
+    # the env var back to false.
+    deducted_credit = False
+    is_vip = False
+    if not settings.BYPASS_CREDITS:
+        is_vip = subscription_manager.check_status_local(user_id)
+        if not is_vip:
+            if not referral_manager.deduct_credit(user_id, amount=1):
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Insufficient credits. Please subscribe or invite friends.",
+                )
+            deducted_credit = True
 
     try:
         ai_result = await ai_painter.generate(
@@ -151,29 +196,72 @@ async def generate_image(
             user_image_path=payload.user_image_path,
         )
 
-        # Recommendations = the 4 curated picks on this archetype bundle.
-        picks_json = bundle.get("picks") or []
+        # Recommendations: prefer the per-template picks (templates.picks
+        # populated by 2026-04-27 curation migration); fall back to the
+        # archetype-level picks if the template hasn't been curated yet
+        # (custom *_v1 prompts seeded without look_bundles entries).
+        # Picks shape uses snake_case in templates.picks (slot/brand/
+        # name/accent/sephora_sku) versus the legacy archetype_bundles
+        # camelCase (productId/name/brand/imageUrl/purchaseLink); fish
+        # both spellings.
+        tpl_picks = []
+        if payload.template_id is None:
+            tpl_picks = archetype_picks  # legacy archetype-derived
+        else:
+            tpl_picks_res = (
+                db.table("templates")
+                .select("picks")
+                .eq("id", template_id)
+                .maybe_single()
+                .execute()
+            )
+            tpl_picks = (tpl_picks_res.data or {}).get("picks") or []
+
+        def _pick_field(p: dict, *names: str, default: str = "") -> str:
+            for n in names:
+                v = p.get(n)
+                if v:
+                    return v
+            return default
+
         recommendations = [
             res_models.ProductRecommendation(
-                id=p.get("productId", ""),
-                name=p.get("name", ""),
-                brand=p.get("brand") or None,
-                image_url=p.get("imageUrl") or None,
-                purchase_link=p.get("purchaseLink") or None,
+                id=_pick_field(p, "sephora_sku", "productId"),
+                name=_pick_field(p, "name"),
+                brand=_pick_field(p, "brand") or None,
+                image_url=_pick_field(p, "image_url", "imageUrl") or None,
+                purchase_link=_pick_field(p, "purchase_link", "purchaseLink") or None,
             )
-            for p in picks_json
+            for p in tpl_picks
         ]
 
-        # Backfill generations.archetype_id if the ai_painter only wrote template_id.
-        # Same query reads is_favorite back so the client can hydrate the
-        # bookmark chip's filled/outline state without a follow-up call.
+        # Backfill generations.archetype_id if the ai_painter only wrote
+        # template_id. Resolution priority for archetype_id:
+        #   1. payload.archetype_id (client sent it explicitly)
+        #   2. templates.archetype_id (template's bound archetype, if any)
+        # The same query also reads is_favorite back so the client can
+        # hydrate the bookmark chip's filled/outline state without a
+        # follow-up call.
         gen_id = ai_result.get("generation_id")
         is_favorite = False
+        archetype_id_for_backfill = payload.archetype_id
         if gen_id:
             try:
-                db.table("generations").update({
-                    "archetype_id": payload.archetype_id,
-                }).eq("id", gen_id).execute()
+                if archetype_id_for_backfill is None:
+                    tpl_arch_res = (
+                        db.table("templates")
+                        .select("archetype_id")
+                        .eq("id", template_id)
+                        .maybe_single()
+                        .execute()
+                    )
+                    archetype_id_for_backfill = (
+                        (tpl_arch_res.data or {}).get("archetype_id")
+                    )
+                if archetype_id_for_backfill:
+                    db.table("generations").update({
+                        "archetype_id": archetype_id_for_backfill,
+                    }).eq("id", gen_id).execute()
                 row = (
                     db.table("generations")
                     .select("is_favorite")
@@ -197,11 +285,13 @@ async def generate_image(
         raise
     except Exception as e:
         print(f"🔥 Generation failed: {e}")
-        if not is_vip:
+        detail = "AI generation failed. Please try again."
+        if deducted_credit:
             referral_manager.refund_credit(user_id, 1)
+            detail = "AI generation failed. Credits have been refunded."
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="AI generation failed. Credits have been refunded.",
+            detail=detail,
         )
 
 
@@ -396,7 +486,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
         response = (
             db.table("generations")
             .select(
-                "id, result_image_path, original_image_path, is_favorite, created_at, archetype_id"
+                "id, result_image_path, original_image_path, is_favorite, created_at, template_id, archetype_id"
             )
             .eq("user_id", user.id)
             .order("created_at", desc=True)
@@ -433,6 +523,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
                     ),
                     is_favorite=row.get("is_favorite", False),
                     created_at=row["created_at"],
+                    template_id=row.get("template_id"),
                     archetype_id=row.get("archetype_id"),
                 )
             )

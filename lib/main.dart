@@ -103,6 +103,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
       _archetypes.refresh(),
       _results.load(),
       _profile.load(),
+      _generations.loadHistory(),
     ]);
 
     // 3. If the user has no persisted quiz history (fresh install or

@@ -3,12 +3,16 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../data/look_bundle_repository.dart';
+import '../models/generation_item.dart';
 import '../models/generation_job.dart';
 import '../models/look_bundle.dart';
+import '../models/product_recommendation.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_icon_button.dart';
@@ -19,25 +23,41 @@ import 'main_shell.dart';
 
 /// Payoff screen after Result — large after-makeup selfie + amber
 /// frosted bottom panel with the look's identity and shoppable
-/// products. Hero image binds to the active [GenerationJob]:
-///   uploading / generating → shimmering placeholder + progress copy
-///   complete                → signed_url from /api/generate
-///   failed                  → retry affordance
-/// Nothing in this screen owns the job — it's observed from the
-/// app-level [GenerationsScope], so the user can pop back to Home
-/// while Gemini is still baking and return later to the same state.
+/// products. The hero image binds to one of three sources, in priority:
+///
+///   1. [historicalItem]        → durable past generation (Wardrobe
+///                                 tap). Image url + original-selfie
+///                                 url already resolved server-side.
+///   2. live [GenerationJob]    → in-flight generation matched to this
+///                                 look by template id (post-quiz,
+///                                 Gallery → TryOn → here).
+///        uploading / generating → shimmering placeholder + progress copy
+///        complete                → signed_url from /api/generate
+///        failed                  → V1 template fallback
+///   3. bundled V1 asset        → no live job, no historical item;
+///                                 viewer is browsing a look they
+///                                 haven't tried yet.
+///
+/// All three entry points (onboarding fresh flow, Gallery → new try-on,
+/// Wardrobe → past creation) land on this exact same screen so the
+/// chrome — palette / focus / picks / Compare / Save / Share / Go-home
+/// — is the canonical Lumi look-detail surface. Wardrobe-specific
+/// destructive actions (delete) live on the grid cell long-press, not
+/// in this screen, so the visual language never forks between fresh
+/// and historical viewings.
 ///
 /// Wires to [LookBundleRepository] via [lookBundleId] — the screen is
 /// look-keyed, not archetype-keyed, so γ doubles (one archetype that
 /// owns 2 looks) render distinct bottom-panel content depending on
-/// which look the user clicked through to. Generation-job pairing
-/// still goes by archetype (one job per archetype is the MVP cap),
-/// resolved via `look.archetypeId`.
+/// which look the user clicked through to. Live job pairing still
+/// goes by template id (one job per template at a time).
 class FullLookScreen extends StatelessWidget {
   /// Which `LookBundle.id` to render. Caller looks this up from the
   /// LookBundleRepository — Home passes the Today's-Edit bundle id;
   /// Result passes `primaryBundleFor(archetypeId).id`; the
-  /// generation banner does the same primary lookup.
+  /// generation banner does the same primary lookup; Wardrobe maps
+  /// `historicalItem.templateId` → bundle id (or falls back to the
+  /// archetype's primary when template id is null on legacy rows).
   final String lookBundleId;
 
   /// True when this screen is the last beat of the fresh onboarding
@@ -47,10 +67,23 @@ class FullLookScreen extends StatelessWidget {
   /// Intelligentsia. False when reached from history; "Go to home"
   /// just pops back to the existing MainShell.
   final bool fromFreshFlow;
+
+  /// Non-null when entering from Wardrobe — a past generation the user
+  /// has already produced. Hero, Compare, Save, and Share all retarget
+  /// to this item instead of the live job:
+  ///   - Hero    = `historicalItem.imageUrl`
+  ///   - Compare = `historicalItem.originalImageUrl`
+  ///   - Save    = `GenerationsStore.toggleHistoryFavorite(item.id)`
+  ///   - Share   = `historicalItem.imageUrl`
+  /// Null when entering fresh (Result CTA, Gallery try-on); the screen
+  /// behaves exactly as before, observing the in-flight live job.
+  final GenerationItem? historicalItem;
+
   const FullLookScreen({
     super.key,
     required this.lookBundleId,
     this.fromFreshFlow = false,
+    this.historicalItem,
   });
 
   @override
@@ -68,6 +101,8 @@ class FullLookScreen extends StatelessWidget {
       body: _FullLookLayout(
         look: look,
         fromFreshFlow: fromFreshFlow,
+        showGoHome: fromFreshFlow,
+        historicalItem: historicalItem,
       ),
     );
   }
@@ -76,9 +111,19 @@ class FullLookScreen extends StatelessWidget {
 class _FullLookLayout extends StatefulWidget {
   final LookBundle look;
   final bool fromFreshFlow;
+  /// True when the onboarding flow should end with a single narrative
+  /// CTA ("Go to home"). Hidden for Wardrobe/history viewing so the
+  /// bottom panel stays purely about the look content.
+  final bool showGoHome;
+  /// See [FullLookScreen.historicalItem]. Threaded through unchanged
+  /// so the layout state can branch hero / Compare / Save / Share onto
+  /// the durable past generation when it's set.
+  final GenerationItem? historicalItem;
   const _FullLookLayout({
     required this.look,
     required this.fromFreshFlow,
+    required this.showGoHome,
+    required this.historicalItem,
   });
 
   @override
@@ -121,15 +166,30 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Resolve the user's selfie path: prefer the in-flight job's
-    // storagePath (most recent upload), fall back to the persistent
-    // onboarding selfie path on the profile (history / no live job).
+    // Historical entry already has the original-selfie signed URL
+    // resolved server-side in `/api/generations`; no re-sign needed
+    // here. Just keep `_beforeUrl` synced to it so `_BeforePhoto`
+    // renders without an extra round-trip.
+    final histItem = widget.historicalItem;
+    if (histItem != null) {
+      final histBefore = histItem.originalImageUrl;
+      if (histBefore != _beforeUrl) {
+        _beforeUrl = histBefore;
+      }
+      return;
+    }
+
+    // Live / fresh path — resolve the user's selfie path: prefer the
+    // in-flight job's storagePath (most recent upload), fall back to
+    // the persistent onboarding selfie path on the profile (history /
+    // no live job).
     final job = GenerationsScope.of(context).current;
-    final lookArchetypeId = widget.look.archetypeId;
-    final isThisArchetype = job != null &&
-        lookArchetypeId != null &&
-        job.archetypeId == lookArchetypeId;
-    final selfiePath = (isThisArchetype ? job.storagePath : null) ??
+    // Match the live job to this screen by template id — that's the
+    // 1:1 stable key post-2026-04-27 (archetype binding is now γ
+    // many-to-one, so multiple looks under one archetype would have
+    // collided on the old archetypeId comparison).
+    final isThisLook = job != null && job.templateId == widget.look.id;
+    final selfiePath = (isThisLook ? job.storagePath : null) ??
         ProfileScope.of(context).profile.onboardingSelfiePath;
 
     if (selfiePath == null || selfiePath.isEmpty) return;
@@ -163,8 +223,16 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
   Future<void> _toggleFavorite() async {
     final store = GenerationsScope.of(context);
+    final histItem = widget.historicalItem;
     try {
-      await store.toggleFavorite();
+      if (histItem != null) {
+        // Historical row — toggle on the durable history entry rather
+        // than the in-flight job. Matches the favorite affordance
+        // Wardrobe used to expose in its modal viewer.
+        await store.toggleHistoryFavorite(histItem.id);
+      } else {
+        await store.toggleFavorite();
+      }
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -228,28 +296,79 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // rebuilds whenever GenerationsStore.notifyListeners fires.
     final store = GenerationsScope.of(context);
     final job = store.current;
-    // Generation jobs are still archetype-keyed (one in-flight job
-    // per archetype). The look may be unbound (`archetypeId == null`
-    // for future floating wildcard looks), in which case the live
-    // job never matches and the static asset fallback kicks in.
-    final lookArchetypeId = widget.look.archetypeId;
-    final isThisArchetype = job != null &&
-        lookArchetypeId != null &&
-        job.archetypeId == lookArchetypeId;
+    // Match the live job to this screen by template id — the
+    // 1:1 stable key post-2026-04-27. Two looks under the same
+    // archetype (γ doubles) used to collide on the old archetypeId
+    // comparison; templateId disambiguates them cleanly.
+    final isThisLook = job != null && job.templateId == widget.look.id;
+
+    // Historical entry — re-resolve from the live `store.history` so
+    // a favorite toggle elsewhere (or the toggleHistoryFavorite call
+    // from this screen) updates the bookmark state without remounting.
+    // Falls back to the snapshot we were pushed with if the row isn't
+    // in history yet (very brief race after a fresh /api/generate).
+    final histSnapshot = widget.historicalItem;
+    GenerationItem? liveHist;
+    if (histSnapshot != null) {
+      liveHist = store.history.cast<GenerationItem?>().firstWhere(
+            (g) => g?.id == histSnapshot.id,
+            orElse: () => null,
+          ) ??
+          histSnapshot;
+    }
+
+    // Save / Share affordance — enabled when *something* personalised
+    // exists to act on:
+    //   - historical    → always (a saved row necessarily exists)
+    //   - live job      → only when the job has completed and has a
+    //                     signed URL (uploading/generating/failed all
+    //                     read as "nothing to save yet")
+    final bool canAct = liveHist != null || (isThisLook && job!.isComplete);
+    final bool isFavorite = liveHist?.isFavorite ?? job?.isFavorite ?? false;
 
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-bleed photo. Instant swap on peek — cross-fade reads
-        // as a hesitant comparison and a momentary darkening; users
-        // want the click-comparison feel of "BEFORE / AFTER" tabs.
+        // Full-bleed photo stack. Both AFTER and BEFORE stay mounted
+        // simultaneously — the BEFORE layer just sits invisible until
+        // the user taps Compare, then flips visible via Visibility.
+        // We do NOT swap the Positioned child between two different
+        // widgets the way the v1 implementation did: that rebuilt the
+        // Image.network on every Compare toggle, which re-fired the
+        // loadingBuilder and flashed the V1 model PNG fallback for a
+        // frame before the cached signed URL re-decoded. Keeping both
+        // images mounted means the ImageStream listeners never drop
+        // → no reload, no flash, instant click-comparison.
         Positioned.fill(
-          child: _peeking
-              ? _BeforePhoto(signedUrl: _beforeUrl)
-              : _HeroPhoto(
-                  job: isThisArchetype ? job : null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // AFTER photo — always mounted, painted underneath.
+              if (liveHist != null)
+                _HistoricalHeroPhoto(
+                  imageUrl: liveHist.imageUrl,
+                  fallbackAsset: widget.look.imageAsset,
+                )
+              else
+                _HeroPhoto(
+                  job: isThisLook ? job : null,
                   fallbackAsset: widget.look.imageAsset,
                 ),
+              // BEFORE photo — always mounted, only visible while
+              // peeking. maintainState + maintainAnimation +
+              // maintainSize keeps the Image widget's State alive so
+              // its decoded bitmap survives the visibility flip.
+              Visibility(
+                visible: _peeking,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: _BeforePhoto(
+                  signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
+                ),
+              ),
+            ],
+          ),
         ),
 
         // BEFORE label badge — always present in the Stack tree
@@ -319,15 +438,20 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           maxSize: _maxSize,
           onTogglePeek: _togglePeeking,
           onGoHome: _goHome,
-          // Save / Share need a complete generation job that matches
-          // this look's archetype. If we're showing the bundled
-          // template fallback (no live job), nothing personalised
-          // exists to save or share — chips render disabled.
-          activeJob: (isThisArchetype && job.isComplete) ? job : null,
+          showGoHome: widget.showGoHome,
+          // Save / Share are enabled when we have *something*
+          // personalised to act on — either a complete in-flight job
+          // for this look, or a durable historical entry. For browsing
+          // the bundled V1 fallback (no job, no historical) the chips
+          // render disabled.
+          canAct: canAct,
+          isFavorite: isFavorite,
           onToggleFavorite: _toggleFavorite,
           onShare: () {
-            final j = (isThisArchetype && job.isComplete) ? job : null;
-            final url = j?.signedUrl;
+            // Prefer the historical signed url (always present when
+            // liveHist != null); otherwise fall back to the live job.
+            final url = liveHist?.imageUrl ??
+                ((isThisLook && job!.isComplete) ? job.signedUrl : null);
             if (url == null) return;
             _share(url, widget.look.title);
           },
@@ -404,6 +528,55 @@ class _BeforeBadge extends StatelessWidget {
       child: Text(
         'BEFORE',
         style: AppText.eyebrow().copyWith(letterSpacing: 3.0),
+      ),
+    );
+  }
+}
+
+/// Hero photo for the Wardrobe → FullLook entry. The user's saved
+/// generation lives in the `generations` storage bucket and is handed
+/// in as a 1-hour signed URL via [GenerationItem.imageUrl]. Top-
+/// biased crop matches [_HeroPhoto]'s alignment so historical and
+/// fresh viewings read visually identical.
+///
+/// **Loading / error fallback intentionally is NOT the V1 template
+/// asset.** When the user is in historical mode they have a real
+/// generation of *their own face*; flashing a model PNG between
+/// frames (even for a single decode tick) reads as the app
+/// rolling back to a stranger's photo. The neutral cream
+/// (`#EFE9E0`) holds the surface tone of the surrounding glow
+/// backdrop and is the same fallback [_BeforePhoto] uses, so the
+/// AFTER ↔ BEFORE pair behaves consistently — both go to cream
+/// before either resolves to a real signed URL, never to a model.
+class _HistoricalHeroPhoto extends StatelessWidget {
+  final String imageUrl;
+  /// Kept on the API for symmetry with [_HeroPhoto] and so the call
+  /// site doesn't have to branch the prop list, even though we no
+  /// longer paint it. Useful if a future variant wants to opt back
+  /// into the V1 model fallback for some reason — keep it threaded.
+  // ignore: unused_element_parameter
+  final String fallbackAsset;
+  const _HistoricalHeroPhoto({
+    required this.imageUrl,
+    required this.fallbackAsset,
+  });
+
+  static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      child: Image.network(
+        imageUrl,
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.75),
+        // While the signed URL streams in, hold the surface in
+        // cream — never the V1 model PNG. Avoids the "rollback to
+        // someone else's face" flash on first paint or on any
+        // future cache eviction.
+        loadingBuilder: (context, child, progress) =>
+            progress == null ? child : _creamFallback,
+        errorBuilder: (_, _, _) => _creamFallback,
       ),
     );
   }
@@ -697,10 +870,16 @@ class _BottomPanel extends StatelessWidget {
   final double maxSize;
   final VoidCallback onTogglePeek;
   final VoidCallback onGoHome;
-  /// Non-null only when there is a personalised, completed generation
-  /// matching this look's archetype. Drives Save chip's filled/outline
-  /// state and enables Share. Null → chips visually disabled.
-  final GenerationJob? activeJob;
+  final bool showGoHome;
+  /// True when there's *something* personalised to save or share —
+  /// either a completed in-flight job for this look or a durable past
+  /// generation handed in via [FullLookScreen.historicalItem]. False →
+  /// Save and Share chips render visually disabled.
+  final bool canAct;
+  /// Whether the bookmark/Save chip should render filled. Read from
+  /// the live source (job.isFavorite for in-flight, or the
+  /// just-resolved store.history row for historical).
+  final bool isFavorite;
   final VoidCallback onToggleFavorite;
   final VoidCallback onShare;
   const _BottomPanel({
@@ -711,7 +890,9 @@ class _BottomPanel extends StatelessWidget {
     required this.maxSize,
     required this.onTogglePeek,
     required this.onGoHome,
-    required this.activeJob,
+    required this.showGoHome,
+    required this.canAct,
+    required this.isFavorite,
     required this.onToggleFavorite,
     required this.onShare,
   });
@@ -761,7 +942,8 @@ class _BottomPanel extends StatelessWidget {
                       minSize: minSize,
                       maxSize: maxSize,
                       onTogglePeek: onTogglePeek,
-                      activeJob: activeJob,
+                      canAct: canAct,
+                      isFavorite: isFavorite,
                       onToggleFavorite: onToggleFavorite,
                       onShare: onShare,
                     ),
@@ -783,18 +965,14 @@ class _BottomPanel extends StatelessWidget {
                           const SizedBox(height: AppSpace.xl),
                           _FocusSection(focus: look.focus),
                           const SizedBox(height: AppSpace.xl),
-                          _ShopSection(picks: look.picks),
-                          const SizedBox(height: AppSpace.xxl),
-                          // "Go to home" closing CTA — narrative end
-                          // of the panel (palette → focus → products
-                          // → home). Inline at the bottom of the
-                          // scroll content per the brief: not a
-                          // sticky footer (would visually fork the
-                          // panel material), but a quiet capstone the
-                          // user reaches by expanding + scrolling.
-                          Center(
-                            child: _GoHomePill(onTap: onGoHome),
-                          ),
+                          _ShopSection(look: look),
+                          if (showGoHome) ...[
+                            const SizedBox(height: AppSpace.xxl),
+                            // "Go to home" closing CTA — onboarding-only narrative end.
+                            Center(
+                              child: _GoHomePill(onTap: onGoHome),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -821,7 +999,11 @@ class _PanelHeader extends StatelessWidget {
   final double minSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
-  final GenerationJob? activeJob;
+  /// Save / Share enabled when something personalised exists. Compare
+  /// is independent — it always works against whatever Before photo
+  /// is available.
+  final bool canAct;
+  final bool isFavorite;
   final VoidCallback onToggleFavorite;
   final VoidCallback onShare;
   const _PanelHeader({
@@ -829,7 +1011,8 @@ class _PanelHeader extends StatelessWidget {
     required this.minSize,
     required this.maxSize,
     required this.onTogglePeek,
-    required this.activeJob,
+    required this.canAct,
+    required this.isFavorite,
     required this.onToggleFavorite,
     required this.onShare,
   });
@@ -928,16 +1111,20 @@ class _PanelHeader extends StatelessWidget {
                       icon: Icons.compare_rounded,
                       size: _chipSize,
                       iconSize: 18,
+                      // Dark FullLook panel — bump pebble fill to
+                      // stay legible against the gradient.
+                      fillAlpha: 0.22,
                       onTap: onTogglePeek,
                     ),
                     const SizedBox(width: AppSpace.xs),
                     GlassChip(
-                      icon: (activeJob?.isFavorite ?? false)
+                      icon: isFavorite
                           ? Icons.bookmark_rounded
                           : Icons.bookmark_border_rounded,
                       size: _chipSize,
                       iconSize: 18,
-                      enabled: activeJob != null,
+                      fillAlpha: 0.22,
+                      enabled: canAct,
                       onTap: onToggleFavorite,
                     ),
                     const SizedBox(width: AppSpace.xs),
@@ -945,7 +1132,8 @@ class _PanelHeader extends StatelessWidget {
                       icon: Icons.ios_share_rounded,
                       size: _chipSize,
                       iconSize: 18,
-                      enabled: activeJob != null,
+                      fillAlpha: 0.22,
+                      enabled: canAct,
                       onTap: onShare,
                     ),
                   ],
@@ -997,6 +1185,15 @@ class _PaletteSection extends StatelessWidget {
         const _SectionLabel('Signature Palette'),
         const SizedBox(height: AppSpace.md),
         Row(
+          // Top-align the swatch columns so every color circle lands
+          // on the same Y baseline regardless of how many lines its
+          // label wraps to. The default (center) was vertically
+          // centering each Column, so a 2-line caption ("Oxygen
+          // Cheek") pushed its circle UP relative to the 1-line
+          // siblings — visually-uneven palette row. With `start`,
+          // circles stay locked at the top edge and the longer
+          // captions just extend further down into the gap.
+          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             for (final s in palette) _Swatch(color: s.color, name: s.name),
@@ -1096,8 +1293,30 @@ class _FocusRow extends StatelessWidget {
     required this.detail,
   });
 
+  IconData _anatomyIcon(String label, IconData fallback) {
+    // Wardrobe / Gallery / onboarding all share this screen; keep the
+    // focus icons literal to the face area rather than abstract slugs.
+    // Label values come from curated JSON (typically Lips/Eyes/Cheeks/Brows).
+    switch (label.trim().toLowerCase()) {
+      case 'lips':
+        return Symbols.lips_rounded;
+      case 'eyes':
+        return Icons.remove_red_eye_rounded;
+      case 'cheeks':
+        // Material Symbols doesn't expose a dedicated "chin" glyph; the
+        // closest lower-face cue in the set is a face variant icon.
+        return Symbols.face_6_rounded;
+      case 'brows':
+        // No dedicated brow icon in Material; brush reads as "groom/shape".
+        return Icons.brush_rounded;
+      default:
+        return fallback;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final resolvedIcon = _anatomyIcon(label, icon);
     return Row(
       children: [
         Container(
@@ -1112,7 +1331,7 @@ class _FocusRow extends StatelessWidget {
             ),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, color: Colors.white, size: 18),
+          child: Icon(resolvedIcon, color: Colors.white, size: 18),
         ),
         const SizedBox(width: AppSpace.md),
         Expanded(
@@ -1150,55 +1369,137 @@ class _FocusRow extends StatelessWidget {
   }
 }
 
-/// §3 — Shop the Vibe: product picks from `LookBundle.picks`. Cards
-/// are equal-width and laid out left-to-right with [AppSpace.sm]
-/// gaps; for 4 picks (the canonical case — one per focus slot) the
-/// row will be tight at narrow widths but the AspectRatio keeps each
-/// card square so the layout stays consistent across screen sizes.
-class _ShopSection extends StatelessWidget {
-  final List<ProductPick> picks;
-  const _ShopSection({required this.picks});
+/// §3 — Shop the Vibe. Product cards laid out as a 2-column grid
+/// (one row per pair) so each card has room for a real product photo
+/// + brand + name + tap-to-shop, instead of squeezing 4-up.
+///
+/// Three-tier source priority (resolved in initState):
+///   1. **In-flight match** — if the GenerationsStore has a completed
+///      job whose templateId matches this look, use its
+///      `recommendations[]` (came back with the Gemini render). Same
+///      data Home's "MADE FOR YOUR LOOK" strip uses → identical
+///      products surface in both places for the same try-on.
+///   2. **Browse-mode fetch** — call `/api/products?template_id=…`
+///      and render real Sephora-synced products. Covers the path
+///      where the user enters FullLook from Today's Edit / Gallery
+///      preview without ever generating a render.
+///   3. **Local fallback** — if the API fetch fails (network, auth,
+///      empty DB), render the look's `LookBundle.picks` as the
+///      old-style accent-circle cards. No product photo, no
+///      Shop link, but the Vibe section still shows *something*.
+class _ShopSection extends StatefulWidget {
+  final LookBundle look;
+  const _ShopSection({required this.look});
+
+  @override
+  State<_ShopSection> createState() => _ShopSectionState();
+}
+
+class _ShopSectionState extends State<_ShopSection> {
+  List<ProductRecommendation>? _remote;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Kick off the fetch after the first frame so we can read the
+    // GenerationsScope (InheritedNotifier needs a built context).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _resolveProducts();
+    });
+  }
+
+  Future<void> _resolveProducts() async {
+    final store = GenerationsScope.of(context);
+    final job = store.current;
+    // Tier 1: live job for THIS look just completed → reuse its picks.
+    if (job != null &&
+        job.isComplete &&
+        job.templateId == widget.look.id &&
+        job.recommendations.isNotEmpty) {
+      setState(() => _remote = job.recommendations);
+      return;
+    }
+    // Tier 2: ask the backend for this template's products.
+    setState(() => _loading = true);
+    final fetched = await store.fetchProductsForTemplate(widget.look.id);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _remote = fetched.isEmpty ? null : fetched;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (picks.isEmpty) return const SizedBox.shrink();
-    final cards = <Widget>[];
-    for (var i = 0; i < picks.length; i++) {
-      final p = picks[i];
-      if (i > 0) cards.add(const SizedBox(width: AppSpace.sm));
-      cards.add(Expanded(
-        child: _ProductCard(
-          brand: p.brand,
-          name: p.name,
-          accent: p.accent,
-        ),
-      ));
+    final remote = _remote;
+    final hasRemote = remote != null && remote.isNotEmpty;
+    final picks = widget.look.picks;
+    if (!hasRemote && picks.isEmpty && !_loading) {
+      return const SizedBox.shrink();
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SectionLabel('Shop the Vibe'),
         const SizedBox(height: AppSpace.md),
-        Row(children: cards),
+        if (_loading && !hasRemote)
+          const _ShopSkeleton()
+        else if (hasRemote)
+          _ProductGrid(items: remote)
+        else
+          _MockPicksRow(picks: picks),
       ],
     );
   }
 }
 
-class _ProductCard extends StatelessWidget {
-  final String brand;
-  final String name;
-  final Color accent;
-  const _ProductCard({
-    required this.brand,
-    required this.name,
-    required this.accent,
-  });
+/// 2-column grid of real product cards (tier 1 + 2 source).
+class _ProductGrid extends StatelessWidget {
+  final List<ProductRecommendation> items;
+  const _ProductGrid({required this.items});
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 1,
+    final rows = <Widget>[];
+    for (var i = 0; i < items.length; i += 2) {
+      if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
+      final left = items[i];
+      final right = (i + 1 < items.length) ? items[i + 1] : null;
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _RemoteProductCard(item: left)),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: right == null
+                ? const SizedBox.shrink()
+                : _RemoteProductCard(item: right),
+          ),
+        ],
+      ));
+    }
+    return Column(children: rows);
+  }
+}
+
+/// Real-product card on the frosted dark panel: product photo on
+/// white tile (so the photo doesn't fight the dark backdrop) + brand
+/// + name. Whole card opens the Sephora purchase link.
+class _RemoteProductCard extends StatelessWidget {
+  final ProductRecommendation item;
+  const _RemoteProductCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        final link = item.purchaseLink;
+        if (link == null || link.isEmpty) return;
+        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      },
+      behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.all(AppSpace.sm),
         decoration: BoxDecoration(
@@ -1211,53 +1512,186 @@ class _ProductCard extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Align(
-              alignment: Alignment.topRight,
-              child: Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.50),
-                    width: 0.8,
-                  ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Container(color: Colors.white.withValues(alpha: 0.92)),
+                    if (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                      Image.network(
+                        item.imageUrl!,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                      ),
+                  ],
                 ),
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  brand,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.4,
-                    color: Colors.white.withValues(alpha: 0.68),
-                  ),
+            const SizedBox(height: AppSpace.sm),
+            if (item.brand != null && item.brand!.isNotEmpty)
+              Text(
+                item.brand!.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.urbanist(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.4,
+                  color: Colors.white.withValues(alpha: 0.68),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    height: 1.15,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+              ),
+            const SizedBox(height: 2),
+            Text(
+              item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.urbanist(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                color: Colors.white,
+              ),
             ),
+            if (item.purchaseLink != null && item.purchaseLink!.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                'Shop →',
+                style: GoogleFonts.urbanist(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: brand.accentHi,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tier-3 fallback: render the old accent-circle mock picks at 4-up.
+/// Kept for offline / pre-product-sync states; reads as "preview"
+/// (no photos, no Shop link, just colour swatches + names).
+class _MockPicksRow extends StatelessWidget {
+  final List<ProductPick> picks;
+  const _MockPicksRow({required this.picks});
+
+  @override
+  Widget build(BuildContext context) {
+    if (picks.isEmpty) return const SizedBox.shrink();
+    final cards = <Widget>[];
+    for (var i = 0; i < picks.length; i++) {
+      final p = picks[i];
+      if (i > 0) cards.add(const SizedBox(width: AppSpace.sm));
+      cards.add(Expanded(
+        child: _MockPickCard(brand: p.brand, name: p.name, accent: p.accent),
+      ));
+    }
+    return Row(children: cards);
+  }
+}
+
+class _MockPickCard extends StatelessWidget {
+  final String brand;
+  final String name;
+  final Color accent;
+  const _MockPickCard({
+    required this.brand,
+    required this.name,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.sm),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.22),
+          width: 0.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Align(
+            alignment: Alignment.topRight,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: accent,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.50),
+                  width: 0.8,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            brand,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.urbanist(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.4,
+              color: Colors.white.withValues(alpha: 0.68),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.urbanist(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              height: 1.15,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Skeleton placeholder while the API fetch is in flight. Two empty
+/// translucent tiles so the section reserves space and doesn't pop in.
+class _ShopSkeleton extends StatelessWidget {
+  const _ShopSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(child: _skeletonTile()),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(child: _skeletonTile()),
+      ],
+    );
+  }
+
+  Widget _skeletonTile() {
+    return AspectRatio(
+      aspectRatio: 0.78,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
       ),
     );

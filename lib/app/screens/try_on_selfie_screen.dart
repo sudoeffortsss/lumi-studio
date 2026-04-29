@@ -1,0 +1,466 @@
+import 'dart:io';
+
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../data/look_bundle_repository.dart';
+import '../state/generations_store.dart';
+import '../ui/edge_fade_mask.dart';
+import '../ui/frosted_icon_button.dart';
+import '../ui/glass_chip.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/lumi.dart';
+import '../ui/tokens.dart';
+import 'full_look_screen.dart';
+
+/// Per-template try-on capture screen. Reached from Gallery: user
+/// taps a look's tile, lands here, takes a fresh selfie (camera or
+/// library), the file is sent straight to `/api/generate` keyed on
+/// this template, then FullLookScreen takes over.
+///
+/// Visually + interaction-wise identical to [OnboardingSelfieScreen]:
+/// live mirrored front-camera viewfinder (3:4 portrait, no brackets),
+/// album + camera chips below, retake + continue chips after capture.
+/// Differs only in the after-tap routing — pushes (not replaces) so
+/// the user can pop back to Gallery and try a different look.
+class TryOnSelfieScreen extends StatefulWidget {
+  /// The template the user wants to try on. id matches a row in
+  /// `assets/look_bundles.json` AND `templates.id` in Supabase.
+  final String templateId;
+  const TryOnSelfieScreen({super.key, required this.templateId});
+
+  @override
+  State<TryOnSelfieScreen> createState() => _TryOnSelfieScreenState();
+}
+
+class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
+    with WidgetsBindingObserver {
+  CameraController? _camera;
+  bool _initializing = true;
+  File? _picked;
+  bool _busy = false;
+  String? _errorMessage;
+
+  final ImagePicker _galleryPicker = ImagePicker();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initCamera();
+  }
+
+  /// Front-camera bring-up. Falls back to whatever's first available.
+  /// On any failure (permission denied, no camera in simulator) we
+  /// surface a friendly error and leave `_camera` null — the album
+  /// chip is the always-available fallback path.
+  Future<void> _initCamera() async {
+    setState(() {
+      _initializing = true;
+      _errorMessage = null;
+    });
+    try {
+      final cams = await availableCameras();
+      if (cams.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _initializing = false;
+          _errorMessage = 'No camera available on this device.';
+        });
+        return;
+      }
+      final front = cams.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+        orElse: () => cams.first,
+      );
+      final controller = CameraController(
+        front,
+        ResolutionPreset.high,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.jpeg,
+      );
+      await controller.initialize();
+      try {
+        await controller.setFlashMode(FlashMode.off);
+      } catch (_) {}
+      try {
+        await controller.setExposureMode(ExposureMode.auto);
+        await controller.setFocusMode(FocusMode.auto);
+      } catch (_) {}
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _camera = controller;
+        _initializing = false;
+      });
+    } catch (e) {
+      debugPrint('try-on camera init failed: $e');
+      if (!mounted) return;
+      setState(() {
+        _initializing = false;
+        _errorMessage =
+            'Camera unavailable — check permissions in Settings.';
+      });
+    }
+  }
+
+  /// Only tear down on real backgrounding (`paused`) — `inactive`
+  /// fires for transient overlays like the iOS permission dialog and
+  /// disposing through that gap leaves the controller dead with no
+  /// `resumed` event to repair it.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      final c = _camera;
+      if (c == null) return;
+      c.dispose();
+      if (mounted) setState(() => _camera = null);
+    } else if (state == AppLifecycleState.resumed && _camera == null) {
+      _initCamera();
+    }
+  }
+
+  Future<void> _capture() async {
+    final c = _camera;
+    if (c == null || !c.value.isInitialized || _busy) return;
+    try {
+      final shot = await c.takePicture();
+      if (!mounted) return;
+      setState(() {
+        _picked = File(shot.path);
+        _errorMessage = null;
+      });
+    } catch (e) {
+      debugPrint('try-on takePicture failed: $e');
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Capture failed — try again.');
+    }
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_busy) return;
+    try {
+      final picked = await _galleryPicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      if (!mounted) return;
+      setState(() {
+        _picked = File(picked.path);
+        _errorMessage = null;
+      });
+    } on PlatformException catch (e) {
+      debugPrint('try-on gallery pick failed: ${e.code} ${e.message}');
+      if (!mounted) return;
+      setState(() => _errorMessage =
+          'Photo access denied — check Settings.');
+    } catch (e) {
+      debugPrint('try-on gallery pick failed: $e');
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Couldn\'t open library — try again.');
+    }
+  }
+
+  void _retake() {
+    if (_busy) return;
+    setState(() {
+      _picked = null;
+      _errorMessage = null;
+    });
+    if (_camera == null) _initCamera();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _camera?.dispose();
+    super.dispose();
+  }
+
+  /// Continue with the captured/picked file. Kicks off a fresh
+  /// upload + generate via `startGeneration`, then routes to
+  /// FullLookScreen which observes the in-flight job. Push (not
+  /// replace) so the user can pop back to Gallery.
+  Future<void> _continue() async {
+    if (_picked == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+
+    final look = LookBundleScope.of(context).bundle(widget.templateId);
+    final archetypeId = look?.archetypeId;
+
+    GenerationsScope.of(context).startGeneration(
+      templateId: widget.templateId,
+      archetypeId: archetypeId,
+      selfie: _picked!,
+    );
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => FullLookScreen(lookBundleId: widget.templateId),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasImage = _picked != null;
+    final canContinue = hasImage && !_busy;
+
+    final look = LookBundleScope.of(context).bundle(widget.templateId);
+    final lookTitle = look?.title ?? '';
+
+    return Scaffold(
+      body: EdgeFadeMask(child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const GlowBackdrop(glow: false),
+
+          const Positioned(
+            top: 40,
+            right: -20,
+            child: Lumi(),
+          ),
+
+          // Back to Gallery — the only way out without continuing.
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpace.md),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: FrostedIconButton(
+                  icon: Icons.arrow_back_ios_new_rounded,
+                  iconColor: brand.ink,
+                  iconSize: 16,
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+              ),
+            ),
+          ),
+
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  // Drop the headline block slightly so it breathes away
+                  // from the top chrome + mascot and reads less cramped.
+                  const SizedBox(height: 78),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 280),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'TRY ON',
+                            style: GoogleFonts.urbanist(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w300,
+                              color: brand.inkSoft.withValues(alpha: 0.78),
+                              height: 1.1,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          if (lookTitle.isNotEmpty)
+                            Text(
+                              lookTitle,
+                              style: GoogleFonts.playfairDisplay(
+                                color: Colors.black.withValues(alpha: 0.9),
+                                fontSize: 30,
+                                fontWeight: FontWeight.w900,
+                                fontStyle: FontStyle.italic,
+                                height: 1.15,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 280),
+                        child: AspectRatio(
+                          aspectRatio: 3 / 4,
+                          child: _SelfiePreview(
+                            camera: _camera,
+                            initializing: _initializing,
+                            captured: _picked,
+                            uploading: _busy,
+                            onTapWhenIdle: _capture,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_errorMessage != null) ...[
+                    const SizedBox(height: AppSpace.sm),
+                    Center(
+                      child: Text(
+                        _errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: AppText.label().copyWith(color: brand.error),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpace.xl),
+                  Center(
+                    child: hasImage
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GlassChip(
+                                icon: Icons.refresh_rounded,
+                                enabled: !_busy,
+                                onTap: _retake,
+                              ),
+                              const SizedBox(width: AppSpace.lg),
+                              GlassChip(
+                                icon: Icons.arrow_forward_rounded,
+                                enabled: canContinue,
+                                onTap: _continue,
+                              ),
+                            ],
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GlassChip(
+                                icon: Icons.photo_library_rounded,
+                                enabled: !_busy,
+                                onTap: _pickFromGallery,
+                              ),
+                              const SizedBox(width: AppSpace.lg),
+                              GlassChip(
+                                icon: Icons.photo_camera_rounded,
+                                enabled: _camera != null &&
+                                    !_initializing &&
+                                    !_busy,
+                                onTap: _capture,
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      )),
+    );
+  }
+}
+
+/// Frame contents — four states:
+///   • initializing → faint apricot spinner
+///   • live preview → mirrored front-camera feed, cover-cropped
+///   • captured     → still image of the shot, mirrored to match
+///   • uploading    → captured image dimmed under a 45% white veil
+class _SelfiePreview extends StatelessWidget {
+  final CameraController? camera;
+  final bool initializing;
+  final File? captured;
+  final bool uploading;
+  final VoidCallback onTapWhenIdle;
+
+  const _SelfiePreview({
+    required this.camera,
+    required this.initializing,
+    required this.captured,
+    required this.uploading,
+    required this.onTapWhenIdle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasShot = captured != null;
+    return GestureDetector(
+      onTap: hasShot ? null : onTapWhenIdle,
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const SizedBox.expand(),
+            if (hasShot)
+              Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
+                child: Image.file(captured!, fit: BoxFit.cover),
+              )
+            else if (camera != null && camera!.value.isInitialized)
+              _MirroredCameraPreview(controller: camera!)
+            else if (initializing)
+              Center(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.0,
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(brand.accent),
+                  ),
+                ),
+              ),
+            if (uploading)
+              Container(
+                color: Colors.white.withValues(alpha: 0.45),
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(brand.accent),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Front-camera preview, scaled to fill the 3:4 frame regardless of
+/// the camera's native aspect ratio. iOS's plugin already mirrors the
+/// front cam preview (videoMirrored = YES), so no extra Matrix here.
+class _MirroredCameraPreview extends StatelessWidget {
+  final CameraController controller;
+  const _MirroredCameraPreview({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = controller.value.previewSize!;
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: preview.height,
+          height: preview.width,
+          child: CameraPreview(controller),
+        ),
+      ),
+    );
+  }
+}

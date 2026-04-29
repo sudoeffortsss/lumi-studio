@@ -8,6 +8,8 @@
 	<string>Lumi Studio needs the camera to capture a selfie for your after-makeup look.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Lumi Studio needs access to your photos so you can pick a selfie for your after-makeup look.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Lumi Studio saves your finished looks to your Photos library so you can keep them.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

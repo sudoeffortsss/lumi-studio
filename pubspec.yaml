@@ -17,7 +17,10 @@ dependencies:
   image_picker: ^1.1.0
   camera: ^0.11.0
   share_plus: ^10.0.0
+  url_launcher: ^6.3.1
   path_provider: ^2.1.0
+  gal: ^2.3.0
+  material_symbols_icons: ^4.2928.1
 
 dev_dependencies:
   flutter_test:
@@ -29,5 +32,6 @@ flutter:
   assets:
     - assets/images/
     - assets/looks/
+    - assets/legal/
     - assets/archetype_bundles.json
     - assets/look_bundles.json

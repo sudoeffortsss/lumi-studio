@@ -1,57 +1,908 @@
 import 'package:flutter/material.dart';
-import '../ui/frosted_card.dart';
-import '../ui/glow_backdrop.dart';
-import '../ui/tokens.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-class ProfileScreen extends StatelessWidget {
+import '../data/archetype_repository.dart';
+import '../data/look_bundle_repository.dart';
+import '../models/archetype_bundle.dart';
+import '../models/look_bundle.dart';
+import '../models/persona_result.dart';
+import '../state/profile_store.dart';
+import '../state/results_store.dart';
+import '../ui/dimension_rings.dart';
+import '../ui/frosted_card.dart';
+import '../ui/glass_chip.dart';
+import '../ui/glass_panel.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/lumi.dart';
+import '../ui/tokens.dart';
+import 'legal_screen.dart';
+import 'try_on_selfie_screen.dart';
+
+/// Profile — the user's "current identity" home in Lumi Studio.
+///
+/// Composition (top → bottom):
+///
+///   1. **Identity card** — onboarding selfie + name + archetype
+///      title in Playfair-italic-accentHi (signature beat). The
+///      archetype is *who you are in this app*, so it gets the
+///      hero typography.
+///
+///   2. **DimensionRings** — same 3-ring widget ResultScreen uses
+///      (extracted to `lib/app/ui/dimension_rings.dart` for shared
+///      use). Presence / Softness / Refinement % matches what the
+///      user saw at quiz finish — Profile is the durable home for
+///      that snapshot.
+///
+///   3. **About You** — archetype.aboutYou italic prose, fully
+///      rendered (≤ 200 chars; no truncation expander). FrostedCard
+///      surface matches DimensionRings so the two read as one
+///      continuous identity panel.
+///
+/// Top-right corner: GlassChip with a settings cog. Tap opens a
+/// bottom-sheet containing Terms of Service / Privacy Policy /
+/// Send feedback — collapsing what was previously a body-level
+/// settings list into a chrome-level affordance, freeing the body
+/// for identity content only.
+///
+/// Past results live on HomeScreen (top-3 teaser); deliberately not
+/// duplicated here so Profile stays a single-page identity portrait
+/// rather than a scrollable history.
+///
+/// Account management (subscription / delete account / signout) is
+/// deliberately absent: anonymous Supabase auth has no signout
+/// concept that doesn't trash data, and subscription work comes
+/// later.
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
   @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen>
+    with AutomaticKeepAliveClientMixin {
+  /// Keep this tab mounted across PageView swipes so the inner
+  /// `_IdentityBlock` doesn't re-sign the selfie URL on every
+  /// return — the cached _signedUrl survives.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final results = ResultsScope.of(context);
+    final profile = ProfileScope.of(context).profile;
+    final latest = results.latest;
+
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
+          // Edge-to-edge: SafeArea(top: false) lets scroll content go
+          // behind the status bar. The first sliver's height = status-
+          // bar inset + 80pt (the existing settings-chip clearance) so
+          // the identity block stays in the same visual spot.
+          SafeArea(
+            top: false,
+            child: CustomScrollView(
+              physics: const BouncingScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: MediaQuery.of(context).padding.top + 80,
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        AppSpace.xl, 0, AppSpace.xl, 0),
+                    child: _IdentityBlock(
+                      displayName: profile.displayName,
+                      selfiePath: profile.onboardingSelfiePath,
+                      latest: latest,
+                    )
+                        .animate()
+                        .fadeIn(duration: 360.ms)
+                        .slideY(
+                            begin: 0.04,
+                            end: 0,
+                            duration: 360.ms,
+                            curve: Curves.easeOut),
+                  ),
+                ),
+                if (latest != null) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          AppSpace.xl, AppSpace.xl, AppSpace.xl, 0),
+                      child: DimensionRings(result: latest)
+                          .animate()
+                          .fadeIn(delay: 80.ms, duration: 360.ms),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          AppSpace.xl, AppSpace.lg, AppSpace.xl, 0),
+                      child: _AboutYouCard(archetypeId: latest.archetypeId)
+                          .animate()
+                          .fadeIn(delay: 140.ms, duration: 360.ms),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: _PersonasExplorer(
+                      yourArchetypeId: latest.archetypeId,
+                    ).animate().fadeIn(delay: 200.ms, duration: 360.ms),
+                  ),
+                ] else
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          AppSpace.xl, AppSpace.xl, AppSpace.xl, 0),
+                      child: _NoPersonaYet(),
+                    ),
+                  ),
+                // Past generations live on the Wardrobe tab now —
+                // moved out of Profile on 2026-04-28 so the identity
+                // portrait stays calm. See `wardrobe_screen.dart`.
+                // Reserve clearance for the persistent GlassNavBar.
+                const SliverToBoxAdapter(child: SizedBox(height: 112)),
+              ],
+            ),
+          ),
+          // Floating top-right settings affordance. Pixel-matched to
+          // the GlassNavBar's inactive nav chip — same 64pt size,
+          // same 30pt white icon, same `fillAlpha: 0.10` pebble
+          // (default). Reads as the 4th glass-chip member of the
+          // shell, just docked top-right instead of bottom-center.
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl, AppSpace.md, AppSpace.xl, 112),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('PROFILE', style: AppText.eyebrow()),
-                  const SizedBox(height: 4),
-                  Text('You', style: AppText.title()),
-                  const SizedBox(height: AppSpace.xl),
-                  Expanded(
-                    child: Center(
-                      child: FrostedCard(
-                        padding: const EdgeInsets.all(AppSpace.xxl),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.person_outline,
-                                size: 56, color: brand.accent),
-                            const SizedBox(height: AppSpace.md),
-                            Text('Coming soon',
-                                style: AppText.subtitle()),
-                            const SizedBox(height: AppSpace.xs),
-                            Text(
-                              'Account, preferences, and saved looks land once the backend is wired in.',
-                              textAlign: TextAlign.center,
-                              style: AppText.bodySoft(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                  AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: GlassChip(
+                  icon: Icons.settings_outlined,
+                  onTap: () => _openSettingsSheet(context),
+                ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openLegal(
+    BuildContext context, {
+    required String title,
+    required String asset,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LegalScreen(title: title, assetPath: asset),
+      ),
+    );
+  }
+
+  /// Bottom-sheet settings menu — opened by the top-right glass
+  /// cog. Deliberately a sheet (not a pushed screen) because the
+  /// content is shallow: 3 rows that each navigate elsewhere or
+  /// surface a small modal. A full screen would feel oversized.
+  void _openSettingsSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: false,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.lg),
+          child: SolidCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpace.lg, AppSpace.lg, AppSpace.lg, AppSpace.sm),
+                  child: Row(
+                    children: [
+                      Text('SETTINGS', style: AppText.eyebrow()),
+                      const Spacer(),
+                      Text(
+                        'Lumi Studio · v1.0.0',
+                        style: AppText.label().copyWith(
+                          color: brand.inkSoft.withValues(alpha: 0.6),
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _SettingsRow(
+                  icon: Icons.description_outlined,
+                  label: 'Terms of Service',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _openLegal(
+                      context,
+                      title: 'Terms of Service',
+                      asset: 'assets/legal/terms_of_service.txt',
+                    );
+                  },
+                ),
+                _SettingsDivider(),
+                _SettingsRow(
+                  icon: Icons.lock_outline_rounded,
+                  label: 'Privacy Policy',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _openLegal(
+                      context,
+                      title: 'Privacy Policy',
+                      asset: 'assets/legal/privacy_policy.txt',
+                    );
+                  },
+                ),
+                _SettingsDivider(),
+                _SettingsRow(
+                  icon: Icons.mail_outline_rounded,
+                  label: 'Send feedback',
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _showFeedbackSheet(context);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Feedback hint sheet. Avoids `url_launcher` dep — just shows the
+  /// support email so the user can copy-paste.
+  void _showFeedbackSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.lg),
+          child: SolidCard(
+            padding: const EdgeInsets.all(AppSpace.xl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('SEND FEEDBACK', style: AppText.eyebrow()),
+                const SizedBox(height: AppSpace.sm),
+                Text(
+                  'Tell us what works, what breaks, what looks off — '
+                  'every note shapes the next version.',
+                  style: AppText.bodySoft(),
+                ),
+                const SizedBox(height: AppSpace.md),
+                Text(
+                  'customer@lumi-studio.app',
+                  style: GoogleFonts.urbanist(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: brand.accentHi,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: Text(
+                      'Close',
+                      style: AppText.labelStrong()
+                          .copyWith(color: brand.inkSoft),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Identity block ─────────────────────────────────────────────────
+
+/// Raw avatar + name + one descriptive line, on the cream backdrop.
+/// **No card wrapper** — the identity moment IS the page hero, and
+/// boxing it into a SolidCard made it read as just-another-section.
+/// Stacked vertically, centred:
+///
+///   [ Avatar 88px, no card ]
+///   Hello, {name}            ← Urbanist 14, soft
+///   {Archetype Title}        ← Playfair italic accentHi 32pt
+///
+/// Falls back gracefully when the user has no archetype yet (e.g.
+/// pre-quiz): name shows, the title slot collapses, and the empty
+/// state copy slots in below via `_NoPersonaYet`.
+class _IdentityBlock extends StatefulWidget {
+  final String? displayName;
+  final String? selfiePath;
+  final PersonaResult? latest;
+  const _IdentityBlock({
+    required this.displayName,
+    required this.selfiePath,
+    required this.latest,
+  });
+
+  @override
+  State<_IdentityBlock> createState() => _IdentityBlockState();
+}
+
+class _IdentityBlockState extends State<_IdentityBlock> {
+  String? _signedUrl;
+  String? _signedForPath;
+
+  @override
+  void initState() {
+    super.initState();
+    debugPrint('[ProfileAvatar] initState — State created');
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final path = widget.selfiePath;
+    if (path == null || path.isEmpty) return;
+    if (path == _signedForPath) {
+      debugPrint('[ProfileAvatar] didChangeDependencies — same path, dedupe (no re-sign)');
+      return;
+    }
+    debugPrint('[ProfileAvatar] didChangeDependencies — new path "$path", will sign');
+    _signedForPath = path;
+    _fetchSignedUrl(path);
+  }
+
+  /// Sign the user_uploads object and store the result. Failures are
+  /// silent — falls back to the Lumi mascot avatar so the card still
+  /// renders. The dev sentinel `dev/skipped.jpg` will always 404 here,
+  /// which is fine: dev users see the mascot on Profile.
+  Future<void> _fetchSignedUrl(String path) async {
+    debugPrint('[ProfileAvatar] _fetchSignedUrl START for $path');
+    try {
+      final url = await Supabase.instance.client.storage
+          .from('user_uploads')
+          .createSignedUrl(path, 3600);
+      if (!mounted || _signedForPath != path) return;
+      debugPrint('[ProfileAvatar] _fetchSignedUrl DONE — setState with new URL');
+      setState(() => _signedUrl = url);
+    } catch (e) {
+      debugPrint('Profile selfie sign failed for $path: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    debugPrint('[ProfileAvatar] dispose — State destroyed');
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (widget.displayName != null &&
+            widget.displayName!.isNotEmpty)
+        ? widget.displayName!
+        : 'there';
+    final bundle = widget.latest != null
+        ? ArchetypeScope.of(context).bundle(widget.latest!.archetypeId)
+        : null;
+    final archetypeTitle = bundle?.title ?? '—';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        _Avatar(signedUrl: _signedUrl),
+        const SizedBox(height: AppSpace.md),
+        Text(
+          'Hello, $name',
+          style: AppText.bodySoft().copyWith(
+            fontSize: 14,
+            color: brand.inkSoft,
+            letterSpacing: 0.2,
+          ),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        // The "one line" identity moment — archetype title in the
+        // signature Playfair italic accentHi treatment used on the
+        // splash wordmark + name-input greeting.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            archetypeTitle,
+            maxLines: 1,
+            softWrap: false,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.playfairDisplay(
+              color: brand.accentHi,
+              fontSize: 32,
+              fontWeight: FontWeight.w900,
+              fontStyle: FontStyle.italic,
+              height: 1.05,
+              letterSpacing: -0.4,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Avatar extends StatelessWidget {
+  final String? signedUrl;
+  const _Avatar({required this.signedUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 88,
+      height: 88,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: brand.bg1,
+        border: Border.all(
+          color: brand.accent.withValues(alpha: 0.4),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: brand.accent.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: signedUrl == null
+          ? const Center(
+              child: Lumi(
+                size: 88,
+                mascotSize: 72,
+                tilt: 0,
+                lockGaze: true,
+                blinkSpeed: 1.0,
+                dotStride: 3,
+              ),
+            )
+          : Image.network(
+              signedUrl!,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const Center(
+                child: Lumi(
+                  size: 88,
+                  mascotSize: 72,
+                  tilt: 0,
+                  lockGaze: true,
+                  blinkSpeed: 1.0,
+                  dotStride: 3,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+// ── About You ─────────────────────────────────────────────────────
+
+/// Archetype's `aboutYou` paragraph, fully rendered. Wrapped in a
+/// FrostedCard so the surface matches the DimensionRings card right
+/// above — same blur, same hairline border, same tone — and the
+/// two read as one continuous identity panel.
+///
+/// No "Read more" / "Show less" toggle: the text is short enough
+/// (≤ 200 chars) that truncation gains nothing and the expander
+/// just adds friction.
+class _AboutYouCard extends StatelessWidget {
+  final String archetypeId;
+  const _AboutYouCard({required this.archetypeId});
+
+  @override
+  Widget build(BuildContext context) {
+    final about = ArchetypeScope.of(context)
+            .bundle(archetypeId)
+            ?.aboutYou ??
+        '';
+    if (about.isEmpty) return const SizedBox.shrink();
+    return FrostedCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('ABOUT YOU', style: AppText.eyebrow()),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            about,
+            style: GoogleFonts.lora(
+              color: brand.ink,
+              fontSize: 14,
+              fontStyle: FontStyle.italic,
+              height: 1.55,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Empty state (no quiz yet) ─────────────────────────────────────
+
+class _NoPersonaYet extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return FrostedCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('NO PERSONA YET', style: AppText.eyebrow()),
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            'Take the quiz to surface your beauty persona — six quick '
+            'questions to map you onto one of eight identities.',
+            style: AppText.bodySoft(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Settings rows (used inside the bottom-sheet) ──────────────────
+
+class _SettingsRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _SettingsRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.lg, vertical: AppSpace.md),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: brand.inkSoft),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Text(
+                  label,
+                  style: GoogleFonts.urbanist(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: brand.ink,
+                  ),
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded,
+                  size: 18, color: brand.inkSoft),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsDivider extends StatelessWidget {
+  const _SettingsDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+      child: Container(
+        height: 0.5,
+        color: brand.ink.withValues(alpha: 0.08),
+      ),
+    );
+  }
+}
+
+// _CreationsSection / _CreationThumb / _CreationViewer were lifted
+// to `lib/app/screens/wardrobe_screen.dart` on 2026-04-28. Profile
+// no longer renders the user's generation history — the Wardrobe
+// tab owns that now (2-col grid + same bottom-sheet viewer).
+
+
+// ── Personas Explorer ─────────────────────────────────────────────
+
+/// Horizontal-scrolling strip of all 8 PSR archetypes. Lives below
+/// About You on the Profile tab. The user's own archetype is hoisted
+/// to position 0; the remaining 7 are discovery surface. Tap any
+/// chip → bottom-sheet with archetype title, aboutYou, and signature
+/// look thumbnails that deep-link to TryOnSelfieScreen.
+class _PersonasExplorer extends StatelessWidget {
+  final String yourArchetypeId;
+  const _PersonasExplorer({required this.yourArchetypeId});
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = ArchetypeScope.of(context);
+    final all = repo.all;
+    if (all.isEmpty) return const SizedBox.shrink();
+
+    final list = all.toList();
+    final yours = list.where((b) => b.id == yourArchetypeId).toList();
+    final others = list.where((b) => b.id != yourArchetypeId).toList();
+    final ordered = [...yours, ...others];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.sm),
+          child: Text('BEAUTY PERSONAS', style: AppText.eyebrow()),
+        ),
+        SizedBox(
+          height: 108,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            itemCount: ordered.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, i) => _PersonaChip(
+              bundle: ordered[i],
+              isYou: ordered[i].id == yourArchetypeId,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PersonaChip extends StatelessWidget {
+  final ArchetypeBundle bundle;
+  final bool isYou;
+  const _PersonaChip({required this.bundle, required this.isYou});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _openDetail(context),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 160,
+        child: GlassPanel(
+          padding: const EdgeInsets.all(AppSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                bundle.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.playfairDisplay(
+                  color: brand.ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  height: 1.05,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: AppSpace.md),
+              Text(
+                bundle.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.label().copyWith(color: brand.ink, height: 1.3),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openDetail(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => _PersonaDetailSheet(bundle: bundle, isYou: isYou),
+    );
+  }
+}
+
+class _PersonaDetailSheet extends StatelessWidget {
+  final ArchetypeBundle bundle;
+  final bool isYou;
+  const _PersonaDetailSheet({required this.bundle, required this.isYou});
+
+  @override
+  Widget build(BuildContext context) {
+    final lookRepo = LookBundleScope.of(context);
+    final looks = lookRepo.bundlesForArchetype(bundle.id);
+    return DraggableScrollableSheet(
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      maxChildSize: 0.92,
+      expand: false,
+      builder: (sheetCtx, controller) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: SolidCard(
+            padding: EdgeInsets.zero,
+            child: ListView(
+              controller: controller,
+              padding: const EdgeInsets.all(AppSpace.xl),
+              children: [
+                if (isYou)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                    child: Text(
+                      'YOU ARE',
+                      style: AppText.eyebrow().copyWith(
+                        color: brand.accentHi,
+                        fontSize: 10,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                  ),
+                Text(
+                  bundle.title,
+                  style: GoogleFonts.playfairDisplay(
+                    color: brand.accentHi,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w900,
+                    fontStyle: FontStyle.italic,
+                    height: 1.05,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  bundle.subtitle,
+                  style: AppText.bodySoft().copyWith(
+                    fontSize: 14,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Text(
+                  bundle.aboutYou,
+                  style: GoogleFonts.lora(
+                    color: brand.ink,
+                    fontSize: 14,
+                    fontStyle: FontStyle.italic,
+                    height: 1.55,
+                  ),
+                ),
+                if (looks.isNotEmpty) ...[
+                  const SizedBox(height: AppSpace.xl),
+                  Text(
+                    looks.length == 1 ? 'SIGNATURE LOOK' : 'SIGNATURE LOOKS',
+                    style: AppText.eyebrow().copyWith(color: brand.accentHi),
+                  ),
+                  const SizedBox(height: AppSpace.sm),
+                  Row(
+                    children: [
+                      for (var i = 0; i < looks.length; i++) ...[
+                        Expanded(child: _PersonaLookTile(look: looks[i])),
+                        if (i < looks.length - 1)
+                          const SizedBox(width: AppSpace.sm),
+                      ],
+                    ],
+                  ),
+                ],
+                const SizedBox(height: AppSpace.lg),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                    child: Text(
+                      'Close',
+                      style: AppText.labelStrong()
+                          .copyWith(color: brand.inkSoft),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PersonaLookTile extends StatelessWidget {
+  final LookBundle look;
+  const _PersonaLookTile({required this.look});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        Navigator.of(context).pop();
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => TryOnSelfieScreen(templateId: look.id),
+          ),
+        );
+      },
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: AspectRatio(
+          aspectRatio: 0.78,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                look.imageAsset,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.55),
+                errorBuilder: (_, _, _) => ColoredBox(color: brand.bg2),
+              ),
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.55, 1.0],
+                        colors: [Color(0x00000000), Color(0x88000000)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: AppSpace.sm,
+                right: AppSpace.sm,
+                bottom: AppSpace.sm,
+                child: Text(
+                  look.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.playfairDisplay(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    fontStyle: FontStyle.italic,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

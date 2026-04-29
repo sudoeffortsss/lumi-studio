@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 import 'tokens.dart';
 
-/// Floating 3-chip glass nav bar. Tabs: Today / Gallery / Profile.
-///   • Today    — daily ritual home (Lumi greeting, Today's Edit)
-///   • Gallery  — browse the full template wardrobe
-///   • Profile  — persona rings, settings, retake quiz
+/// Floating 4-chip glass nav bar.
+///   • 0 Today    — daily ritual home (Lumi greeting, Today's Edit)
+///   • 1 Gallery  — browse all 10 templates (icon: face_3, the
+///                  feminine long-hair Material face — semantically
+///                  reads as "beauty looks" rather than the generic
+///                  "collections" stack icon)
+///   • 2 Wardrobe — your creations (icon: collections_rounded —
+///                  the previous Gallery icon, which now tracks
+///                  the "personal stack" semantic better than it
+///                  ever did for templates)
+///   • 3 Profile  — persona rings, settings, retake quiz
 class GlassNavBar extends StatelessWidget {
   final int activeIndex;
   final ValueChanged<int> onTap;
@@ -20,24 +27,35 @@ class GlassNavBar extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _NavChip(
-          icon: Icons.wb_sunny_outlined,
-          activeIcon: Icons.wb_sunny_rounded,
+          icon: Icons.home_outlined,
+          activeIcon: Icons.home_rounded,
           active: activeIndex == 0,
           onTap: () => onTap(0),
         ),
         const SizedBox(width: AppSpace.xxs),
         _NavChip(
-          icon: Icons.collections_outlined,
-          activeIcon: Icons.collections_rounded,
+          // face_3: feminine face with longer hair — best Material
+          // proxy for "the beauty templates wall." If a future
+          // Material rev introduces a more on-brand icon (lipstick /
+          // makeup brush as a filled silhouette), swap here.
+          icon: Icons.face_3_outlined,
+          activeIcon: Icons.face_3,
           active: activeIndex == 1,
           onTap: () => onTap(1),
         ),
         const SizedBox(width: AppSpace.xxs),
         _NavChip(
-          icon: Icons.person_outline,
-          activeIcon: Icons.person_rounded,
+          icon: Icons.collections_outlined,
+          activeIcon: Icons.collections_rounded,
           active: activeIndex == 2,
           onTap: () => onTap(2),
+        ),
+        const SizedBox(width: AppSpace.xxs),
+        _NavChip(
+          icon: Icons.person_outline,
+          activeIcon: Icons.person_rounded,
+          active: activeIndex == 3,
+          onTap: () => onTap(3),
         ),
       ],
     );
@@ -45,21 +63,37 @@ class GlassNavBar extends StatelessWidget {
 }
 
 class _NavChip extends StatelessWidget {
-  final IconData icon;
-  final IconData activeIcon;
+  /// Standard chip uses the icon pair (outline / filled). Home chip
+  /// passes [customChild] instead, where the inner content is a
+  /// pre-built widget (e.g. FrostedMascot) — its colour is governed
+  /// by the widget itself, not by the chip's active/inactive state.
+  final IconData? icon;
+  final IconData? activeIcon;
+  final Widget? customChild;
   final bool active;
   final VoidCallback onTap;
   const _NavChip({
-    required this.icon,
-    required this.activeIcon,
+    this.icon,
+    this.activeIcon,
+    this.customChild,
     required this.active,
     required this.onTap,
-  });
+  }) : assert(
+          customChild != null || (icon != null && activeIcon != null),
+          'Provide either customChild or both icon + activeIcon',
+        );
 
   static const double _size = 64;
 
   @override
   Widget build(BuildContext context) {
+    final Widget content = customChild ??
+        Icon(
+          active ? activeIcon : icon,
+          color: active ? brand.accentHi : Colors.white,
+          size: active ? 32 : 30,
+        );
+
     if (active) {
       return GestureDetector(
         onTap: onTap,
@@ -73,7 +107,7 @@ class _NavChip extends StatelessWidget {
             boxShadow: [AppShadow.soft],
           ),
           alignment: Alignment.center,
-          child: Icon(activeIcon, color: brand.accentHi, size: 32),
+          child: content,
         ),
       );
     }
@@ -88,9 +122,7 @@ class _NavChip extends StatelessWidget {
         height: _size,
         child: CustomPaint(
           painter: const _GlassChipPainter(),
-          child: Center(
-            child: Icon(icon, color: Colors.white, size: 30),
-          ),
+          child: Center(child: content),
         ),
       ),
     );

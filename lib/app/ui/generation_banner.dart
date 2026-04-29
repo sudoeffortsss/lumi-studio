@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../data/look_bundle_repository.dart';
 import '../models/generation_job.dart';
 import '../screens/full_look_screen.dart';
 import '../state/generations_store.dart';
@@ -126,16 +125,13 @@ class _JobChip extends StatelessWidget {
 
   void _resume(BuildContext context, GenerationJob job) {
     final navigator = Navigator.of(context, rootNavigator: true);
-    // Job is archetype-keyed; resume always lands on that archetype's
-    // primary look (γ: at most 2 looks per archetype, primary is the
-    // canonical one). Bail silently if there's no bound look — the
-    // banner stays visible, user can re-tap if state changes.
-    final lookId = LookBundleScope.of(context)
-        .primaryBundleFor(job.archetypeId)
-        ?.id;
-    if (lookId == null) return;
+    // Resume the in-flight job's exact look — job.templateId is the
+    // 1:1 stable id (== look bundle id), no need to detour through
+    // archetype's primary lookup. This means γ doubles resume to the
+    // specific variant the user kicked off (Burgundy stays Burgundy,
+    // not Rouge primary).
     navigator.push(MaterialPageRoute(
-      builder: (_) => FullLookScreen(lookBundleId: lookId),
+      builder: (_) => FullLookScreen(lookBundleId: job.templateId),
     ));
   }
 }

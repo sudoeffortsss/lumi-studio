@@ -37,6 +37,22 @@ class ApiClient {
     return _decode(resp);
   }
 
+  Future<Map<String, dynamic>> deleteJson(String path) async {
+    final resp = await http.delete(_uri(path), headers: _headers());
+    return _decode(resp);
+  }
+
+  /// Fetch real Sephora-synced products for a template (browse mode —
+  /// FullLookScreen entered without a generation job, e.g. Today's Edit
+  /// "See in full" or Gallery preview). Returns the same shape as the
+  /// `recommendations[]` field on `/api/generate`.
+  Future<List<Map<String, dynamic>>> getProductsForTemplate(
+      String templateId) async {
+    final body = await getJson('/api/products?template_id=$templateId');
+    return (body['_list'] as List?)?.cast<Map<String, dynamic>>() ??
+        const <Map<String, dynamic>>[];
+  }
+
   Map<String, dynamic> _decode(http.Response resp) {
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw ApiException(resp.statusCode, resp.body);

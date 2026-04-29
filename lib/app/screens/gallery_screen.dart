@@ -7,7 +7,7 @@ import '../models/look_bundle.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/tokens.dart';
-import 'full_look_screen.dart';
+import 'try_on_selfie_screen.dart';
 
 /// Gallery — the full Lumi wardrobe of looks. Lands here first after
 /// onboarding's instant-gratification reveal so the user sees "this
@@ -21,11 +21,24 @@ import 'full_look_screen.dart';
 /// confirms "this is the look I just selected" because the
 /// FullLook hero photo falls back to the same `look.imageAsset`
 /// when no live Gemini job is bound to that archetype.
-class GalleryScreen extends StatelessWidget {
+class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
 
   @override
+  State<GalleryScreen> createState() => _GalleryScreenState();
+}
+
+class _GalleryScreenState extends State<GalleryScreen>
+    with AutomaticKeepAliveClientMixin {
+  /// Keep this tab mounted across PageView swipes so the grid's
+  /// staggered fade-in animation only plays once per session, and
+  /// asset image decode caches don't churn.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     final repo = LookBundleScope.of(context);
     final looks = repo.all;
 
@@ -34,10 +47,18 @@ class GalleryScreen extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
+          // Edge-to-edge: scroll grid extends behind the status bar;
+          // the eyebrow + title get a top inset equal to the status-
+          // bar height + AppSpace.md so they land in the same visual
+          // spot as before.
           SafeArea(
+            top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl, AppSpace.md, AppSpace.xl, 0),
+              padding: EdgeInsets.fromLTRB(
+                  AppSpace.xl,
+                  MediaQuery.of(context).padding.top + AppSpace.md,
+                  AppSpace.xl,
+                  0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -105,9 +126,13 @@ class _LookCell extends StatelessWidget {
   });
 
   void _open(BuildContext context) {
+    // Gallery → TryOnSelfieScreen (camera/library/saved-selfie chooser)
+    // → /api/generate keyed on this look's template id → FullLookScreen
+    // observes the in-flight job. Direct push to FullLook would skip
+    // the per-look try-on capture the user expects on a Gallery tap.
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => FullLookScreen(lookBundleId: look.id),
+        builder: (_) => TryOnSelfieScreen(templateId: look.id),
       ),
     );
   }
@@ -162,45 +187,28 @@ class _LookCell extends StatelessWidget {
                 ),
               ),
             ),
-            // Title + tagline anchored bottom-left.
+            // Title anchored bottom-left, slightly tucked toward the
+            // edge. Tagline removed (2-col cells are short on
+            // vertical real-estate). Title alone carries enough
+            // identity at this scale.
             Positioned(
               left: AppSpace.md,
               right: AppSpace.md,
-              bottom: AppSpace.md,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    look.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.playfairDisplay(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                      height: 1.05,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                  if (look.tagline.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      look.tagline,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.urbanist(
-                        color: Colors.white.withValues(alpha: 0.88),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w400,
-                        fontStyle: FontStyle.italic,
-                        height: 1.25,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-                  ],
-                ],
+              bottom: AppSpace.sm,
+              child: Text(
+                look.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.playfairDisplay(
+                  // Slightly veiled white — recedes into the photo
+                  // instead of asserting itself like a caption block.
+                  color: Colors.white.withValues(alpha: 0.82),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
+                  height: 1.05,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
           ],

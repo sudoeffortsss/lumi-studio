@@ -1,0 +1,316 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+
+import '../data/look_bundle_repository.dart';
+import '../models/generation_item.dart';
+import '../state/generations_store.dart';
+import '../ui/frosted_card.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/tokens.dart';
+import 'full_look_screen.dart';
+
+/// Wardrobe — the user's personal portfolio of every generation
+/// they've run. Lives between Gallery (browse all templates) and
+/// Profile (identity portrait) in the bottom nav.
+///
+/// Layout: 2-column grid of `GenerationItem` thumbnails, newest
+/// first. Tap a tile → push [FullLookScreen] with the historical
+/// item bound, so the user lands on the same canonical look-detail
+/// surface they saw post-quiz / post-tryon (palette, focus, picks,
+/// Compare, Save, Share). Long-press → delete confirmation; we
+/// deliberately keep the destructive action *off* FullLook so the
+/// chrome stays identical between fresh and historical viewings.
+///
+/// Empty state: a frosted hint card pointing the user back to
+/// Gallery so they can try their first look. The Wardrobe tab
+/// won't render generations until the user has actually run one.
+class WardrobeScreen extends StatefulWidget {
+  const WardrobeScreen({super.key});
+
+  @override
+  State<WardrobeScreen> createState() => _WardrobeScreenState();
+}
+
+class _WardrobeScreenState extends State<WardrobeScreen>
+    with AutomaticKeepAliveClientMixin {
+  /// Keep this tab mounted so swiping back doesn't re-decode every
+  /// thumbnail's network image and play the staggered fade again.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final store = GenerationsScope.of(context);
+    final items = store.history;
+
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const GlowBackdrop(),
+          // Edge-to-edge: scroll grid extends behind the iOS status
+          // bar; the eyebrow/title get a top padding equal to the
+          // status-bar inset + AppSpace.md so they sit in the same
+          // visual spot as before.
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  AppSpace.xl,
+                  MediaQuery.of(context).padding.top + AppSpace.md,
+                  AppSpace.xl,
+                  0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('WARDROBE', style: AppText.eyebrow()),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text('Your creations', style: AppText.title()),
+                      const SizedBox(width: AppSpace.sm),
+                      if (items.isNotEmpty)
+                        Text(
+                          '${items.length}',
+                          style: AppText.label().copyWith(
+                            color: brand.inkSoft.withValues(alpha: 0.6),
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpace.lg),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const _EmptyWardrobe()
+                        : _CreationGrid(items: items),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 2-column scrollable grid. Bottom padding = 112pt clears the
+/// persistent GlassNavBar so the last row scrolls past the nav
+/// chrome without being clipped.
+class _CreationGrid extends StatelessWidget {
+  final List<GenerationItem> items;
+  const _CreationGrid({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 112),
+      physics: const BouncingScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: AppSpace.md,
+        mainAxisSpacing: AppSpace.md,
+        // 0.78 ≈ 4:5 portrait — same ratio Gallery uses, so the two
+        // tabs read as visually unified card languages.
+        childAspectRatio: 0.78,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) => _CreationCell(
+        item: items[i],
+        animationDelay: Duration(milliseconds: 40 * i),
+      ),
+    );
+  }
+}
+
+class _CreationCell extends StatelessWidget {
+  final GenerationItem item;
+  final Duration animationDelay;
+  const _CreationCell({
+    required this.item,
+    required this.animationDelay,
+  });
+
+  /// Resolve the LookBundle id for this generation. Priority:
+  ///   1. item.templateId (post-2026-04-27 canonical render key)
+  ///   2. primaryBundleFor(archetypeId) (γ-aware: lands on the
+  ///      archetype's canonical look — disambiguates correctly even
+  ///      for two-template archetypes)
+  ///   3. first available bundle (degraded fallback if both metadata
+  ///      paths are missing — rare, but better than a black screen)
+  /// Returns null only when the LookBundleRepository hasn't loaded
+  /// yet, in which case we no-op the tap.
+  String? _resolveLookBundleId(LookBundleRepository repo) {
+    final tid = item.templateId;
+    if (tid != null && repo.bundle(tid) != null) return tid;
+    final aid = item.archetypeId;
+    if (aid != null) {
+      final byArchetype = repo.primaryBundleFor(aid)?.id;
+      if (byArchetype != null) return byArchetype;
+    }
+    return repo.all.isNotEmpty ? repo.all.first.id : null;
+  }
+
+  void _open(BuildContext context) {
+    final repo = LookBundleScope.of(context);
+    final bundleId = _resolveLookBundleId(repo);
+    if (bundleId == null) {
+      debugPrint(
+        '[Wardrobe] tap ignored: look bundles not ready '
+        '(templateId=${item.templateId}, archetypeId=${item.archetypeId})',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Look details aren't ready yet — restart the app."),
+        ),
+      );
+      return;
+    }
+    debugPrint('[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${item.id})');
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FullLookScreen(
+          lookBundleId: bundleId,
+          historicalItem: item,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final store = GenerationsScope.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this creation?'),
+        content: const Text(
+          "This removes the photo from your library — you can't undo this.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: brand.error),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (!context.mounted) return;
+    try {
+      await store.deleteGeneration(item.id);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Delete failed — try again.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => _open(context),
+        onLongPress: () => _confirmDelete(context),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Cream placeholder — same colour as Before fallback so
+              // a slow / failed network fetch doesn't read as broken.
+              const ColoredBox(color: Color(0xFFEFE9E0)),
+              Image.network(
+                item.imageUrl,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.4),
+                loadingBuilder: (_, child, progress) =>
+                    progress == null ? child : const SizedBox.expand(),
+                errorBuilder: (_, _, _) => const SizedBox.expand(),
+              ),
+              // Bottom vignette for the bookmark icon legibility +
+              // future caption affordance.
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.55, 1.0],
+                        colors: [
+                          Color(0x00000000),
+                          Color(0x55000000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (item.isFavorite)
+                const Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Icon(
+                    Icons.bookmark_rounded,
+                    size: 20,
+                    color: Colors.white,
+                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    )
+        .animate(delay: animationDelay)
+        .fadeIn(duration: 320.ms)
+        .slideY(
+          begin: 0.06,
+          end: 0,
+          duration: 320.ms,
+          curve: Curves.easeOut,
+        );
+  }
+}
+
+/// Empty state — first-time user has no creations yet. Quiet hint
+/// pointing them back to Gallery (the source of new generations).
+class _EmptyWardrobe extends StatelessWidget {
+  const _EmptyWardrobe();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: FrostedCard(
+        padding: const EdgeInsets.all(AppSpace.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.collections_outlined,
+                size: 56, color: brand.accent),
+            const SizedBox(height: AppSpace.md),
+            Text('No creations yet', style: AppText.subtitle()),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'Try a look from the Gallery — every generation lands here.',
+              textAlign: TextAlign.center,
+              style: AppText.bodySoft(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -73,6 +73,12 @@ class GenerationItem(BaseModel):
     original_image_url: Optional[str] = None
     is_favorite: bool = False
     created_at: datetime
+    # template_id is the render key (post-2026-04-27 canonical) — needed
+    # so the Flutter Wardrobe can reverse-lookup the LookBundle for this
+    # generation and route taps into FullLookScreen with the matching
+    # palette / focus / picks. archetype_id stays for analytics + a
+    # graceful fallback when template_id is missing on legacy rows.
+    template_id: Optional[str] = None
     archetype_id: Optional[str] = None
 
 

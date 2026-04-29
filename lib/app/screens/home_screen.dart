@@ -1,24 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../data/archetype_repository.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../data/look_bundle_repository.dart';
+import '../models/generation_item.dart';
 import '../models/look_bundle.dart';
-import '../models/persona_result.dart';
+import '../models/product_recommendation.dart';
+import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
 import '../ui/dev_only.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
-import '../ui/hero_card.dart';
 import '../ui/lumi.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
-import 'full_look_screen.dart';
+import 'main_shell.dart';
 import 'onboarding_name_screen.dart';
 import 'quiz_screen.dart';
-import 'result_screen.dart';
+import 'try_on_selfie_screen.dart';
 
 /// Home — Option A "Daily Look as Hero" layout.
 ///
@@ -41,20 +42,25 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with AutomaticKeepAliveClientMixin {
   /// Picked once per app cold-start; held for the lifetime of the
   /// HomeScreen state so rebuilds don't reshuffle the card. Lazy
   /// init in [build] because randomBundle() needs the inherited
   /// LookBundleScope, which isn't available in initState.
   LookBundle? _today;
 
+  /// Keeps this State alive across PageView swipes — without it
+  /// the StatefulWidget gets disposed when 2+ tabs away and the
+  /// random `_today` reshuffles each time the user swipes back.
+  @override
+  bool get wantKeepAlive => true;
+
   @override
   Widget build(BuildContext context) {
+    super.build(context); // required by AutomaticKeepAliveClientMixin
     final results = ResultsScope.of(context);
     final latest = results.latest;
-    final past = results.history.length > 1
-        ? results.history.sublist(1)
-        : const <PersonaResult>[];
     final profile = ProfileScope.of(context).profile;
     _today ??= LookBundleScope.of(context).randomBundle();
     final today = _today;
@@ -64,13 +70,21 @@ class _HomeScreenState extends State<HomeScreen> {
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
+          // Edge-to-edge: SafeArea(top: false) lets the scroll content
+          // extend behind the iOS status bar. The first sliver gets a
+          // top padding equal to `statusBarInset + AppSpace.md` so the
+          // header lands in the same visual spot as before.
           SafeArea(
+            top: false,
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xl, AppSpace.md, AppSpace.xl, 0),
+                    padding: EdgeInsets.fromLTRB(
+                        AppSpace.xl,
+                        MediaQuery.of(context).padding.top + AppSpace.md,
+                        AppSpace.xl,
+                        0),
                     child: _Header(displayName: profile.displayName),
                   ),
                 ),
@@ -96,12 +110,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           AppSpace.lg, AppSpace.xl, AppSpace.md),
                       child: _TodaysLookCard(
                         look: today,
-                        // Tap-through routes to the *Today's Edit*
-                        // bundle the card is showing — not the
-                        // user's quiz archetype primary. Burgundy in
-                        // the card → Burgundy on full look. Keeps
-                        // the cause/effect explicit.
-                        onSeeInFull: () => _openFullLookForBundle(
+                        // Tap-through routes to the same try-on
+                        // capture flow Gallery uses — user lands in
+                        // a viewfinder, snaps a selfie, the look's
+                        // template id drives Gemini, then FullLook
+                        // reveals the result. Same path keeps the
+                        // mental model uniform: every "try this
+                        // look" intent flows through one screen.
+                        onTryOn: () => _openTryOnForBundle(
                             context, today.id),
                       ).animate().fadeIn(duration: 320.ms).slideY(
                           begin: 0.04,
@@ -111,46 +127,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ],
-                SliverToBoxAdapter(
-                  child: _SectionLabel(label: 'WARDROBE', count: 0),
-                ),
-                const SliverToBoxAdapter(child: _WardrobeEmpty()),
-                SliverToBoxAdapter(
-                  child: _SectionLabel(
-                    label: 'PAST RESULTS',
-                    count: past.length,
-                  ),
-                ),
-                if (past.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.xl, vertical: AppSpace.md),
-                      child: FrostedCard(
-                        padding: const EdgeInsets.all(AppSpace.lg),
-                        child: Text(
-                          "No past results yet. Retake the quiz when your mood shifts — we'll keep every one here.",
-                          style: AppText.bodySoft(),
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  SliverList.separated(
-                    itemCount: past.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpace.sm),
-                    itemBuilder: (_, i) => Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.xl),
-                      child: _PastRow(
-                        result: past[i],
-                        onTap: () =>
-                            _openResult(context, past[i], false),
-                      ).animate().fadeIn(
-                          delay: (60 * i).ms, duration: 320.ms),
-                    ),
-                  ),
+                // Recent creations peek — backward-looking 3-photo
+                // strip. Mirror of forward-looking Today's Edit; the
+                // two together turn Home into a daily time-axis. Hides
+                // entirely when the user hasn't generated anything
+                // yet (no dangling header). "View all" jumps to the
+                // Wardrobe tab rather than pushing a separate route.
+                const SliverToBoxAdapter(child: _RecentCreationsStrip()),
+                // Product picks — surfaces the 3-4 Sephora products
+                // recommended by the most recent generation. Hidden
+                // until the user has completed at least one try-on.
+                const SliverToBoxAdapter(child: _ProductPicksStrip()),
                 const SliverToBoxAdapter(child: SizedBox(height: 112)),
               ],
             ),
@@ -166,22 +153,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openResult(
-      BuildContext context, PersonaResult r, bool isFresh) {
+  /// Open the per-template try-on capture screen for a Today's
+  /// Edit tap. Mirrors Gallery's tap behaviour — viewfinder first,
+  /// then generation, then FullLook — so the daily look ritual and
+  /// the Gallery browse ritual share one flow.
+  void _openTryOnForBundle(BuildContext context, String templateId) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => ResultScreen(result: r, isFreshResult: isFresh),
-      ),
-    );
-  }
-
-  /// Open FullLook for an explicit `LookBundle.id` — used by
-  /// Today's-Edit "See in full" so the card the user sees matches
-  /// the look they land on.
-  void _openFullLookForBundle(BuildContext context, String lookBundleId) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => FullLookScreen(lookBundleId: lookBundleId),
+        builder: (_) => TryOnSelfieScreen(templateId: templateId),
       ),
     );
   }
@@ -301,101 +280,138 @@ class _DevResetButton extends StatelessWidget {
 }
 
 /// Hero card of the home screen. Renders a `LookBundle` picked
-/// randomly from `assets/look_bundles.json` at app cold-start.
-/// Skeleton-tolerant — if `palette` / `tagline` are empty (curator
-/// hasn't filled them yet), the card collapses those rows
-/// gracefully instead of breaking layout.
+/// randomly from `assets/look_bundles.json` once per app cold-start
+/// (HomeScreen state caches the pick; rebuilds don't reshuffle).
+///
+/// Surface: FrostedCard — same translucent treatment as the
+/// Wardrobe / About / past-results cards beneath. Visual unity
+/// across Home; nothing reads as "another section in a different
+/// material". Skeleton-tolerant: empty palette / tagline rows
+/// collapse cleanly.
+///
+/// CTA tap routes to [TryOnSelfieScreen] (per-template viewfinder
+/// → snap → Gemini), not FullLookScreen — the user's intent on
+/// "Today's Edit" is to TRY this look, not browse it. Whole card
+/// is also tappable so the user can hit anywhere within the
+/// frosted body.
 class _TodaysLookCard extends StatelessWidget {
   final LookBundle look;
-  final VoidCallback onSeeInFull;
+  final VoidCallback onTryOn;
   const _TodaysLookCard({
     required this.look,
-    required this.onSeeInFull,
+    required this.onTryOn,
   });
 
   @override
   Widget build(BuildContext context) {
-    return HeroCard(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpace.xl, AppSpace.xl, AppSpace.xl, AppSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                "TODAY'S EDIT",
-                style: AppText.eyebrow().copyWith(color: brand.accent),
+    return GestureDetector(
+      onTap: onTryOn,
+      behavior: HitTestBehavior.opaque,
+      // Flat translucent white plate — no blur, no rim, no four-wall
+      // gradient. 2026-04-28: the card should read as a
+      // single uniform tone over the cream bg, not a recessed glass
+      // slab. The faint white-α-0.45 wash gives the title + swatches
+      // enough contrast against the GlowBackdrop without forking the
+      // visual material into "another lens" the eye has to parse.
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(
+            AppSpace.xl, AppSpace.xl, AppSpace.xl, AppSpace.lg),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Centered eyebrow — no decorative rule line; the three
+            // text lines (eyebrow → title → tagline) read as a
+            // single centered stack.
+            Text(
+              "TODAY'S EDIT",
+              textAlign: TextAlign.center,
+              style: AppText.eyebrow().copyWith(color: brand.accent),
+            ),
+            const SizedBox(height: AppSpace.md),
+            // Hero title — Playfair italic in brand.ink (black, not
+            // accentHi). Black reads more editorial than orange and
+            // sits more naturally as the visual anchor when centered.
+            Text(
+              look.title,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.playfairDisplay(
+                color: brand.ink,
+                fontSize: 40,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                height: 1.05,
+                letterSpacing: -0.4,
               ),
-              const SizedBox(width: AppSpace.sm),
-              Container(
-                width: 24,
-                height: 1,
-                color: brand.accent,
+            ),
+            if (look.tagline.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                look.tagline,
+                textAlign: TextAlign.center,
+                style: AppText.bodySoft().copyWith(
+                  fontSize: 14,
+                  fontStyle: FontStyle.italic,
+                ),
               ),
             ],
-          ),
-          const SizedBox(height: AppSpace.md),
-          Text(
-            look.title,
-            style: GoogleFonts.playfairDisplay(
-              color: brand.ink,
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-              height: 1.05,
-              letterSpacing: -0.3,
-            ),
-          ),
-          if (look.tagline.isNotEmpty) ...[
-            const SizedBox(height: AppSpace.xs),
-            Text(
-              look.tagline,
-              style: AppText.bodySoft().copyWith(
-                fontSize: 14,
-                fontStyle: FontStyle.italic,
+            if (look.palette.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.xl),
+              // Swatches bumped from 44 to 56 — the palette is one
+              // of the card's two visual anchors (along with the
+              // title); 44 was reading as decoration not content.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final s in look.palette) _Swatch(color: s.color),
+                ],
               ),
-            ),
-          ],
-          if (look.palette.isNotEmpty) ...[
+            ],
             const SizedBox(height: AppSpace.lg),
+            // CTA row — "TRY THIS ON" label hugged tight to the left
+            // edge of a small GlassChip arrow, both right-aligned as
+            // a single unit. The chip uses the canonical glass-pebble
+            // painter — same one the GlassNavBar inactive chips use,
+            // fillAlpha 0.10 — so the affordance reads as part of the
+            // same chip family the user navigates with at the foot of
+            // the screen. 2026-04-28 v3: the spaceBetween
+            // layout had the label drifting too far from the chip;
+            // pulling them together as a label-action pair reads as
+            // a single deliberate target rather than two unrelated
+            // pieces of chrome at opposite corners.
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                for (final s in look.palette) _Swatch(color: s.color),
+                Text(
+                  'Try this on',
+                  style: GoogleFonts.urbanist(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: brand.ink.withValues(alpha: 0.78),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // 56pt — a hair smaller than the 64pt nav default.
+                // Same painter / proportions, just trimmed for inline
+                // CTA scale. iconSize 26 keeps the icon-to-pebble
+                // ratio (~0.46) identical to the nav inactive chip
+                // (30 / 64 ≈ 0.47), so the chip family reads as one
+                // thing at two sizes.
+                GlassChip(
+                  icon: Icons.arrow_forward_rounded,
+                  size: 56,
+                  iconSize: 26,
+                  onTap: onTryOn,
+                ),
               ],
             ),
           ],
-          const SizedBox(height: AppSpace.lg),
-          Align(
-            alignment: Alignment.centerRight,
-            child: GestureDetector(
-                onTap: onSeeInFull,
-                behavior: HitTestBehavior.opaque,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'See in full',
-                      style: GoogleFonts.urbanist(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: brand.ink,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpace.xs),
-                    GlassChip(
-                      size: 44,
-                      iconSize: 20,
-                      icon: Icons.arrow_forward_rounded,
-                      onTap: onSeeInFull,
-                    ),
-                  ],
-                ),
-              ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -408,8 +424,8 @@ class _Swatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 44,
-      height: 44,
+      width: 56,
+      height: 56,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: color,
@@ -429,10 +445,14 @@ class _Swatch extends StatelessWidget {
   }
 }
 
+/// Section eyebrow row — eyebrow text + optional count + optional
+/// trailing affordance ("View all →" link). Used by the two
+/// secondary Home sections (Recent creations / Personas).
 class _SectionLabel extends StatelessWidget {
   final String label;
-  final int count;
-  const _SectionLabel({required this.label, required this.count});
+  final int? count;
+  final Widget? trailing;
+  const _SectionLabel({required this.label, this.count, this.trailing});
 
   @override
   Widget build(BuildContext context) {
@@ -442,44 +462,25 @@ class _SectionLabel extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: AppText.eyebrow()),
-          Text(
-            count == 0 ? '—' : '$count',
-            style: AppText.label(),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(label, style: AppText.eyebrow()),
+              if (count != null) ...[
+                const SizedBox(width: AppSpace.sm),
+                Text(
+                  '$count',
+                  style: AppText.label().copyWith(
+                    color: brand.inkSoft.withValues(alpha: 0.6),
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
+            ],
           ),
+          if (trailing != null) trailing!,
         ],
-      ),
-    );
-  }
-}
-
-/// Wardrobe section's empty state. Persistence lands when the backend
-/// wires the saved-looks table; for now this card just frames the
-/// concept so the user knows the slot exists.
-class _WardrobeEmpty extends StatelessWidget {
-  const _WardrobeEmpty();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.xl, vertical: AppSpace.xs),
-      child: FrostedCard(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Save daily looks here',
-              style: AppText.labelStrong().copyWith(fontSize: 15),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            Text(
-              "When today's edit feels right, save it. The collection grows into your wardrobe over time.",
-              style: AppText.bodySoft(),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -515,80 +516,242 @@ class _EmptyHero extends StatelessWidget {
   }
 }
 
-class _PastRow extends StatelessWidget {
-  final PersonaResult result;
-  final VoidCallback onTap;
-  const _PastRow({required this.result, required this.onTap});
+// ── Recent creations strip ────────────────────────────────────────
+
+/// Horizontal strip of the user's 3 most-recent generations, with a
+/// "View all" affordance that switches the bottom-nav to the
+/// Wardrobe tab. Hidden entirely when the user has no creations
+/// (no dangling section header on first run).
+class _RecentCreationsStrip extends StatelessWidget {
+  const _RecentCreationsStrip();
 
   @override
   Widget build(BuildContext context) {
-    final bundle = ArchetypeScope.of(context).bundle(result.archetypeId);
-    final title = bundle?.title ?? '';
-    final subtitle = bundle?.subtitle ?? '';
-    final initial = title.isNotEmpty
-        ? title.substring(0, 1).toUpperCase()
-        : '?';
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: SolidCard(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.lg, vertical: AppSpace.md),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: brand.bg1,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Text(initial,
-                  style: AppText.labelStrong().copyWith(
-                    color: brand.accent,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  )),
-            ),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: AppText.labelStrong()
-                          .copyWith(fontSize: 16)),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$subtitle · ${_relative(result.takenAt)}',
-                    style: AppText.label(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    final store = GenerationsScope.of(context);
+    final items = store.history;
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    final preview = items.take(3).toList();
+    final shell = MainShellController.maybeOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionLabel(
+          label: 'RECENT CREATIONS',
+          count: items.length,
+          trailing: shell == null
+              ? null
+              : GestureDetector(
+                  onTap: () => shell.switchToTab(2),
+                  behavior: HitTestBehavior.opaque,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'View all',
+                        style: AppText.labelStrong().copyWith(
+                          color: brand.accent,
+                          fontSize: 12,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(Icons.arrow_forward_rounded,
+                          color: brand.accent, size: 14),
+                    ],
                   ),
-                ],
+                ),
+        ),
+        SizedBox(
+          height: 140,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            itemCount: preview.length,
+            separatorBuilder: (_, _) =>
+                const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, i) =>
+                _CreationThumb(item: preview[i]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreationThumb extends StatelessWidget {
+  final GenerationItem item;
+  const _CreationThumb({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        // Tap a thumbnail → jump to the Wardrobe tab where the user
+        // can see the full grid + open the viewer. Cheaper than
+        // duplicating the bottom-sheet viewer here.
+        MainShellController.maybeOf(context)?.switchToTab(2);
+      },
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: SizedBox(
+          width: 110,
+          height: 140,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Color(0xFFEFE9E0)),
+              Image.network(
+                item.imageUrl,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.4),
+                loadingBuilder: (_, child, progress) =>
+                    progress == null ? child : const SizedBox.expand(),
+                errorBuilder: (_, _, _) => const SizedBox.expand(),
               ),
-            ),
-            Icon(Icons.chevron_right_rounded,
-                color: brand.inkSoft, size: 22),
-          ],
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.55, 1.0],
+                        colors: [
+                          Color(0x00000000),
+                          Color(0x55000000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (item.isFavorite)
+                const Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Icon(
+                    Icons.bookmark_rounded,
+                    size: 16,
+                    color: Colors.white,
+                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  String _relative(DateTime t) {
-    final diff = DateTime.now().difference(t);
-    if (diff.inDays >= 30) {
-      final m = (diff.inDays / 30).round();
-      return '$m ${m == 1 ? "month" : "months"} ago';
-    }
-    if (diff.inDays >= 1) {
-      return '${diff.inDays} ${diff.inDays == 1 ? "day" : "days"} ago';
-    }
-    if (diff.inHours >= 1) {
-      return '${diff.inHours} ${diff.inHours == 1 ? "hour" : "hours"} ago';
-    }
-    return 'Just now';
+// ── Product picks ─────────────────────────────────────────────────
+
+/// Horizontal strip of Sephora products recommended by the most
+/// recently completed generation. Hidden until the user has finished
+/// at least one try-on this session. Tapping a card opens the
+/// Sephora product page via the default browser (url_launcher).
+class _ProductPicksStrip extends StatelessWidget {
+  const _ProductPicksStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final recs = GenerationsScope.of(context).latestRecommendations;
+    if (recs.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionLabel(label: 'MADE FOR YOUR LOOK'),
+        SizedBox(
+          height: 218,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            itemCount: recs.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, i) => _ProductCard(item: recs[i]),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProductCard extends StatelessWidget {
+  final ProductRecommendation item;
+  const _ProductCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        final link = item.purchaseLink;
+        if (link == null || link.isEmpty) return;
+        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      },
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 140,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: SizedBox(
+                width: 140,
+                height: 140,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: brand.bg2),
+                    if (item.imageUrl != null)
+                      Image.network(
+                        item.imageUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpace.xs),
+            if (item.brand != null && item.brand!.isNotEmpty)
+              Text(
+                item.brand!.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.eyebrow()
+                    .copyWith(fontSize: 9, letterSpacing: 0.8),
+              ),
+            const SizedBox(height: 2),
+            Text(
+              item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.label().copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                height: 1.3,
+              ),
+            ),
+            if (item.purchaseLink != null &&
+                item.purchaseLink!.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.xs),
+              Text(
+                'Shop →',
+                style: AppText.labelStrong().copyWith(
+                  color: brand.accent,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }

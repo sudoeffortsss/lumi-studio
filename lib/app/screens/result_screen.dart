@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -9,6 +8,8 @@ import '../models/persona_result.dart';
 import '../services/selfie_picker.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/dimension_rings.dart';
+import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -33,10 +34,27 @@ class ResultScreen extends StatelessWidget {
   Future<void> _openLook(BuildContext context) async {
     final store = GenerationsScope.of(context);
 
-    // If a job is already in flight or just finished for this archetype,
+    // Resolve archetype → primary template via LookBundleScope. The
+    // generation API is template-keyed post-2026-04-27 — archetype_id
+    // rides along only as analytics metadata. Bail early if no
+    // template is bound (defensive — shouldn't happen post-curation).
+    final repo = LookBundleScope.of(context);
+    final primaryTemplateId =
+        repo.primaryBundleFor(result.archetypeId)?.id;
+    if (primaryTemplateId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Look library isn't ready — pull-to-refresh or restart."),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    // If a job is already in flight or just finished for this template,
     // jump straight to FullLookScreen — don't re-upload.
     if (store.current != null &&
-        store.current!.archetypeId == result.archetypeId) {
+        store.current!.templateId == primaryTemplateId) {
       _pushFullLook(context);
       return;
     }
@@ -47,6 +65,7 @@ class ResultScreen extends StatelessWidget {
     final profile = ProfileScope.of(context).profile;
     if (profile.hasSelfie) {
       store.startGenerationFromPath(
+        templateId: primaryTemplateId,
         archetypeId: result.archetypeId,
         userImagePath: profile.onboardingSelfiePath!,
       );
@@ -60,6 +79,7 @@ class ResultScreen extends StatelessWidget {
     if (selfie == null) return;
     if (!context.mounted) return;
     store.startGeneration(
+      templateId: primaryTemplateId,
       archetypeId: result.archetypeId,
       selfie: selfie,
     );
@@ -104,7 +124,7 @@ class ResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
+      body: EdgeFadeMask(child: Stack(
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
@@ -159,7 +179,7 @@ class ResultScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpace.md),
-                  _DimensionRings(result: result)
+                  DimensionRings(result: result)
                       .animate()
                       .fadeIn(delay: 140.ms, duration: 460.ms),
                   const SizedBox(height: AppSpace.md),
@@ -238,7 +258,7 @@ class ResultScreen extends StatelessWidget {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 }
@@ -309,116 +329,7 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// Three rings in one frosted container — one per persona dimension.
-/// Structure per ring: arc with the percentage rendered at its center
-/// (no icon), dimension label sits directly beneath. FrostedCard already
-/// supplies the white hairline border + blur chrome.
-class _DimensionRings extends StatelessWidget {
-  final PersonaResult result;
-  const _DimensionRings({required this.result});
-
-  @override
-  Widget build(BuildContext context) {
-    return FrostedCard(
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md, vertical: AppSpace.lg),
-      child: Row(
-        children: [
-          Expanded(
-              child: _Ring(label: 'Presence', value: result.presence)),
-          Expanded(
-              child: _Ring(label: 'Softness', value: result.softness)),
-          Expanded(
-              child: _Ring(label: 'Refinement', value: result.refinement)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Ring extends StatelessWidget {
-  final String label;
-  final double value;
-  const _Ring({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 88,
-          height: 88,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              CustomPaint(
-                size: const Size.square(88),
-                painter: _RingArcPainter(value: value),
-              ),
-              Text(
-                '${(value * 100).round()}%',
-                style: AppText.title().copyWith(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: brand.ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          label,
-          style: AppText.label().copyWith(
-            color: brand.ink.withValues(alpha: 0.7),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Circular progress arc. Starts at 12 o'clock, sweeps clockwise. The
-/// colored stroke is pushed a touch brighter than the Continue button by
-/// lerping `accentHi` 15% toward white; the track is a soft white wash so
-/// the ring shape is visible even at 0%.
-class _RingArcPainter extends CustomPainter {
-  final double value;
-  _RingArcPainter({required this.value});
-
-  static const double _strokeWidth = 7;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromLTWH(
-      _strokeWidth / 2,
-      _strokeWidth / 2,
-      size.width - _strokeWidth,
-      size.height - _strokeWidth,
-    );
-
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth
-      ..color = Colors.white.withValues(alpha: 0.5);
-    canvas.drawArc(rect, 0, 2 * math.pi, false, track);
-
-    final sweep = value.clamp(0.0, 1.0) * 2 * math.pi;
-    if (sweep <= 0) return;
-
-    final bright = Color.lerp(brand.accentHi, Colors.white, 0.15)!;
-    final progress = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..color = bright;
-    canvas.drawArc(rect, -math.pi / 2, sweep, false, progress);
-  }
-
-  @override
-  bool shouldRepaint(_RingArcPainter oldDelegate) =>
-      oldDelegate.value != value;
-}
+// _DimensionRings + _Ring + _RingArcPainter were extracted to
+// `lib/app/ui/dimension_rings.dart` on 2026-04-28 so ProfileScreen
+// could re-use the same visual. Import `DimensionRings` from there.
 

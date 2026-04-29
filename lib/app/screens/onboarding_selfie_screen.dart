@@ -2,9 +2,12 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../services/selfie_uploader.dart';
+import '../ui/edge_fade_mask.dart';
 import '../state/profile_store.dart';
 import '../ui/dev_only.dart';
 import '../ui/frosted_icon_button.dart';
@@ -20,13 +23,13 @@ import 'quiz_screen.dart';
 /// Composition (F7 APRICOT GLOW language, understated):
 ///   • Greeting top-left in Urbanist w300.
 ///   • A small Lumi nested into the top-right corner.
-///   • White-bracket BracketFrame centered hosts a *live* front-camera
-///     preview — the user sees themselves immediately (option A).
-///     The preview is mirrored so it reads like a real mirror, not a
-///     reverse-image webcam feed.
+///   • A live mirrored front-camera viewfinder (3:4 portrait, no
+///     bracket overlay) — user sees themselves immediately.
 ///   • Bottom action row is state-dependent:
-///       – Live preview: single glass shutter chip (tap to capture).
-///       – Captured:    ghost "Retake" + arrow chip (continue).
+///       – Live preview: [album chip] + [camera chip]. Camera taps
+///         straight to viewfinder capture; album taps to system photo
+///         library picker.
+///       – Captured:    [retake chip] + [continue chip].
 class OnboardingSelfieScreen extends StatefulWidget {
   const OnboardingSelfieScreen({super.key});
 
@@ -42,6 +45,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   File? _picked;
   bool _uploading = false;
   String? _errorMessage;
+
+  /// System gallery picker — used by the album chip as an alternative
+  /// to live capture. Re-used across taps; cheap to keep around.
+  final ImagePicker _galleryPicker = ImagePicker();
 
   @override
   void initState() {
@@ -120,14 +127,16 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     }
   }
 
-  /// iOS releases the camera on background; reinit on resume so the
-  /// user sees a live feed when they come back. Disposing on inactive
-  /// frees the hardware so other apps can use it.
+  /// Only dispose on `paused` (true background). `inactive` fires for
+  /// transient overlays — including iOS's first-run camera permission
+  /// dialog — and disposing through that gap leaves the controller
+  /// dead by the time the dialog dismisses, with no `resumed` event
+  /// to repair it. `paused` is the cleaner backgrounding signal.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final c = _camera;
-    if (c == null) return;
-    if (state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused) {
+      final c = _camera;
+      if (c == null) return;
       c.dispose();
       if (mounted) setState(() => _camera = null);
     } else if (state == AppLifecycleState.resumed && _camera == null) {
@@ -149,6 +158,36 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       debugPrint('takePicture failed: $e');
       if (!mounted) return;
       setState(() => _errorMessage = 'Capture failed — try again.');
+    }
+  }
+
+  /// Pick an existing photo from the system library. Same downstream
+  /// path as a camera capture — the file lands in [_picked] and the
+  /// captured-state UI takes over.
+  Future<void> _pickFromGallery() async {
+    if (_uploading) return;
+    try {
+      final picked = await _galleryPicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      if (!mounted) return;
+      setState(() {
+        _picked = File(picked.path);
+        _errorMessage = null;
+      });
+    } on PlatformException catch (e) {
+      debugPrint('gallery pick failed: ${e.code} ${e.message}');
+      if (!mounted) return;
+      setState(() => _errorMessage =
+          'Photo access denied — check Settings.');
+    } catch (e) {
+      debugPrint('gallery pick failed: $e');
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Couldn\'t open library — try again.');
     }
   }
 
@@ -212,7 +251,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     final canContinue = hasImage && !_uploading;
 
     return Scaffold(
-      body: Stack(
+      body: EdgeFadeMask(child: Stack(
         fit: StackFit.expand,
         children: [
           // Glow disabled — the radial apricot bloom landed exactly
@@ -335,11 +374,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                     ),
                   ],
                   const SizedBox(height: AppSpace.xl),
-                  // State-dependent action row, both chips use the
-                  // shared GlassChip — single visual language for any
-                  // primary glass-pebble action button in the product.
-                  // empty → centered camera chip (capture)
-                  // picked → "Retake" ghost + arrow chip (continue)
+                  // State-dependent action row.
+                  //   live preview → [album] + [camera]
+                  //   captured     → [retake] + [continue]
                   Center(
                     child: hasImage
                         ? Row(
@@ -358,12 +395,28 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                               ),
                             ],
                           )
-                        : GlassChip(
-                            icon: Icons.photo_camera_rounded,
-                            enabled: _camera != null &&
-                                !_initializing &&
-                                !_uploading,
-                            onTap: _capture,
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Album — works even when the camera
+                              // can't initialise (simulator, denied
+                              // permission), so it's the accessible
+                              // fallback path to a selfie.
+                              GlassChip(
+                                icon: Icons.photo_library_rounded,
+                                enabled: !_uploading,
+                                onTap: _pickFromGallery,
+                              ),
+                              const SizedBox(width: AppSpace.lg),
+                              // Camera — instant viewfinder capture.
+                              GlassChip(
+                                icon: Icons.photo_camera_rounded,
+                                enabled: _camera != null &&
+                                    !_initializing &&
+                                    !_uploading,
+                                onTap: _capture,
+                              ),
+                            ],
                           ),
                   ),
                 ],
@@ -371,7 +424,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
             ),
           ),
         ],
-      ),
+      )),
     );
   }
 }
