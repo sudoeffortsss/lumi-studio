@@ -419,6 +419,25 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
+  /// After [loadHistory] runs, if the live `_current` job has a
+  /// `generationId` matching a row in [_history], rebind the live
+  /// job's `signedUrl` to the freshly-minted history URL. Used by
+  /// FullLookScreen's hero-photo errorBuilder to recover from a
+  /// stale / negative-cached signedUrl on the in-flight job — same
+  /// playbook as the avatar / thumb retry hooks elsewhere, but for
+  /// the live-job path which doesn't go through `_history` for its
+  /// rendering URL.
+  void refreshCurrentSignedUrlFromHistory() {
+    final job = _current;
+    if (job == null || job.generationId == null) return;
+    final i = _history.indexWhere((h) => h.id == job.generationId);
+    if (i < 0) return;
+    final freshUrl = _history[i].imageUrl;
+    if (freshUrl == job.signedUrl) return;
+    job.signedUrl = freshUrl;
+    notifyListeners();
+  }
+
   /// Toggle a historical generation's favourite flag (Profile / Gallery
   /// thumbnails, where there's no live `_current` to lean on). Optimistic
   /// + revert-on-failure, same shape as the live `toggleFavorite`.

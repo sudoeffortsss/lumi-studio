@@ -175,6 +175,23 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   final PinnedImage _afterPin = PinnedImage();
   final PinnedImage _beforePin = PinnedImage();
 
+  /// Bounded retry counters for the three Image.network surfaces on
+  /// this screen — BEFORE photo, AFTER (live job) photo, AFTER
+  /// (historical) photo. Image.network keys its cache by URL string
+  /// and never auto-retries a failed entry, so a transient first-
+  /// load failure (cold-launch network blip, expired signed URL)
+  /// would otherwise stick the failure forever. Each errorBuilder
+  /// posts a retry through the matching `_on*LoadFailed` hook below;
+  /// the hook re-mints the signed URL (changing the cache key →
+  /// fresh download). Capped at 1 retry so a genuinely-broken URL
+  /// can't ping-pong forever. Mirrors the pattern in
+  /// `_IdentityBlockState` (profile_screen.dart) and the thumb
+  /// widgets on Home / Wardrobe.
+  static const int _maxImageRetries = 1;
+  int _beforeRetryCount = 0;
+  int _heroRetryCount = 0;
+  int _histRetryCount = 0;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -266,6 +283,75 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
   void _togglePeeking() {
     setState(() => _peeking = !_peeking);
+  }
+
+  /// errorBuilder hook for `_BeforePhoto`. Two source paths:
+  ///   - historical viewing → `liveHist?.originalImageUrl` came from
+  ///     `/api/generations`; refresh via `loadHistory()`, the strip
+  ///     rebuilds with a freshly-signed URL on next paint.
+  ///   - live / fresh flow → `_beforeUrl` came from a direct
+  ///     `Supabase.storage.createSignedUrl()` in [_fetchBeforeUrl];
+  ///     re-call it (the in-flight `_signing` flag dedupes).
+  /// Capped via [_beforeRetryCount] so a genuinely-missing object
+  /// (e.g. dev sentinel selfie) can't ping-pong forever.
+  void _onBeforeLoadFailed() {
+    if (_beforeRetryCount >= _maxImageRetries) return;
+    if (!mounted) return;
+    _beforeRetryCount++;
+    final isHistorical = widget.historicalItem != null;
+    final path = _signedForPath;
+    debugPrint(
+        '[FullLook] BEFORE photo load failed — retry $_beforeRetryCount '
+        '(historical=$isHistorical)');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (isHistorical) {
+        GenerationsScope.of(context).loadHistory();
+      } else if (path != null && path.isNotEmpty) {
+        _fetchBeforeUrl(path);
+      }
+    });
+  }
+
+  /// errorBuilder hook for `_HistoricalHeroPhoto` (AFTER photo when
+  /// entered from Wardrobe). The signed URL came from
+  /// `/api/generations` — refreshing history re-mints it, the
+  /// `liveHist` re-resolves in build, and the new URL hits a fresh
+  /// cache key so Image.network actually retries.
+  void _onHistLoadFailed() {
+    if (_histRetryCount >= _maxImageRetries) return;
+    if (!mounted) return;
+    _histRetryCount++;
+    debugPrint(
+        '[FullLook] historical AFTER photo load failed — retry '
+        '$_histRetryCount');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      GenerationsScope.of(context).loadHistory();
+    });
+  }
+
+  /// errorBuilder hook for `_HeroPhoto` (AFTER photo on the live
+  /// fresh-flow job). The job's `signedUrl` was minted once by
+  /// `/api/generate`; if it goes negative-cached we can't re-mint
+  /// from `/api/generate` (would re-run Gemini), but the same row
+  /// also lives in `/api/generations` history. So we refresh
+  /// history, then ask the store to copy the freshly-signed URL
+  /// from `_history[generationId]` onto the live job — which makes
+  /// the Image.network rebuild see a different key and try again.
+  void _onHeroLoadFailed() {
+    if (_heroRetryCount >= _maxImageRetries) return;
+    if (!mounted) return;
+    _heroRetryCount++;
+    debugPrint(
+        '[FullLook] live AFTER photo load failed — retry $_heroRetryCount');
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final store = GenerationsScope.of(context);
+      await store.loadHistory();
+      if (!mounted) return;
+      store.refreshCurrentSignedUrlFromHistory();
+    });
   }
 
   Future<void> _toggleFavorite() async {
@@ -395,11 +481,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 _HistoricalHeroPhoto(
                   imageUrl: liveHist.imageUrl,
                   fallbackAsset: widget.look.imageAsset,
+                  onLoadFailed: _onHistLoadFailed,
                 )
               else
                 _HeroPhoto(
                   job: isThisLook ? job : null,
                   fallbackAsset: widget.look.imageAsset,
+                  onLoadFailed: _onHeroLoadFailed,
                 ),
               // BEFORE photo — always mounted, only visible while
               // peeking. maintainState + maintainAnimation +
@@ -412,6 +500,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 maintainSize: true,
                 child: _BeforePhoto(
                   signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
+                  onLoadFailed: _onBeforeLoadFailed,
                 ),
               ),
             ],
@@ -544,7 +633,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 /// wrong face when the user taps Compare.
 class _BeforePhoto extends StatelessWidget {
   final String? signedUrl;
-  const _BeforePhoto({this.signedUrl});
+  /// Called via post-frame from `errorBuilder` so the parent state
+  /// can re-mint the signed URL. See [_FullLookLayoutState._onBeforeLoadFailed].
+  final VoidCallback? onLoadFailed;
+  const _BeforePhoto({this.signedUrl, this.onLoadFailed});
 
   @override
   Widget build(BuildContext context) {
@@ -568,8 +660,15 @@ class _BeforePhoto extends StatelessWidget {
         loadingBuilder: (_, child, progress) => progress == null
             ? child
             : const ColoredBox(color: Color(0xFFEFE9E0)),
-        errorBuilder: (_, _, _) =>
-            const ColoredBox(color: Color(0xFFEFE9E0)),
+        errorBuilder: (_, _, _) {
+          // Defer past the build phase — see profile_screen `_Avatar`
+          // for the canonical writeup of why this can't be synchronous.
+          final cb = onLoadFailed;
+          if (cb != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+          }
+          return const ColoredBox(color: Color(0xFFEFE9E0));
+        },
       ),
     );
   }
@@ -622,9 +721,14 @@ class _HistoricalHeroPhoto extends StatelessWidget {
   /// into the V1 model fallback for some reason — keep it threaded.
   // ignore: unused_element_parameter
   final String fallbackAsset;
+  /// Called via post-frame from `errorBuilder` so the parent state
+  /// can re-mint history-derived URLs. See
+  /// [_FullLookLayoutState._onHistLoadFailed].
+  final VoidCallback? onLoadFailed;
   const _HistoricalHeroPhoto({
     required this.imageUrl,
     required this.fallbackAsset,
+    this.onLoadFailed,
   });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
@@ -648,7 +752,13 @@ class _HistoricalHeroPhoto extends StatelessWidget {
         // face" flash on first paint.
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : _creamFallback,
-        errorBuilder: (_, _, _) => _creamFallback,
+        errorBuilder: (_, _, _) {
+          final cb = onLoadFailed;
+          if (cb != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+          }
+          return _creamFallback;
+        },
       ),
     );
   }
@@ -676,7 +786,15 @@ class _HeroPhoto extends StatelessWidget {
   /// Cream (`#EFE9E0`) holds the surface tone for the half-frame the
   /// reload takes, then the user's signed-URL re-resolves on top.
   final String fallbackAsset;
-  const _HeroPhoto({this.job, required this.fallbackAsset});
+  /// Called via post-frame from `errorBuilder` so the parent state
+  /// can re-mint the live-job signed URL via the history fallback.
+  /// See [_FullLookLayoutState._onHeroLoadFailed].
+  final VoidCallback? onLoadFailed;
+  const _HeroPhoto({
+    this.job,
+    required this.fallbackAsset,
+    this.onLoadFailed,
+  });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
@@ -714,7 +832,13 @@ class _HeroPhoto extends StatelessWidget {
         // "loading my photo" not "showing someone else's face."
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : _creamFallback,
-        errorBuilder: (_, _, _) => _creamFallback,
+        errorBuilder: (_, _, _) {
+          final cb = onLoadFailed;
+          if (cb != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+          }
+          return _creamFallback;
+        },
       );
     } else if (job!.isFailed) {
       // Generation failed (Gemini error, network drop). MVP behaviour
