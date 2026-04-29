@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -9,7 +10,6 @@ import '../models/product_recommendation.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
-import '../ui/dev_only.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -175,15 +175,35 @@ class _Header extends StatelessWidget {
     final name = (displayName != null && displayName!.isNotEmpty)
         ? displayName!
         : 'there';
+    // Hidden dev affordance: double-tap Lumi → reset local profile +
+    // jump back to onboarding. Replaces the visible "DEV · reset" pill
+    // that used to live top-right of this header — 2026-04-29:
+    // production-feeling home shouldn't carry dev chrome on the
+    // happy-path screen. Wrapping branches on `kReleaseMode` (a const)
+    // so release builds tree-shake the GestureDetector entirely; the
+    // mascot ships as a passive visual element to end users with zero
+    // chance of an accidental reset.
+    const lumi = Lumi(
+      size: 80,
+      mascotSize: 65,
+      dotStride: 2,
+      tilt: -0.06,
+    );
+    final Widget lumiSlot = kReleaseMode
+        ? lumi
+        : GestureDetector(
+            // behavior: opaque so the double-tap is recognised even
+            // when the user lands on the orbit-dot transparent ring,
+            // not just the mascot face.
+            behavior: HitTestBehavior.opaque,
+            onDoubleTap: () => _devResetToOnboarding(context),
+            child: lumi,
+          );
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const Lumi(
-          size: 80,
-          mascotSize: 65,
-          dotStride: 2,
-          tilt: -0.06,
-        ),
+        lumiSlot,
         const SizedBox(width: AppSpace.md),
         Expanded(
           child: Column(
@@ -209,8 +229,19 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        const DevOnly(child: _DevResetButton()),
       ],
+    );
+  }
+
+  /// Wipe local onboarding state and jump to the name screen so the
+  /// dev can re-walk the new-user flow without rebuilding. Mirrors
+  /// what the deleted `_DevResetButton` did. Only ever called from
+  /// the kDebugMode-gated double-tap on Lumi.
+  void _devResetToOnboarding(BuildContext context) {
+    ProfileScope.of(context).resetLocal();
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const OnboardingNameScreen()),
+      (_) => false,
     );
   }
 }
@@ -235,45 +266,6 @@ class _BigHeadline extends StatelessWidget {
           ),
           const TextSpan(text: 'beauty secrets'),
         ],
-      ),
-    );
-  }
-}
-
-class _DevResetButton extends StatelessWidget {
-  const _DevResetButton();
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        ProfileScope.of(context).resetLocal();
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const OnboardingNameScreen()),
-          (_) => false,
-        );
-      },
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-        decoration: BoxDecoration(
-          color: brand.ink.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(
-            color: brand.ink.withValues(alpha: 0.18),
-            width: 0.6,
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          'DEV · reset',
-          style: AppText.eyebrow().copyWith(
-            color: brand.inkSoft,
-            fontSize: 10,
-            letterSpacing: 1.6,
-          ),
-        ),
       ),
     );
   }
@@ -648,12 +640,30 @@ class _CreationThumb extends StatelessWidget {
   }
 }
 
+/// `Image.network` frameBuilder that fades a freshly-decoded frame in
+/// over 220ms instead of letting it pop. Synchronous frames (already
+/// in the LRU cache) bypass the animation. Pairs with
+/// `gaplessPlayback: true` so re-displays (URL unchanged) keep the
+/// previous bitmap on screen during reload.
+Widget fadeInImageFrame(
+    BuildContext _, Widget child, int? frame, bool wasSync) {
+  if (wasSync) return child;
+  return AnimatedOpacity(
+    opacity: frame == null ? 0 : 1,
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOut,
+    child: child,
+  );
+}
+
 // ── Product picks ─────────────────────────────────────────────────
 
 /// Horizontal strip of Sephora products recommended by the most
-/// recently completed generation. Hidden until the user has finished
-/// at least one try-on this session. Tapping a card opens the
-/// Sephora product page via the default browser (url_launcher).
+/// recently completed generation. Hydrated on boot from a local JSON
+/// cache so it persists across cold starts; rewritten each time a
+/// new generation completes. Hidden only when the user has never
+/// finished a try-on. Tapping a card opens the Sephora product page
+/// via the default browser (url_launcher).
 class _ProductPicksStrip extends StatelessWidget {
   const _ProductPicksStrip();
 
@@ -664,9 +674,9 @@ class _ProductPicksStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel(label: 'MADE FOR YOUR LOOK'),
+        const _SectionLabel(label: 'RECENT PRODUCTS'),
         SizedBox(
-          height: 218,
+          height: 244,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -681,6 +691,13 @@ class _ProductPicksStrip extends StatelessWidget {
   }
 }
 
+/// Home strip card. Mirrors FullLookScreen's `_RemoteProductCard`
+/// chrome (translucent fill + hairline border + white-plate image
+/// inset) so the two surfaces read as one product-card family. Color
+/// tokens are flipped for the light home backdrop: the FullLook lives
+/// over the dark frosted bottom panel and uses white text on
+/// white@0.14 fill; here we keep the same fill alpha but swap text +
+/// border to ink-toned so it reads against the cream GlowBackdrop.
 class _ProductCard extends StatelessWidget {
   final ProductRecommendation item;
   const _ProductCard({required this.item});
@@ -696,60 +713,80 @@ class _ProductCard extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
         width: 140,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: SizedBox(
-                width: 140,
-                height: 140,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ColoredBox(color: brand.bg2),
-                    if (item.imageUrl != null)
-                      Image.network(
-                        item.imageUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox.expand(),
-                      ),
-                  ],
+        child: Container(
+          padding: const EdgeInsets.all(AppSpace.sm),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(
+              color: brand.ink.withValues(alpha: 0.08),
+              width: 0.5,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Container(color: Colors.white.withValues(alpha: 0.92)),
+                      if (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                        Image.network(
+                          item.imageUrl!,
+                          fit: BoxFit.contain,
+                          gaplessPlayback: true,
+                          frameBuilder: fadeInImageFrame,
+                          errorBuilder: (_, _, _) => const SizedBox.expand(),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            if (item.brand != null && item.brand!.isNotEmpty)
+              const SizedBox(height: AppSpace.sm),
+              if (item.brand != null && item.brand!.isNotEmpty)
+                Text(
+                  item.brand!.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.urbanist(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.4,
+                    color: brand.inkSoft,
+                  ),
+                ),
+              const SizedBox(height: 2),
               Text(
-                item.brand!.toUpperCase(),
-                maxLines: 1,
+                item.name,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.eyebrow()
-                    .copyWith(fontSize: 9, letterSpacing: 0.8),
-              ),
-            const SizedBox(height: 2),
-            Text(
-              item.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppText.label().copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                height: 1.3,
-              ),
-            ),
-            if (item.purchaseLink != null &&
-                item.purchaseLink!.isNotEmpty) ...[
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                'Shop →',
-                style: AppText.labelStrong().copyWith(
-                  color: brand.accent,
-                  fontSize: 11,
+                style: GoogleFonts.urbanist(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  height: 1.15,
+                  color: brand.ink,
                 ),
               ),
+              if (item.purchaseLink != null &&
+                  item.purchaseLink!.isNotEmpty) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  'Shop →',
+                  style: GoogleFonts.urbanist(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: brand.accent,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

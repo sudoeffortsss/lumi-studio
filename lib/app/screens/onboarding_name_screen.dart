@@ -1,14 +1,14 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../state/profile_store.dart';
-import '../ui/dev_only.dart';
-import '../ui/frosted_icon_button.dart';
 import '../ui/frosted_mascot.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glass_panel.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/tokens.dart';
+import 'main_shell.dart';
 import 'onboarding_selfie_screen.dart';
 
 /// First onboarding screen — asks for a display name. Composition mirrors
@@ -100,11 +100,30 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const FrostedMascot(
-                    size: 88,
-                    ring: false,
-                    blinkSpeed: 2.0,
-                  ),
+                  // Mascot also doubles as the hidden DEV escape
+                  // hatch on this screen — double-tap → bail straight
+                  // to MainShell, mirroring the selfie screen. Replaces
+                  // the visible top-left back chip; production-feeling
+                  // onboarding shouldn't carry dev chrome on this
+                  // signature greeter beat. `kReleaseMode` const-gates
+                  // the GestureDetector so release builds tree-shake
+                  // it entirely — end users never see the gesture.
+                  if (kReleaseMode)
+                    const FrostedMascot(
+                      size: 88,
+                      ring: false,
+                      blinkSpeed: 2.0,
+                    )
+                  else
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: () => _devSkipToHome(context),
+                      child: const FrostedMascot(
+                        size: 88,
+                        ring: false,
+                        blinkSpeed: 2.0,
+                      ),
+                    ),
                   const SizedBox(height: AppSpace.lg),
                   // Modern sans. Light weight, slightly tightened
                   // tracking, no serif/italic.
@@ -165,28 +184,19 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
               ),
             ),
           ),
-          // Dev-only back. First onboarding step: maybePop is a no-op
-          // when entered from splash's pushReplacement; the button is
-          // parked in the layout for testing parity with the selfie
-          // screen. DevOnly tree-shakes it out of release builds.
-          DevOnly(
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: FrostedIconButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconColor: brand.ink,
-                    iconSize: 16,
-                    onTap: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
+    );
+  }
+
+  /// DEV-only escape hatch: bail out of onboarding into MainShell.
+  /// Mirrors the selfie screen's affordance for parity — wherever the
+  /// dev is in the onboarding stack, double-tap Lumi escapes to home.
+  /// Caller is `kReleaseMode`-gated so this never fires in release.
+  void _devSkipToHome(BuildContext context) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainShell()),
+      (_) => false,
     );
   }
 }

@@ -104,9 +104,22 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
       _results.load(),
       _profile.load(),
       _generations.loadHistory(),
+      _generations.loadRecentRecommendations(),
     ]);
 
-    // 3. If the user has no persisted quiz history (fresh install or
+    // 3. Backstop Home's "RECENT PRODUCTS" strip. If the local cache
+    //    survived hot-restart / cold-launch, ensure() returns immediately.
+    //    If not, it tries history.first.templateId, then a deterministic
+    //    look-bundle fallback so a fresh user with zero generations still
+    //    sees real products instead of a hidden section. Sequenced AFTER
+    //    the parallel block so both history + cache are settled.
+    await _generations.ensureRecentRecommendations(
+      fallbackTemplateId: _lookBundles.all.isNotEmpty
+          ? _lookBundles.all.first.id
+          : null,
+    );
+
+    // 4. If the user has no persisted quiz history (fresh install or
     //    backend unreachable), seed a few mock rows so Home — when
     //    eventually reached post-onboarding — has something to render.
     if (!_results.hasHistory) {

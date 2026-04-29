@@ -17,7 +17,6 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
-import '../ui/lumi.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 
@@ -41,7 +40,7 @@ import 'main_shell.dart';
 /// All three entry points (onboarding fresh flow, Gallery → new try-on,
 /// Wardrobe → past creation) land on this exact same screen so the
 /// chrome — palette / focus / picks / Compare / Save / Share / Go-home
-/// — is the canonical Lumi look-detail surface. Wardrobe-specific
+/// — is the canonical look-detail surface. Wardrobe-specific
 /// destructive actions (delete) live on the grid cell long-press, not
 /// in this screen, so the visual language never forks between fresh
 /// and historical viewings.
@@ -133,10 +132,8 @@ class _FullLookLayout extends StatefulWidget {
 class _FullLookLayoutState extends State<_FullLookLayout> {
   // Two-snap panel:
   //   - Lower (rest) = palette names visible.
-  //   - Upper (expanded) = panel top lands just below Lumi's
-  //     stardust orbit (Lumi outer box is 200pt at top: 32, so its
-  //     bottom is y≈232; panel top ≈ y=248 leaves a small breathing
-  //     gap before Lumi). On iPhone 17 Pro that's ~604/852 ≈ 0.71.
+  //   - Upper (expanded) = panel top sits high enough to surface the
+  //     full curation (palettes + focus + picks).
   // No intermediate stops — release always snaps to one end so the
   // panel never parks mid-air. min == init so the lower snap *is*
   // the resting position.
@@ -163,6 +160,19 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   final DraggableScrollableController _dragController =
       DraggableScrollableController();
 
+  /// Pin BEFORE and AFTER images in PaintingBinding's ImageCache for
+  /// the lifetime of this screen. Without this the LRU cache can
+  /// silently evict the obscured-side bitmap while the user is
+  /// peeking at the other side; toggling Compare back then triggers a
+  /// re-decode, surfacing the loadingBuilder fallback for a frame.
+  /// Each [_PinnedImage] holds an ImageStream + listener — as long as
+  /// a listener is attached, the cache keeps the entry pinned and
+  /// will never evict it. We refresh pins from didChangeDependencies
+  /// whenever the relevant URLs change, and detach in dispose so we
+  /// don't leak listeners across screens.
+  final _PinnedImage _afterPin = _PinnedImage();
+  final _PinnedImage _beforePin = _PinnedImage();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -176,6 +186,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       if (histBefore != _beforeUrl) {
         _beforeUrl = histBefore;
       }
+      _refreshPins();
       return;
     }
 
@@ -192,6 +203,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     final selfiePath = (isThisLook ? job.storagePath : null) ??
         ProfileScope.of(context).profile.onboardingSelfiePath;
 
+    // Re-pin AFTER (live job's signedUrl, when complete) regardless
+    // of whether the selfie path is new — the job can complete after
+    // didChangeDependencies first ran with status=generating.
+    _refreshPins();
+
     if (selfiePath == null || selfiePath.isEmpty) return;
     if (selfiePath == _signedForPath) return;
     _signedForPath = selfiePath;
@@ -200,19 +216,48 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
   Future<void> _fetchBeforeUrl(String path) async {
     try {
+      // 24h TTL — short TTLs (3600s) silently break the BEFORE photo
+      // for users who keep the app open across the hour boundary;
+      // _signedForPath dedupes any re-sign once the URL goes stale.
+      // Cold launches always re-sign, so 24h is well inside the safe
+      // window without making the URL feel "permanent".
       final url = await Supabase.instance.client.storage
           .from('user_uploads')
-          .createSignedUrl(path, 3600);
+          .createSignedUrl(path, 60 * 60 * 24);
       if (!mounted || _signedForPath != path) return;
-      setState(() => _beforeUrl = url);
+      setState(() {
+        _beforeUrl = url;
+      });
+      // BEFORE url just landed → pin its bitmap so a Compare round
+      // trip can't evict it under cache pressure.
+      _refreshPins();
     } catch (e) {
       debugPrint('Before signed-url failed for $path: $e');
       // Leave _beforeUrl null; _BeforePhoto renders a neutral placeholder.
     }
   }
 
+  /// Compute current AFTER + BEFORE URLs and ask the [_PinnedImage]
+  /// holders to keep them resident in `PaintingBinding.imageCache`.
+  /// Cheap to call repeatedly: each pin diffs the URL against its
+  /// current pin and only re-attaches a listener when the URL
+  /// actually changes.
+  void _refreshPins() {
+    final histItem = widget.historicalItem;
+    final job = GenerationsScope.of(context).current;
+    final isThisLook = job != null && job.templateId == widget.look.id;
+    final String? afterUrl = histItem != null
+        ? histItem.imageUrl
+        : ((isThisLook && job!.isComplete) ? job.signedUrl : null);
+    final String? beforeUrl = histItem?.originalImageUrl ?? _beforeUrl;
+    _afterPin.pin(afterUrl);
+    _beforePin.pin(beforeUrl);
+  }
+
   @override
   void dispose() {
+    _afterPin.unpin();
+    _beforePin.unpin();
     _dragController.dispose();
     super.dispose();
   }
@@ -373,10 +418,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
         // BEFORE label badge — always present in the Stack tree
         // (Opacity flips with the peek toggle). Keeping it always
-        // present means the Stack's children list keeps a constant
-        // length, so element reconciliation matches Lumi by index
-        // and her StatefulWidget's animation controllers don't get
-        // disposed/recreated on every Compare press.
+        // present keeps the Stack's children list at constant
+        // length so peek toggles don't churn element identities.
         Positioned(
           top: 80,
           left: 0,
@@ -406,23 +449,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   ],
                 ),
               ),
-            ),
-          ),
-        ),
-
-        // Lumi as the hero co-observer. Body cropped past the right
-        // edge so she leans into the screen rather than just
-        // decorating a corner. Eyes bias down-left toward the
-        // user's face. No reactive gesture for now — peek is silent
-        // on Lumi's end.
-        const Positioned(
-          top: 32,
-          right: -60,
-          child: IgnorePointer(
-            child: Lumi(
-              size: 200,
-              mascotSize: 162,
-              gazeBias: Alignment(-0.7, 0.35),
             ),
           ),
         ),
@@ -499,6 +525,12 @@ class _BeforePhoto extends StatelessWidget {
         url,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.4),
+        // Defense-in-depth — even though `_FullLookLayoutState` pins
+        // this URL via `_beforePin` so it can't be evicted, gapless
+        // playback keeps the previous frame visible if the underlying
+        // ImageStream ever does have to re-resolve (e.g. signed URL
+        // refresh down the line). No flash, ever.
+        gaplessPlayback: true,
         loadingBuilder: (_, child, progress) => progress == null
             ? child
             : const ColoredBox(color: Color(0xFFEFE9E0)),
@@ -570,10 +602,16 @@ class _HistoricalHeroPhoto extends StatelessWidget {
         imageUrl,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
-        // While the signed URL streams in, hold the surface in
-        // cream — never the V1 model PNG. Avoids the "rollback to
-        // someone else's face" flash on first paint or on any
-        // future cache eviction.
+        // _FullLookLayoutState pins this URL via `_afterPin` so the
+        // bitmap stays in PaintingBinding.imageCache for the screen's
+        // lifetime. `gaplessPlayback: true` is defense-in-depth: if a
+        // re-resolve is ever forced (URL change, unexpected eviction)
+        // the previous frame stays painted instead of flashing.
+        gaplessPlayback: true,
+        // While the signed URL streams in for the very first time
+        // (before the pin lands), hold the surface in cream — never
+        // the V1 model PNG. Avoids the "rollback to someone else's
+        // face" flash on first paint.
         loadingBuilder: (context, child, progress) =>
             progress == null ? child : _creamFallback,
         errorBuilder: (_, _, _) => _creamFallback,
@@ -587,15 +625,26 @@ class _HeroPhoto extends StatelessWidget {
 
   /// Path to the V1 pre-rendered template image bundled in the IPA
   /// (`assets/looks/<id>.png`). Used:
-  ///   - When there's no live job (history view, Today's-Edit
-  ///     tap-through with no generation in flight).
+  ///   - When there's no live job (browse mode — Today's-Edit
+  ///     tap-through with no generation in flight). Showing a
+  ///     reference render of the look is correct here.
   ///   - When the live job has failed — better to show the canonical
   ///     model render than an error scrim.
-  ///   - As the loading-builder fallback for the network image so the
-  ///     viewer sees the look immediately while the personalised
-  ///     signed_url version downloads.
+  ///
+  /// **Critically NOT used as the loading/error fallback inside the
+  /// completed-job branch.** Once a generation has succeeded, the
+  /// user has seen their own face with the look applied; if Flutter's
+  /// PaintingBinding image cache evicts the bitmap (which happens
+  /// when AFTER is obscured by a freshly-toggled BEFORE Visibility
+  /// for long enough — common during back-and-forth Compare), the
+  /// re-decode fires `loadingBuilder` again. Returning the model PNG
+  /// there reads as "the app rolled my face back to a stranger."
+  /// Cream (`#EFE9E0`) holds the surface tone for the half-frame the
+  /// reload takes, then the user's signed-URL re-resolves on top.
   final String fallbackAsset;
   const _HeroPhoto({this.job, required this.fallbackAsset});
+
+  static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
   Widget _assetImage() => Image.asset(
         fallbackAsset,
@@ -619,15 +668,19 @@ class _HeroPhoto extends StatelessWidget {
         job!.signedUrl!,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
-        // While the personalised image streams in, show the static
-        // template render rather than a shimmer. Visually-consistent
-        // hand-off — the photo stays present, just gets sharper /
-        // becomes the user's own face.
+        // _FullLookLayoutState pins this URL via `_afterPin` so the
+        // bitmap stays in PaintingBinding.imageCache for the screen's
+        // lifetime — Compare round-trips can't trigger a re-decode.
+        // `gaplessPlayback: true` is defense-in-depth: if a re-
+        // resolve is ever forced (URL change, unexpected eviction)
+        // the previous frame stays painted instead of flashing.
+        gaplessPlayback: true,
+        // Cream during the very first decode + on error. Once pinned,
+        // this branch is rarely seen; when it is, it reads as
+        // "loading my photo" not "showing someone else's face."
         loadingBuilder: (context, child, progress) =>
-            progress == null ? child : _assetImage(),
-        // Network failure — fall back to the bundled asset rather
-        // than a broken-image icon.
-        errorBuilder: (_, _, _) => _assetImage(),
+            progress == null ? child : _creamFallback,
+        errorBuilder: (_, _, _) => _creamFallback,
       );
     } else if (job!.isFailed) {
       // Generation failed (Gemini error, network drop). MVP behaviour
@@ -1487,6 +1540,24 @@ class _ProductGrid extends StatelessWidget {
 /// Real-product card on the frosted dark panel: product photo on
 /// white tile (so the photo doesn't fight the dark backdrop) + brand
 /// + name. Whole card opens the Sephora purchase link.
+/// `Image.network` frameBuilder that fades a freshly-decoded frame in
+/// over 220ms instead of letting it pop. Synchronous frames (already
+/// in the LRU cache) bypass the animation. Pairs with
+/// `gaplessPlayback: true` so re-displays (URL unchanged) keep the
+/// previous bitmap on screen during reload — fixes the white-flash
+/// when the product strip scrolls back into view inside the bottom
+/// panel after the LRU cache evicts the bitmap.
+Widget _fadeInProductFrame(
+    BuildContext _, Widget child, int? frame, bool wasSync) {
+  if (wasSync) return child;
+  return AnimatedOpacity(
+    opacity: frame == null ? 0 : 1,
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOut,
+    child: child,
+  );
+}
+
 class _RemoteProductCard extends StatelessWidget {
   final ProductRecommendation item;
   const _RemoteProductCard({required this.item});
@@ -1526,6 +1597,8 @@ class _RemoteProductCard extends StatelessWidget {
                       Image.network(
                         item.imageUrl!,
                         fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                        frameBuilder: _fadeInProductFrame,
                         errorBuilder: (_, _, _) => const SizedBox.expand(),
                       ),
                   ],
@@ -1698,3 +1771,54 @@ class _ShopSkeleton extends StatelessWidget {
   }
 }
 
+/// Holds an [ImageStreamListener] on a single network URL so its
+/// decoded bitmap stays pinned in `PaintingBinding.imageCache` for as
+/// long as we keep the listener attached. This is how we prevent the
+/// Compare-toggle "AFTER → BEFORE → AFTER" round-trip from triggering
+/// a re-decode (and a transient loadingBuilder fallback flash) when
+/// the LRU cache evicts the obscured-side bitmap under pressure.
+///
+/// Lifecycle:
+///   - [pin] is idempotent; calling with the same URL is a no-op.
+///   - Calling [pin] with a different URL detaches the previous
+///     listener before attaching a new one, releasing the old entry.
+///   - [unpin] (called from State.dispose) detaches without re-pinning.
+///
+/// The listener itself is a no-op — we don't need image data, only the
+/// reference count that holding a listener provides. Errors are
+/// swallowed silently; the consuming `Image.network` widget surfaces
+/// its own error via errorBuilder where it actually paints.
+class _PinnedImage {
+  String? _url;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  void pin(String? url) {
+    if (url == _url) return;
+    _detach();
+    if (url == null || url.isEmpty) return;
+    final provider = NetworkImage(url);
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener(
+      (_, __) {},
+      onError: (_, __) {},
+    );
+    stream.addListener(listener);
+    _url = url;
+    _stream = stream;
+    _listener = listener;
+  }
+
+  void unpin() => _detach();
+
+  void _detach() {
+    final stream = _stream;
+    final listener = _listener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+    _stream = null;
+    _listener = null;
+    _url = null;
+  }
+}

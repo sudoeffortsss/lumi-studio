@@ -25,4 +25,12 @@ class ProductRecommendation {
         imageUrl: json['image_url'] as String?,
         purchaseLink: json['purchase_link'] as String?,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (brand != null) 'brand': brand,
+        if (imageUrl != null) 'image_url': imageUrl,
+        if (purchaseLink != null) 'purchase_link': purchaseLink,
+      };
 }

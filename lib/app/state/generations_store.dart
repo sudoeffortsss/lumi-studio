@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../data/api_client.dart';
 import '../models/generation_item.dart';
@@ -26,16 +28,78 @@ class GenerationsStore extends ChangeNotifier {
   GenerationJob? get current => _current;
   bool get isBusy => _current?.isInFlight ?? false;
 
-  /// Product picks from the most recently completed generation.
-  /// Empty when no job has completed in this app session (e.g. fresh
-  /// launch before the first try-on). Home reads this to render the
-  /// "MADE FOR YOUR LOOK" product strip.
+  /// Local-file cache of the most recently completed generation's
+  /// product picks. Persisted across app launches so Home's "RECENT
+  /// PRODUCTS" strip survives cold-start until the next try-on
+  /// overwrites it. Hydrated by [loadRecentRecommendations] at boot,
+  /// rewritten by `startGeneration*` on each successful run.
+  List<ProductRecommendation> _recentRecommendations = const [];
+
+  /// Product picks from the most recently completed generation. Falls
+  /// back to the locally cached list from a prior session when no
+  /// in-flight job has completed yet, so Home's "RECENT PRODUCTS"
+  /// strip persists across cold starts until the next generation
+  /// replaces it.
   List<ProductRecommendation> get latestRecommendations {
     final job = _current;
     if (job != null && job.isComplete && job.recommendations.isNotEmpty) {
       return job.recommendations;
     }
-    return const [];
+    return _recentRecommendations;
+  }
+
+  static const _recentCacheFile = 'recent_recommendations.json';
+
+  Future<File> _recentCachePath() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/$_recentCacheFile');
+  }
+
+  /// Read the cached recommendations from disk into memory. Called
+  /// once at boot. Failures are swallowed — the strip just stays
+  /// hidden until the next successful generation.
+  Future<void> loadRecentRecommendations() async {
+    try {
+      final f = await _recentCachePath();
+      if (!await f.exists()) {
+        debugPrint('recentRecs cache miss at ${f.path}');
+        return;
+      }
+      final raw = await f.readAsString();
+      if (raw.isEmpty) {
+        debugPrint('recentRecs cache empty at ${f.path}');
+        return;
+      }
+      final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+      _recentRecommendations =
+          list.map(ProductRecommendation.fromJson).toList();
+      debugPrint(
+          'recentRecs loaded ${_recentRecommendations.length} from ${f.path}');
+      notifyListeners();
+    } catch (e) {
+      debugPrint('loadRecentRecommendations failed: $e');
+    }
+  }
+
+  /// Atomic write: stage to a sibling `.tmp` then rename. iOS / macOS
+  /// guarantee the rename is atomic, so a crash or hot-restart mid-
+  /// write leaves either the old file or the new file — never a
+  /// half-written one. Awaited by callers so the file is on disk
+  /// before the generation flow returns control to the UI.
+  Future<void> _persistRecentRecommendations(
+      List<ProductRecommendation> recs) async {
+    try {
+      final f = await _recentCachePath();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode(recs.map((r) => r.toJson()).toList()),
+        flush: true,
+      );
+      await tmp.rename(f.path);
+      debugPrint('recentRecs persisted ${recs.length} to ${f.path}');
+    } catch (e) {
+      debugPrint('persistRecentRecommendations failed: $e');
+    }
   }
 
   /// Fetch real Sephora-synced products for a template (browse mode —
@@ -52,6 +116,37 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('fetchProductsForTemplate($templateId) failed: $e');
       return const [];
     }
+  }
+
+  /// Backstop the "RECENT PRODUCTS" strip when the local cache is
+  /// empty (fresh install, sandbox wipe, manual delete). Tries the
+  /// most recent generation's template first — that's the truest
+  /// "recent" — then falls back to [fallbackTemplateId] (typically
+  /// today's look) so brand-new users still see real products
+  /// instead of an empty section. No-op when the cache is already
+  /// populated. Result is persisted, so subsequent boots avoid the
+  /// network round-trip.
+  Future<void> ensureRecentRecommendations({
+    String? fallbackTemplateId,
+  }) async {
+    if (_recentRecommendations.isNotEmpty) return;
+
+    String? templateId;
+    if (_history.isNotEmpty) {
+      templateId = _history.first.templateId;
+    } else if (fallbackTemplateId != null) {
+      templateId = fallbackTemplateId;
+    }
+    if (templateId == null) return;
+
+    final products = await fetchProductsForTemplate(templateId);
+    if (products.isEmpty) return;
+
+    _recentRecommendations = products;
+    await _persistRecentRecommendations(products);
+    debugPrint('recentRecs hydrated from template=$templateId '
+        '(history=${_history.isNotEmpty ? "yes" : "no"})');
+    notifyListeners();
   }
 
   /// Persistent history of past generations for this user, mirrored
@@ -96,6 +191,10 @@ class GenerationsStore extends ChangeNotifier {
           .map(ProductRecommendation.fromJson)
           .toList();
       job.status = GenerationStatus.complete;
+      if (job.recommendations.isNotEmpty) {
+        _recentRecommendations = job.recommendations;
+        await _persistRecentRecommendations(job.recommendations);
+      }
       notifyListeners();
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.
@@ -145,6 +244,10 @@ class GenerationsStore extends ChangeNotifier {
           .map(ProductRecommendation.fromJson)
           .toList();
       job.status = GenerationStatus.complete;
+      if (job.recommendations.isNotEmpty) {
+        _recentRecommendations = job.recommendations;
+        await _persistRecentRecommendations(job.recommendations);
+      }
       notifyListeners();
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.

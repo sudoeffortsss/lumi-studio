@@ -13,7 +13,6 @@ import '../state/results_store.dart';
 import '../ui/dimension_rings.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
-import '../ui/glass_panel.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/tokens.dart';
@@ -353,23 +352,30 @@ class _IdentityBlockState extends State<_IdentityBlock> {
   String? _signedUrl;
   String? _signedForPath;
 
-  @override
-  void initState() {
-    super.initState();
-    debugPrint('[ProfileAvatar] initState — State created');
-  }
+  /// Bounded retry counter for `Image.network` failures after a sign
+  /// — guards against an infinite re-sign loop when the underlying
+  /// storage object is genuinely missing (Lumi fallback wins after
+  /// the cap). Reset whenever the source path changes.
+  int _retryCount = 0;
+  bool _signing = false;
+  static const int _maxRetries = 2;
+
+  /// Long-lived signed URL TTL — 24h. The original 3600s was the
+  /// silent root cause of "avatar disappeared after a while": once an
+  /// hour rolled over, the URL stopped resolving and `Image.network`
+  /// fell to errorBuilder; with no `didChangeDependencies` change to
+  /// trigger a re-sign, the failure stuck. Cold launches always re-
+  /// sign anyway, so 24h is comfortably inside the safe window.
+  static const int _signTtlSeconds = 60 * 60 * 24;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final path = widget.selfiePath;
     if (path == null || path.isEmpty) return;
-    if (path == _signedForPath) {
-      debugPrint('[ProfileAvatar] didChangeDependencies — same path, dedupe (no re-sign)');
-      return;
-    }
-    debugPrint('[ProfileAvatar] didChangeDependencies — new path "$path", will sign');
+    if (path == _signedForPath && _signedUrl != null) return;
     _signedForPath = path;
+    _retryCount = 0;
     _fetchSignedUrl(path);
   }
 
@@ -378,23 +384,33 @@ class _IdentityBlockState extends State<_IdentityBlock> {
   /// renders. The dev sentinel `dev/skipped.jpg` will always 404 here,
   /// which is fine: dev users see the mascot on Profile.
   Future<void> _fetchSignedUrl(String path) async {
-    debugPrint('[ProfileAvatar] _fetchSignedUrl START for $path');
+    if (_signing) return;
+    _signing = true;
     try {
       final url = await Supabase.instance.client.storage
           .from('user_uploads')
-          .createSignedUrl(path, 3600);
+          .createSignedUrl(path, _signTtlSeconds);
       if (!mounted || _signedForPath != path) return;
-      debugPrint('[ProfileAvatar] _fetchSignedUrl DONE — setState with new URL');
       setState(() => _signedUrl = url);
     } catch (e) {
       debugPrint('Profile selfie sign failed for $path: $e');
+    } finally {
+      _signing = false;
     }
   }
 
-  @override
-  void dispose() {
-    debugPrint('[ProfileAvatar] dispose — State destroyed');
-    super.dispose();
+  /// Called from `_Avatar`'s errorBuilder when the signed URL fails to
+  /// resolve (transient network blip, cached failure from a previously
+  /// expired URL). Issues a fresh sign so the next paint hits a new
+  /// URL — `Image.network` keys its cache by URL, so a re-signed token
+  /// is what gets us past the cached-failure entry. Capped at
+  /// [_maxRetries] so a missing storage object can't ping-pong forever.
+  void _onAvatarLoadFailed() {
+    final path = widget.selfiePath;
+    if (path == null || path.isEmpty) return;
+    if (_retryCount >= _maxRetries) return;
+    _retryCount++;
+    _fetchSignedUrl(path);
   }
 
   @override
@@ -411,7 +427,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        _Avatar(signedUrl: _signedUrl),
+        _Avatar(signedUrl: _signedUrl, onLoadFailed: _onAvatarLoadFailed),
         const SizedBox(height: AppSpace.md),
         Text(
           'Hello, $name',
@@ -449,7 +465,19 @@ class _IdentityBlockState extends State<_IdentityBlock> {
 
 class _Avatar extends StatelessWidget {
   final String? signedUrl;
-  const _Avatar({required this.signedUrl});
+  final VoidCallback? onLoadFailed;
+  const _Avatar({required this.signedUrl, this.onLoadFailed});
+
+  static const Widget _fallback = Center(
+    child: Lumi(
+      size: 88,
+      mascotSize: 72,
+      tilt: 0,
+      lockGaze: true,
+      blinkSpeed: 1.0,
+      dotStride: 3,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -473,29 +501,24 @@ class _Avatar extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: signedUrl == null
-          ? const Center(
-              child: Lumi(
-                size: 88,
-                mascotSize: 72,
-                tilt: 0,
-                lockGaze: true,
-                blinkSpeed: 1.0,
-                dotStride: 3,
-              ),
-            )
+          ? _fallback
           : Image.network(
               signedUrl!,
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const Center(
-                child: Lumi(
-                  size: 88,
-                  mascotSize: 72,
-                  tilt: 0,
-                  lockGaze: true,
-                  blinkSpeed: 1.0,
-                  dotStride: 3,
-                ),
-              ),
+              // Old bitmap stays painted while a re-sign is in flight,
+              // so the avatar doesn't blink to Lumi between URL swaps.
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) {
+                // Defer past the build phase — calling back into the
+                // parent's setState directly inside errorBuilder would
+                // schedule a rebuild during build. The post-frame
+                // callback fires after this paint settles.
+                final cb = onLoadFailed;
+                if (cb != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+                }
+                return _fallback;
+              },
             ),
     );
   }
@@ -688,13 +711,26 @@ class _PersonaChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Same chrome as Home's RECENT PRODUCTS card — `brand.ink @ 0.33`
+    // fill + `Colors.white @ 0.22` hairline border + `AppRadius.sm`
+    // corners — so the two surfaces read as one frosted-card family.
+    // No image / no plate (2026-04-29: thumbnails not needed
+    // here), just title + subtitle stacked on the dark translucent body.
     return GestureDetector(
       onTap: () => _openDetail(context),
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
         width: 160,
-        child: GlassPanel(
+        child: Container(
           padding: const EdgeInsets.all(AppSpace.md),
+          decoration: BoxDecoration(
+            color: brand.ink.withValues(alpha: 0.33),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.22),
+              width: 0.5,
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -705,7 +741,7 @@ class _PersonaChip extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.playfairDisplay(
-                  color: brand.ink,
+                  color: Colors.white,
                   fontSize: 17,
                   fontWeight: FontWeight.w900,
                   fontStyle: FontStyle.italic,
@@ -718,7 +754,10 @@ class _PersonaChip extends StatelessWidget {
                 bundle.subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.label().copyWith(color: brand.ink, height: 1.3),
+                style: AppText.label().copyWith(
+                  color: Colors.white.withValues(alpha: 0.68),
+                  height: 1.3,
+                ),
               ),
             ],
           ),

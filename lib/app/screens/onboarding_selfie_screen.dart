@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
@@ -9,13 +10,11 @@ import 'package:image_picker/image_picker.dart';
 import '../services/selfie_uploader.dart';
 import '../ui/edge_fade_mask.dart';
 import '../state/profile_store.dart';
-import '../ui/dev_only.dart';
-import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/tokens.dart';
-import 'onboarding_name_screen.dart';
+import 'main_shell.dart';
 import 'quiz_screen.dart';
 
 /// Second onboarding screen — asks for a selfie.
@@ -245,6 +244,20 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     );
   }
 
+  /// DEV-only escape hatch: bail out of the onboarding stack into
+  /// MainShell, replacing all routes so the user lands cleanly on
+  /// Today. Used by the hidden double-tap on Lumi (top-right). The
+  /// caller is `kReleaseMode`-gated so this is never reachable in
+  /// release builds, but the routing here is also harmless if it
+  /// somehow ran — pushAndRemoveUntil into MainShell is the same
+  /// destination the post-quiz flow eventually reaches, just sooner.
+  void _devSkipToHome(BuildContext context) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainShell()),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasImage = _picked != null;
@@ -259,34 +272,23 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           const GlowBackdrop(glow: false),
 
           // Mascot tucked into the top-right corner as decoration, not
-          // hero — this screen's focus is the viewfinder.
-          const Positioned(
+          // hero — this screen's focus is the viewfinder. In debug
+          // builds the mascot also doubles as the hidden DEV escape
+          // hatch: double-tap → bail out of onboarding straight to
+          // MainShell. Replaces the visible top-left back chip the
+          // selfie screen used to ship; production-feeling onboarding
+          // shouldn't carry dev chrome. `kReleaseMode` const-gates the
+          // GestureDetector so release builds tree-shake it entirely.
+          Positioned(
             top: 40,
             right: -20,
-            child: Lumi(),
-          ),
-
-          // Dev-only back. Name → selfie is a pushReplacement so a
-          // real pop won't work — manually route back to the name
-          // screen. DevOnly tree-shakes this in release.
-          DevOnly(
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: FrostedIconButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconColor: brand.ink,
-                    iconSize: 16,
-                    onTap: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(
-                          builder: (_) => const OnboardingNameScreen()),
-                    ),
+            child: kReleaseMode
+                ? const Lumi()
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onDoubleTap: () => _devSkipToHome(context),
+                    child: const Lumi(),
                   ),
-                ),
-              ),
-            ),
           ),
 
           SafeArea(

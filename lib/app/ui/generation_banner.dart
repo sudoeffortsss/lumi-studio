@@ -22,10 +22,17 @@ class GenerationBanner extends StatelessWidget {
     final store = GenerationsScope.of(context);
     final job = store.current;
 
+    // Suppress the "Your look is ready" success toast — completion is
+    // already discoverable by returning to FullLookScreen (or via the
+    // Wardrobe tab). The banner only earns its space when there's
+    // actual work in flight or a failure the user needs to see.
+    final showBanner =
+        job != null && job.status != GenerationStatus.complete;
+
     return Stack(
       children: [
         child,
-        if (job != null)
+        if (showBanner)
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
             left: 12,
