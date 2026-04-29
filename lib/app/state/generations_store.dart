@@ -387,11 +387,19 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
+  /// In-flight guard so multiple thumb errorBuilders firing
+  /// simultaneously (each calling `loadHistory()` to refresh expired
+  /// signed URLs) coalesce into one API request, not a flood. Cleared
+  /// in the finally below.
+  bool _historyLoading = false;
+
   /// Pull the user's full generation history from the backend. Replaces
   /// any previous in-memory list. Idempotent; safe to call repeatedly
-  /// (e.g. on Profile pull-to-refresh). Failures are logged + swallowed
-  /// — UI just shows the empty state.
+  /// (e.g. on Profile pull-to-refresh, or thumb errorBuilder retry).
+  /// Failures are logged + swallowed — UI just shows the empty state.
   Future<void> loadHistory() async {
+    if (_historyLoading) return;
+    _historyLoading = true;
     try {
       final body = await _api.getJson('/api/generations');
       // ApiClient wraps top-level lists under `_list`.
@@ -406,6 +414,8 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('history GET failed: $e');
       _historyLoaded = true; // mark loaded even on failure → empty state
       notifyListeners();
+    } finally {
+      _historyLoading = false;
     }
   }
 

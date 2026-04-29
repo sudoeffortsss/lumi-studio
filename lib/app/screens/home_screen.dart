@@ -546,9 +546,42 @@ class _RecentCreationsStrip extends StatelessWidget {
   }
 }
 
-class _CreationThumb extends StatelessWidget {
+class _CreationThumb extends StatefulWidget {
   final GenerationItem item;
   const _CreationThumb({required this.item});
+
+  @override
+  State<_CreationThumb> createState() => _CreationThumbState();
+}
+
+class _CreationThumbState extends State<_CreationThumb> {
+  /// Bounded retry counter for `Image.network` failures — guards
+  /// against a re-sign loop when the storage object is genuinely
+  /// missing or the user is offline. Mirrors the
+  /// [_IdentityBlockState] pattern in profile_screen.dart that fixed
+  /// the same negative-cache failure mode for avatars: if the first
+  /// load fails (cold-launch network blip), Image.network's URL-keyed
+  /// cache sticks the failure and never retries on its own. Calling
+  /// `loadHistory()` re-mints the signed URL → new key → cache miss
+  /// → fresh download. Capped at 1 retry to avoid spamming the API
+  /// when the URL is genuinely broken.
+  int _retryCount = 0;
+  static const int _maxRetries = 1;
+
+  void _onLoadFailed() {
+    if (_retryCount >= _maxRetries) return;
+    if (!mounted) return;
+    _retryCount++;
+    // Defer past the build phase — `errorBuilder` fires inside the
+    // image's paint pipeline; calling `loadHistory()` synchronously
+    // would touch the inherited GenerationsStore during build. Post-
+    // frame schedules the refresh after this paint settles.
+    final store = GenerationsScope.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      store.loadHistory();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -570,12 +603,19 @@ class _CreationThumb extends StatelessWidget {
             children: [
               const ColoredBox(color: Color(0xFFEFE9E0)),
               Image.network(
-                item.imageUrl,
+                widget.item.imageUrl,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.4),
+                gaplessPlayback: true,
                 loadingBuilder: (_, child, progress) =>
                     progress == null ? child : const SizedBox.expand(),
-                errorBuilder: (_, _, _) => const SizedBox.expand(),
+                errorBuilder: (_, err, _) {
+                  debugPrint(
+                      '[_CreationThumb] image load failed for '
+                      '${widget.item.id}: $err — refreshing history');
+                  _onLoadFailed();
+                  return const SizedBox.expand();
+                },
               ),
               const Positioned.fill(
                 child: IgnorePointer(
@@ -594,7 +634,7 @@ class _CreationThumb extends StatelessWidget {
                   ),
                 ),
               ),
-              if (item.isFavorite)
+              if (widget.item.isFavorite)
                 const Positioned(
                   top: 6,
                   right: 6,

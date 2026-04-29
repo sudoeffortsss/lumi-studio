@@ -478,7 +478,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
 
         result_paths = [row["result_image_path"] for row in rows]
         result_signed = db.storage.from_("generations").create_signed_urls(
-            result_paths, 3600
+            result_paths, 60 * 60 * 24
         )
 
         original_paths = [row.get("original_image_path") for row in rows]
@@ -486,7 +486,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
         original_signed_map: dict[str, str] = {}
         if has_originals:
             original_signed = db.storage.from_("user_uploads").create_signed_urls(
-                has_originals, 3600
+                has_originals, 60 * 60 * 24
             )
             for path, signed in zip(has_originals, original_signed):
                 original_signed_map[path] = signed.get("signedURL")

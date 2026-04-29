@@ -127,13 +127,39 @@ class _CreationGrid extends StatelessWidget {
   }
 }
 
-class _CreationCell extends StatelessWidget {
+class _CreationCell extends StatefulWidget {
   final GenerationItem item;
   final Duration animationDelay;
   const _CreationCell({
     required this.item,
     required this.animationDelay,
   });
+
+  @override
+  State<_CreationCell> createState() => _CreationCellState();
+}
+
+class _CreationCellState extends State<_CreationCell> {
+  /// Bounded retry counter — same negative-cache fix as
+  /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
+  /// Image.network keys its cache by URL; a failed load sticks the
+  /// failure forever. Calling `loadHistory()` re-mints the signed
+  /// URL, so the next paint hits a different key and forces a fresh
+  /// download. Capped at 1 retry to avoid API spamming when the URL
+  /// is genuinely broken.
+  int _retryCount = 0;
+  static const int _maxRetries = 1;
+
+  void _onLoadFailed() {
+    if (_retryCount >= _maxRetries) return;
+    if (!mounted) return;
+    _retryCount++;
+    final store = GenerationsScope.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      store.loadHistory();
+    });
+  }
 
   /// Resolve the LookBundle id for this generation. Priority:
   ///   1. item.templateId (post-2026-04-27 canonical render key)
@@ -145,9 +171,9 @@ class _CreationCell extends StatelessWidget {
   /// Returns null only when the LookBundleRepository hasn't loaded
   /// yet, in which case we no-op the tap.
   String? _resolveLookBundleId(LookBundleRepository repo) {
-    final tid = item.templateId;
+    final tid = widget.item.templateId;
     if (tid != null && repo.bundle(tid) != null) return tid;
-    final aid = item.archetypeId;
+    final aid = widget.item.archetypeId;
     if (aid != null) {
       final byArchetype = repo.primaryBundleFor(aid)?.id;
       if (byArchetype != null) return byArchetype;
@@ -161,7 +187,7 @@ class _CreationCell extends StatelessWidget {
     if (bundleId == null) {
       debugPrint(
         '[Wardrobe] tap ignored: look bundles not ready '
-        '(templateId=${item.templateId}, archetypeId=${item.archetypeId})',
+        '(templateId=${widget.item.templateId}, archetypeId=${widget.item.archetypeId})',
       );
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -170,12 +196,12 @@ class _CreationCell extends StatelessWidget {
       );
       return;
     }
-    debugPrint('[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${item.id})');
+    debugPrint('[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${widget.item.id})');
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => FullLookScreen(
           lookBundleId: bundleId,
-          historicalItem: item,
+          historicalItem: widget.item,
         ),
       ),
     );
@@ -206,7 +232,7 @@ class _CreationCell extends StatelessWidget {
     if (ok != true) return;
     if (!context.mounted) return;
     try {
-      await store.deleteGeneration(item.id);
+      await store.deleteGeneration(widget.item.id);
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -232,12 +258,19 @@ class _CreationCell extends StatelessWidget {
               // a slow / failed network fetch doesn't read as broken.
               const ColoredBox(color: Color(0xFFEFE9E0)),
               Image.network(
-                item.imageUrl,
+                widget.item.imageUrl,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.4),
+                gaplessPlayback: true,
                 loadingBuilder: (_, child, progress) =>
                     progress == null ? child : const SizedBox.expand(),
-                errorBuilder: (_, _, _) => const SizedBox.expand(),
+                errorBuilder: (_, err, _) {
+                  debugPrint(
+                      '[_CreationCell] image load failed for '
+                      '${widget.item.id}: $err — refreshing history');
+                  _onLoadFailed();
+                  return const SizedBox.expand();
+                },
               ),
               // Bottom vignette for the bookmark icon legibility +
               // future caption affordance.
@@ -258,7 +291,7 @@ class _CreationCell extends StatelessWidget {
                   ),
                 ),
               ),
-              if (item.isFavorite)
+              if (widget.item.isFavorite)
                 const Positioned(
                   top: 8,
                   right: 8,
@@ -274,7 +307,7 @@ class _CreationCell extends StatelessWidget {
         ),
       ),
     )
-        .animate(delay: animationDelay)
+        .animate(delay: widget.animationDelay)
         .fadeIn(duration: 320.ms)
         .slideY(
           begin: 0.06,
