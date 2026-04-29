@@ -17,6 +17,7 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
+import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 
@@ -165,13 +166,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// silently evict the obscured-side bitmap while the user is
   /// peeking at the other side; toggling Compare back then triggers a
   /// re-decode, surfacing the loadingBuilder fallback for a frame.
-  /// Each [_PinnedImage] holds an ImageStream + listener — as long as
+  /// Each [PinnedImage] holds an ImageStream + listener — as long as
   /// a listener is attached, the cache keeps the entry pinned and
   /// will never evict it. We refresh pins from didChangeDependencies
   /// whenever the relevant URLs change, and detach in dispose so we
   /// don't leak listeners across screens.
-  final _PinnedImage _afterPin = _PinnedImage();
-  final _PinnedImage _beforePin = _PinnedImage();
+  final PinnedImage _afterPin = PinnedImage();
+  final PinnedImage _beforePin = PinnedImage();
 
   @override
   void didChangeDependencies() {
@@ -237,7 +238,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
-  /// Compute current AFTER + BEFORE URLs and ask the [_PinnedImage]
+  /// Compute current AFTER + BEFORE URLs and ask the [PinnedImage]
   /// holders to keep them resident in `PaintingBinding.imageCache`.
   /// Cheap to call repeatedly: each pin diffs the URL against its
   /// current pin and only re-attaches a listener when the URL
@@ -1771,54 +1772,3 @@ class _ShopSkeleton extends StatelessWidget {
   }
 }
 
-/// Holds an [ImageStreamListener] on a single network URL so its
-/// decoded bitmap stays pinned in `PaintingBinding.imageCache` for as
-/// long as we keep the listener attached. This is how we prevent the
-/// Compare-toggle "AFTER → BEFORE → AFTER" round-trip from triggering
-/// a re-decode (and a transient loadingBuilder fallback flash) when
-/// the LRU cache evicts the obscured-side bitmap under pressure.
-///
-/// Lifecycle:
-///   - [pin] is idempotent; calling with the same URL is a no-op.
-///   - Calling [pin] with a different URL detaches the previous
-///     listener before attaching a new one, releasing the old entry.
-///   - [unpin] (called from State.dispose) detaches without re-pinning.
-///
-/// The listener itself is a no-op — we don't need image data, only the
-/// reference count that holding a listener provides. Errors are
-/// swallowed silently; the consuming `Image.network` widget surfaces
-/// its own error via errorBuilder where it actually paints.
-class _PinnedImage {
-  String? _url;
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-
-  void pin(String? url) {
-    if (url == _url) return;
-    _detach();
-    if (url == null || url.isEmpty) return;
-    final provider = NetworkImage(url);
-    final stream = provider.resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener(
-      (_, __) {},
-      onError: (_, __) {},
-    );
-    stream.addListener(listener);
-    _url = url;
-    _stream = stream;
-    _listener = listener;
-  }
-
-  void unpin() => _detach();
-
-  void _detach() {
-    final stream = _stream;
-    final listener = _listener;
-    if (stream != null && listener != null) {
-      stream.removeListener(listener);
-    }
-    _stream = null;
-    _listener = null;
-    _url = null;
-  }
-}

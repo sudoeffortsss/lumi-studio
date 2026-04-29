@@ -15,6 +15,7 @@ import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
 import 'legal_screen.dart';
 import 'try_on_selfie_screen.dart';
@@ -360,6 +361,15 @@ class _IdentityBlockState extends State<_IdentityBlock> {
   bool _signing = false;
   static const int _maxRetries = 2;
 
+  /// Pin the avatar bitmap in `PaintingBinding.imageCache` so the
+  /// Wardrobe tab's thumbnail flood can't push it out under LRU
+  /// pressure. Without this, swiping Profile → Wardrobe → Profile
+  /// surfaces the Lumi fallback for a beat while the avatar re-
+  /// decodes — exactly the "again disappeared" symptom users see.
+  /// Pinning is refreshed every time `_signedUrl` changes; detached
+  /// in [dispose].
+  final PinnedImage _avatarPin = PinnedImage();
+
   /// Long-lived signed URL TTL — 24h. The original 3600s was the
   /// silent root cause of "avatar disappeared after a while": once an
   /// hour rolled over, the URL stopped resolving and `Image.network`
@@ -392,11 +402,21 @@ class _IdentityBlockState extends State<_IdentityBlock> {
           .createSignedUrl(path, _signTtlSeconds);
       if (!mounted || _signedForPath != path) return;
       setState(() => _signedUrl = url);
+      // Re-pin against the freshly-signed URL. PaintingBinding's
+      // imageCache keys by URL, so a re-signed token is a new entry
+      // — the previous pin auto-detaches inside `pin()`.
+      _avatarPin.pin(url);
     } catch (e) {
       debugPrint('Profile selfie sign failed for $path: $e');
     } finally {
       _signing = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _avatarPin.unpin();
+    super.dispose();
   }
 
   /// Called from `_Avatar`'s errorBuilder when the signed URL fails to
