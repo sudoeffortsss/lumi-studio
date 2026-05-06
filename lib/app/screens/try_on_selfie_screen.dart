@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/look_bundle_repository.dart';
+import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_icon_button.dart';
@@ -15,6 +16,7 @@ import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
+import 'paywall_screen.dart';
 
 /// Per-template try-on capture screen. Reached from Gallery: user
 /// taps a look's tile, lands here, takes a fresh selfie (camera or
@@ -189,12 +191,77 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   /// upload + generate via `startGeneration`, then routes to
   /// FullLookScreen which observes the in-flight job. Push (not
   /// replace) so the user can pop back to Gallery.
+  ///
+  /// Entitlement pre-flight (post-2026-05-03): refresh the gate
+  /// state and route to PaywallScreen if the user can't generate.
+  /// Avoids burning a Gemini call only to surface "generation
+  /// failed" in FullLook. Backend still enforces its own check on
+  /// /api/generate (defense in depth) — this is purely UX.
   Future<void> _continue() async {
     if (_picked == null || _busy) return;
     setState(() {
       _busy = true;
       _errorMessage = null;
     });
+
+    final entitlement = EntitlementScope.of(context);
+    await entitlement.refresh();
+    if (!mounted) return;
+
+    // Daily cap — friendly snackbar, NOT a paywall (user already pays).
+    if (entitlement.reason == EntitlementReason.dailyCapHit) {
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've made the most of Lumi today! Resets tomorrow ☕",
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    // Period cap on a yearly subscriber — no upgrade tier left in V1,
+    // friendly snackbar (V1.1 will swap to Credit Pack offer).
+    if (entitlement.reason == EntitlementReason.periodCapHit &&
+        entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've enjoyed all your Pro looks this month. Resets soon!",
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+
+    // All other blocked states → paywall, possibly filtered to the
+    // upgrade ladder (weekly cap-hit → monthly+yearly only;
+    // monthly cap-hit → yearly only).
+    if (entitlement.shouldShowPaywall) {
+      setState(() => _busy = false);
+      final reason = entitlement.reason;
+      final period = entitlement.subscriptionPeriod;
+      String? headline;
+      if (reason == EntitlementReason.trialExhausted) {
+        headline = "You've used your free trial — continue with Lumi Queen";
+      } else if (reason == EntitlementReason.periodCapHit) {
+        if (period == SubscriptionPeriod.weekly) {
+          headline = "Loving Lumi? Get more with Monthly or Yearly";
+        } else if (period == SubscriptionPeriod.monthly) {
+          headline = "You're a Lumi power user! Save \$60/year with Annual";
+        }
+      }
+      await PaywallScreen.show(
+        context,
+        contextHeadline: headline,
+        restrictToTiers: entitlement.upgradeLadderTargets,
+      );
+      return;
+    }
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final archetypeId = look?.archetypeId;

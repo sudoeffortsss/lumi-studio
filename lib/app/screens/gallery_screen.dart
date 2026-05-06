@@ -6,6 +6,7 @@ import '../data/look_bundle_repository.dart';
 import '../models/look_bundle.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glow_backdrop.dart';
+import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import 'try_on_selfie_screen.dart';
 
@@ -149,23 +150,13 @@ class _LookCell extends StatelessWidget {
           children: [
             // Look photo. Top-biased alignment matches the FullLook
             // hero crop so a tile and its destination read as the
-            // same image.
-            Image.asset(
+            // same image. SmartLookImage handles both bundled assets
+            // (V1 IPA-shipped looks) and remote URLs (post-2026-05-03
+            // pipeline-published templates) with the same visual fit.
+            SmartLookImage(
               look.imageAsset,
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.55),
-              // Defensive errorBuilder — if the asset path resolves
-              // wrong (typo in JSON, missing PNG) the cell shows a
-              // neutral placeholder instead of a broken-image icon.
-              errorBuilder: (_, _, _) => Container(
-                color: brand.bg2,
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.image_outlined,
-                  color: brand.inkSoft,
-                  size: 32,
-                ),
-              ),
             ),
             // Bottom vignette — black-fade so the title + tagline
             // read against any underlying photo (Gilda's gold-lit

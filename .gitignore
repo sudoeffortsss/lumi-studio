@@ -61,3 +61,6 @@ tools/archetypes/cache/
 tools/look_library/output/
 tools/look_library/__pycache__/
 
+
+# Local widget-test snapshots (regenerable; see test/splash_preview_test.dart)
+preview/

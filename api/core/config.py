@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     # RevenueCat (subscription verification)
     REVENUECAT_SECRET_KEY: str | None = None
     REVENUECAT_PROJECT_ID: str | None = None
+    # Webhook auth header value — set in RevenueCat Dashboard
+    # → Project Settings → Integrations → Webhook → "Authorization
+    # header value". The webhook receiver compares the incoming
+    # Authorization header against this exact string. Empty disables
+    # the webhook endpoint (returns 503), to prevent accidental
+    # entitlement grants from spoofed requests in dev.
+    REVENUECAT_WEBHOOK_AUTH: str | None = None
 
     # 测试模式：跳过 Gemini 生图，返回假图
     MOCK_AI: bool = False

@@ -15,9 +15,12 @@ import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/dev_only.dart';
 import '../ui/pinned_image.dart';
+import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import 'legal_screen.dart';
+import 'paywall_screen.dart';
 import 'try_on_selfie_screen.dart';
 
 /// Profile — the user's "current identity" home in Lumi Studio.
@@ -257,6 +260,28 @@ class _ProfileScreenState extends State<ProfileScreen>
                     Navigator.of(sheetCtx).pop();
                     _showFeedbackSheet(context);
                   },
+                ),
+                // DevOnly: launches PaywallScreen in mock mode for
+                // capturing the App Store Connect review screenshot.
+                // Tree-shaken in release builds — invisible to real
+                // users. Once ASC products are Approved + RC fetches
+                // them, this entry becomes redundant (real paywall
+                // works) and the entry can be deleted.
+                DevOnly(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _SettingsDivider(),
+                      _SettingsRow(
+                        icon: Icons.photo_camera_outlined,
+                        label: 'Preview Paywall (dev — for ASC screenshot)',
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          PaywallScreen.showMock(context);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -922,11 +947,10 @@ class _PersonaLookTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.asset(
+              SmartLookImage(
                 look.imageAsset,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.55),
-                errorBuilder: (_, _, _) => ColoredBox(color: brand.bg2),
               ),
               const Positioned.fill(
                 child: IgnorePointer(

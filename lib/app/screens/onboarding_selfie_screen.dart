@@ -7,17 +7,35 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../data/look_bundle_repository.dart';
+import '../models/persona_result.dart';
 import '../services/selfie_uploader.dart';
-import '../ui/edge_fade_mask.dart';
+import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/edge_fade_mask.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/tokens.dart';
+import 'full_look_screen.dart';
 import 'main_shell.dart';
-import 'quiz_screen.dart';
 
-/// Second onboarding screen — asks for a selfie.
+/// Post-quiz selfie capture — the "Try this look on me" moment.
+///
+/// 2026-05-03: Repositioned in the onboarding flow. Used to be the
+/// SECOND onboarding step (Name → Selfie → Quiz → Result). Now sits
+/// AFTER the quiz on the fresh-onboarding path:
+///
+///   Name → Quiz → ResultScreen("Try this look on me" CTA) → SELFIE
+///   → Generation → FullLookScreen
+///
+/// Rationale (locked 2026-05-03): selfie was the highest
+/// drop-off point in onboarding. Moving it after the persona reveal
+/// (a) lowers friction up front, (b) gives the user a payoff to
+/// commit to before the camera ask, (c) matches the genre standard
+/// (Glow Up, Glam AI all do quiz-first → selfie). The screen file is
+/// kept under the `onboarding_selfie_` name as a routing anchor —
+/// all entry points still come from a "fresh onboarding" flow.
 ///
 /// Composition (F7 APRICOT GLOW language, understated):
 ///   • Greeting top-left in Urbanist w300.
@@ -30,7 +48,20 @@ import 'quiz_screen.dart';
 ///         library picker.
 ///       – Captured:    [retake chip] + [continue chip].
 class OnboardingSelfieScreen extends StatefulWidget {
-  const OnboardingSelfieScreen({super.key});
+  /// The persona result the user just completed in the quiz. When
+  /// non-null, "continue" after a successful capture kicks off a
+  /// generation against that persona's primary template and replaces
+  /// the route stack with FullLookScreen (`fromFreshFlow: true`) so
+  /// FullLook's "Go home" lands cleanly on MainShell.
+  ///
+  /// Always non-null in the production flow — every entry point in
+  /// the app passes the latest [PersonaResult]. The nullable type is
+  /// retained as a defensive default in case a future entry point
+  /// (e.g. dev-only "re-capture selfie") wants to skip the
+  /// generation step.
+  final PersonaResult? freshResult;
+
+  const OnboardingSelfieScreen({super.key, this.freshResult});
 
   @override
   State<OnboardingSelfieScreen> createState() =>
@@ -239,8 +270,65 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     }
 
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const QuizScreen()),
+
+    // Post-quiz fresh-flow: kick off generation against the persona's
+    // primary template + jump to FullLookScreen with `fromFreshFlow:
+    // true` so its "Go home" CTA lands on MainShell(Gallery). We
+    // pre-resolve the look bundle id here (not inside FullLookScreen)
+    // because the look bundle is the canonical render unit and we want
+    // to surface "library not ready" failures here rather than on the
+    // hero photo screen, which is harder to recover from.
+    final fresh = widget.freshResult;
+    if (fresh != null) {
+      final repo = LookBundleScope.of(context);
+      final primary = repo.primaryBundleFor(fresh.archetypeId);
+      if (primary == null) {
+        // Library wasn't seeded / refreshed in time. Surface the
+        // failure here and bail to MainShell so the user isn't stuck
+        // on the captured-state screen with no forward path.
+        debugPrint('[onboarding-selfie] no primary bundle for '
+            '${fresh.archetypeId} — bundles loaded: ${repo.all.length}');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                "Look library isn't ready yet — try again from the Gallery."),
+            duration: Duration(seconds: 3),
+          ),
+        );
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainShell()),
+          (_) => false,
+        );
+        return;
+      }
+
+      // Fire-and-forget generation start; FullLookScreen subscribes to
+      // GenerationsStore via InheritedNotifier and renders the
+      // upload→generate→done states inline.
+      GenerationsScope.of(context).startGenerationFromPath(
+        templateId: primary.id,
+        archetypeId: fresh.archetypeId,
+        userImagePath: path,
+      );
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => FullLookScreen(
+            lookBundleId: primary.id,
+            fromFreshFlow: true,
+          ),
+        ),
+        (_) => false,
+      );
+      return;
+    }
+
+    // Defensive default — no fresh result was passed (entry point not
+    // currently used in production). Drop into MainShell so the user
+    // isn't stranded.
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainShell()),
+      (_) => false,
     );
   }
 
@@ -275,10 +363,8 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           // hero — this screen's focus is the viewfinder. In debug
           // builds the mascot also doubles as the hidden DEV escape
           // hatch: double-tap → bail out of onboarding straight to
-          // MainShell. Replaces the visible top-left back chip the
-          // selfie screen used to ship; production-feeling onboarding
-          // shouldn't carry dev chrome. `kReleaseMode` const-gates the
-          // GestureDetector so release builds tree-shake it entirely.
+          // MainShell. `kReleaseMode` const-gates the GestureDetector
+          // so release builds tree-shake it entirely.
           Positioned(
             top: 40,
             right: -20,
@@ -289,6 +375,24 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                     onDoubleTap: () => _devSkipToHome(context),
                     child: const Lumi(),
                   ),
+          ),
+
+          // Back chip — same GlassChip pebble as the bottom action
+          // row, mirrored into the top-left corner. Re-added 2026-05-
+          // 03 as part of the onboarding restructure: this screen now
+          // sits AFTER the persona reveal (was: before the quiz with
+          // no meaningful "back" target), so a back affordance is
+          // genuinely useful — "let me re-read the persona before I
+          // commit to the camera." Disabled while an upload is in
+          // flight so a mid-network tap can't strand the session.
+          Positioned(
+            top: 40,
+            left: AppSpace.xl,
+            child: GlassChip(
+              icon: Icons.arrow_back_rounded,
+              enabled: !_uploading,
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
           ),
 
           SafeArea(
@@ -303,6 +407,15 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                   // bracket frame below, left-aligned inside that box —
                   // so title's left edge sits directly above the
                   // frame's left edge on any screen width.
+                  //
+                  // Copy follows the Lumi-greeter voice from
+                  // OnboardingNameScreen ("Hi, I'm Lumi"). After the
+                  // persona reveal on ResultScreen, the camera moment
+                  // is framed as Lumi taking over the brush — short,
+                  // playful, first-person. Replaces the older "How do
+                  // you / look today?" line, which was written when
+                  // this screen sat BEFORE the quiz and had no persona
+                  // context to lean on.
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 280),
                     child: Align(
@@ -311,8 +424,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          // Plain comma between the two lines — no em
+                          // dash. The comma reads as
+                          // natural conversational pacing instead.
                           Text(
-                            'How do you',
+                            'Now smile,',
                             style: GoogleFonts.urbanist(
                               fontSize: 30,
                               fontWeight: FontWeight.w300,
@@ -322,7 +438,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                             ),
                           ),
                           Text(
-                            'look today?',
+                            "I'll paint you.",
                             style: GoogleFonts.urbanist(
                               fontSize: 30,
                               fontWeight: FontWeight.w300,

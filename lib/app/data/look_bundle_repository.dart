@@ -5,15 +5,29 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
 import '../models/look_bundle.dart';
+import 'sources/remote_look_bundle_source.dart';
 
-/// In-memory store for the 10 look bundles. Loads
-/// `assets/look_bundles.json` once at app boot, then serves
-/// synchronous lookups so screens don't have to deal with futures.
+/// In-memory store for look bundles. Loads `assets/look_bundles.json`
+/// once at app boot for boot-resilient render, then `refresh()`
+/// overlays the latest set from `/api/templates` so newly DB-added
+/// templates reach users without waiting for an app rebuild + Apple
+/// review.
 ///
-/// Mirrors `ArchetypeRepository` in shape, including the
-/// `loadSeed()` / `notifyListeners()` flow so future remote-overlay
-/// fetch (P2) can drop in without touching call sites.
+/// Mirrors `ArchetypeRepository` in shape so call sites can stay
+/// agnostic about whether content comes from the local seed or the
+/// remote overlay.
+///
+/// Refresh policy: best-effort. A failed remote fetch leaves the seed
+/// authoritative; the repository never empties out from a network
+/// blip. New IDs from remote are added; existing IDs get overlaid in
+/// place (preserving listener identity). IDs in the seed but missing
+/// from remote are NOT removed — this protects against accidental DB
+/// truncation from wiping the user's gallery mid-session.
 class LookBundleRepository extends ChangeNotifier {
+  LookBundleRepository({RemoteLookBundleSource? remote}) : _remote = remote;
+
+  final RemoteLookBundleSource? _remote;
+
   final Map<String, LookBundle> _byId = {};
   List<LookBundle> _all = const [];
   bool _loaded = false;
@@ -58,10 +72,7 @@ class LookBundleRepository extends ChangeNotifier {
       final list = (jsonDecode(raw) as List)
           .map((e) => LookBundle.fromJson(e as Map<String, dynamic>))
           .toList(growable: false);
-      _all = list;
-      _byId
-        ..clear()
-        ..addEntries(list.map((b) => MapEntry(b.id, b)));
+      _replaceAll(list);
       _loaded = true;
       notifyListeners();
     } catch (e, st) {
@@ -73,6 +84,41 @@ class LookBundleRepository extends ChangeNotifier {
       debugPrint('LookBundleRepository.loadSeed FAILED: $e\n$st');
       rethrow;
     }
+  }
+
+  /// Opportunistically overlay the latest `/api/templates` rows on top
+  /// of the seed. Safe to call in the background; failures are
+  /// swallowed (seed stays authoritative).
+  ///
+  /// Behavior:
+  ///   - Remote IDs that exist in the seed → overlay (in-place
+  ///     mutation of `_byId`, preserved identity for `bundle(id)`
+  ///     callers and listeners).
+  ///   - Remote IDs that don't exist in the seed → added (these are
+  ///     newly DB-published templates that ship without an IPA bump).
+  ///   - Seed IDs missing from remote → KEPT, not removed. Defends
+  ///     against accidental DB truncation wiping the user's gallery.
+  Future<void> refresh() async {
+    final remote = _remote;
+    if (remote == null) return;
+    try {
+      final fetched = await remote.fetch();
+      if (fetched == null || fetched.isEmpty) return;
+      for (final b in fetched) {
+        _byId[b.id] = b;
+      }
+      _all = List.unmodifiable(_byId.values);
+      notifyListeners();
+    } catch (_) {
+      // Seed remains authoritative; remote refresh is best-effort.
+    }
+  }
+
+  void _replaceAll(List<LookBundle> bundles) {
+    _byId
+      ..clear()
+      ..addEntries(bundles.map((b) => MapEntry(b.id, b)));
+    _all = List.unmodifiable(bundles);
   }
 }
 

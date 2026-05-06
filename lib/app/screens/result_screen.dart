@@ -13,9 +13,11 @@ import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
-import '../ui/lumi.dart';
+import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
+import 'main_shell.dart';
+import 'onboarding_selfie_screen.dart';
 
 class ResultScreen extends StatelessWidget {
   final PersonaResult result;
@@ -30,6 +32,48 @@ class ResultScreen extends StatelessWidget {
     required this.result,
     this.isFreshResult = false,
   });
+
+  /// Primary CTA dispatcher — branches on the entry context.
+  ///
+  /// 2026-05-03 onboarding restructure: a *fresh* result (just
+  /// finished the quiz) ALWAYS routes through OnboardingSelfieScreen,
+  /// even when an old selfie is on file from a previous run. The
+  /// camera moment is part of the post-quiz experience: the user
+  /// just learned their persona and the natural next beat is "now
+  /// look at me, I'll paint you." Reusing a stale selfie skipped
+  /// straight to FullLookScreen and made the CTA feel broken
+  /// ("I tapped, where's my camera?"). The earlier `!profile
+  /// .hasSelfie` guard was a leftover from when the camera lived
+  /// pre-quiz and reuse made sense — it doesn't anymore.
+  ///
+  /// History view (isFreshResult=false, opened from past results
+  /// in Profile) still falls through to `_openLook`, which reuses
+  /// the saved selfie and jumps to FullLookScreen — that path is
+  /// the "I want to see this old persona again" lookup, not a fresh
+  /// reveal, so re-prompting for a selfie there would be friction.
+  Future<void> _onPrimaryCta(BuildContext context) async {
+    if (isFreshResult) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => OnboardingSelfieScreen(freshResult: result),
+        ),
+      );
+      return;
+    }
+    await _openLook(context);
+  }
+
+  /// "Maybe later" — exit the post-quiz fresh flow into MainShell
+  /// without capturing a selfie. The result has already been added to
+  /// `ResultsScope.history`, so the persona is preserved and re-
+  /// surfaceable from Profile / past-results. Replaces the entire
+  /// stack so back from MainShell doesn't pop into the result screen.
+  void _skipToHome(BuildContext context) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainShell()),
+      (_) => false,
+    );
+  }
 
   Future<void> _openLook(BuildContext context) async {
     final store = GenerationsScope.of(context);
@@ -124,25 +168,18 @@ class ResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: EdgeFadeMask(child: Stack(
+      // EdgeFadeMask suppressed at the bottom: the cream-to-transparent
+      // band that lives there read as a brighter "glow strip" against
+      // this screen's CTA, competing with the persona reveal. Top fade
+      // stays — it still needs to soften the status-bar inset.
+      // Bottom-left Lumi removed in the same pass: the orbit's apricot
+      // halo bled into the lower-left quadrant and read as a mask
+      // shape covering the screen corner. The mascot's role on this
+      // page is now carried by the GlowBackdrop ambient warmth alone.
+      body: EdgeFadeMask(bottom: false, child: Stack(
         fit: StackFit.expand,
         children: [
           const GlowBackdrop(),
-          // Bigger Lumi anchored bottom-left, scaled up to claim more
-          // of the page now that the top header is gone. Halo bleeds
-          // off both edges; eyes parked upper-right looking at the
-          // three centered cards above.
-          const Positioned(
-            bottom: -40,
-            left: -50,
-            child: IgnorePointer(
-              child: Lumi(
-                size: 220,
-                mascotSize: 180,
-                gazeBias: Alignment(0.8, -0.85),
-              ),
-            ),
-          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
@@ -221,38 +258,109 @@ class ResultScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // CTA: thin label + arrow chip read as one unit on
-                  // the right edge. Tapping either advances to the
-                  // FullLook screen.
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpace.sm),
-                    child: GestureDetector(
-                      onTap: () => _openLook(context),
-                      behavior: HitTestBehavior.opaque,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                  // CTA — diverges by flow:
+                  //   • Fresh result (post-quiz, first-launch flow):
+                  //     a celebratory "Try this look on me"
+                  //     PillButton inviting the user into the selfie
+                  //     capture, with a quiet "Maybe later" escape
+                  //     into MainShell. The italic copy above frames
+                  //     the moment ("we picked a look for you")
+                  //     instead of demanding the camera ask cold.
+                  //   • Past result (history view from Profile):
+                  //     compact "Get your full look" + arrow chip on
+                  //     the right edge — the user knows what they're
+                  //     here for and the persona reveal already
+                  //     happened on a previous run.
+                  if (isFreshResult)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // Prompt copy: full-strength `ink` carries
+                          // the visibility (the 13pt inkSoft variant
+                          // earlier read as flavor text and was
+                          // skimmed past), but stay at a sub-body
+                          // size so the line doesn't shout over the
+                          // PillButton or upset the screen's quiet
+                          // editorial cadence. 14pt Urbanist medium
+                          // in `ink` is the calibrated middle —
+                          // visible without being loud.
                           Text(
-                            'Get your full look',
+                            'Ready to see your persona on your face?',
+                            textAlign: TextAlign.center,
                             style: GoogleFonts.urbanist(
+                              color: brand.ink,
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
-                              color: brand.ink,
-                              letterSpacing: 0.2,
+                              height: 1.35,
+                              letterSpacing: -0.1,
                             ),
                           ),
-                          const SizedBox(width: AppSpace.sm),
-                          GlassChip(
-                            size: 60,
-                            iconSize: 28,
-                            icon: Icons.arrow_forward_rounded,
-                            onTap: () => _openLook(context),
+                          const SizedBox(height: AppSpace.md),
+                          PillButton(
+                            label: 'Try this look on me',
+                            onPressed: () => _onPrimaryCta(context),
+                            trailingIcon: Icons.arrow_forward_rounded,
+                          ),
+                          const SizedBox(height: AppSpace.xs),
+                          Center(
+                            child: TextButton(
+                              onPressed: () => _skipToHome(context),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpace.lg,
+                                  vertical: AppSpace.xs,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                'Maybe later',
+                                style: GoogleFonts.urbanist(
+                                  color: brand.inkSoft,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
                           ),
                         ],
+                      ).animate().fadeIn(delay: 360.ms, duration: 420.ms),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                      child: GestureDetector(
+                        onTap: () => _onPrimaryCta(context),
+                        behavior: HitTestBehavior.opaque,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Get your full look',
+                              style: GoogleFonts.urbanist(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: brand.ink,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpace.sm),
+                            GlassChip(
+                              size: 60,
+                              iconSize: 28,
+                              icon: Icons.arrow_forward_rounded,
+                              onTap: () => _onPrimaryCta(context),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

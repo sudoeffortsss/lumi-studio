@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!--
+    Lumi Studio — iOS App Icon (no stardust).
+    1024×1024 master canvas. Square fill, no transparency on the master
+    (iOS applies its own continuous-curve squircle mask at runtime).
+
+    Lumi face only — face fills ~70% of the canvas so the silhouette
+    still reads at 60×60. Background mirrors GlowBackdrop (warm
+    cream → cool slate vertical + apricot bloom upper-right).
+    F7 palette: bg1 #EFE9E0, bg2 #B8BCBF, accent #B8571A,
+    accentHi #FC822C, deepAccent #7A3B10, ink #010101, face rim #FFE2C6.
+  -->
+  <defs>
+    <linearGradient id="bgBody" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EFE9E0"/>
+      <stop offset="33%" stop-color="#EFE9E0"/>
+      <stop offset="100%" stop-color="#B8BCBF"/>
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="870" cy="230" r="500" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FC822C" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#FC822C" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FC822C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="face" cx="0" cy="0" r="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%"   stop-color="#FC822C"/>
+      <stop offset="55%"  stop-color="#FDA259"/>
+      <stop offset="100%" stop-color="#FFC58A"/>
+    </radialGradient>
+    <filter id="faceShadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="9"/>
+      <feOffset dx="0" dy="8" result="off"/>
+      <feFlood flood-color="#B8571A" flood-opacity="0.18"/>
+      <feComposite in2="off" operator="in"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bgBody)"/>
+  <rect width="1024" height="1024" fill="url(#bgGlow)"/>
+
+  <!-- Lumi face. Tilt -0.09 rad ≈ -5.1566° around face center. -->
+  <g transform="translate(512 512) rotate(-5.1566)">
+    <circle cx="0" cy="0" r="360" fill="url(#face)" filter="url(#faceShadow)"/>
+    <!-- Eyes — vertical pill ovals in ink. face=720, eye_w=39.6, eye_h=93.6.
+         Centers at (±124.2, -39.6) relative to face center. -->
+    <rect x="-144"   y="-86.4" width="39.6" height="93.6" rx="19.8" ry="19.8" fill="#010101"/>
+    <rect x="104.4"  y="-86.4" width="39.6" height="93.6" rx="19.8" ry="19.8" fill="#010101"/>
+  </g>
+</svg>

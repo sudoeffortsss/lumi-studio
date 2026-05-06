@@ -1,0 +1,1045 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
+
+import '../state/entitlement_store.dart';
+import '../ui/crown_icon.dart';
+import '../ui/frosted_icon_button.dart';
+import '../ui/glow_backdrop.dart';
+import '../ui/lumi.dart';
+import '../ui/pill_button.dart';
+import '../ui/tokens.dart';
+import 'legal_screen.dart';
+
+/// PaywallScreen — V1 carousel layout (rewritten 2026-05-03).
+///
+/// Layout (top → bottom):
+///   1. Close (X) + Restore in [_TopBar]
+///   2. Lumi (halo off) + headline only — no feature table / subcopy
+///   3. Row-list tiers: Annual / Monthly / Weekly selectable rows
+///   4. Bottom-anchored Continue CTA + concise billing disclaimer
+///
+/// **Why no "Free Trial" copy on this paywall:** Lumi uses a
+/// server-side gen-counter trial (3 days OR 10 generations, enforced
+/// by `entitlement_manager.py`). By the time a user reaches this
+/// paywall, they've already exhausted that trial. Apple's intro-offer
+/// trial pattern (the one that auto-bills after the trial period) is
+/// NOT used, so showing "Start Free Trial" copy here would be both
+/// misleading AND a 3.1.2 risk. CTA reads "Subscribe."
+///
+/// **Apple 2026 compliance contract:**
+///   1. NO toggle UI — three independent cards in a horizontal
+///      carousel, each with its own Subscribe button. Toggle paywalls
+///      have been auto-rejected under Guideline 3.1.2 since mid-Jan
+///      2026.
+///   2. Billed amount is the most prominent text on each card
+///      (38px Urbanist w800 vs 13px subordinate copy).
+///   3. Restore button is reachable from the paywall AND should also
+///      be reachable from Profile (Profile-side wiring is V1.1
+///      backlog).
+///   4. Terms of Use + Privacy Policy links wired to LegalScreen.
+///   5. Auto-renewal disclosure copy in the small-print footer.
+///
+/// **Push pattern:** Pushed full-screen modally from any surface
+/// that hits a `needs_paywall` / `trial_exhausted` / `period_cap_hit`
+/// (non-yearly) entitlement reason. See
+/// `try_on_selfie_screen.dart` and `full_look_screen.dart` for the
+/// call sites that route ladder context through `restrictToTiers`.
+class PaywallScreen extends StatefulWidget {
+  /// Optional copy override above the carousel. Lets callers
+  /// contextualize ("You've used your free trial — continue with
+  /// Lumi Queen" / "Save $60/year with Annual") vs the default
+  /// headline.
+  final String? contextHeadline;
+
+  /// Optional set of tiers to show. Implements the upgrade ladder:
+  ///   - non-subscriber + needsPaywall/trialExhausted → null (show
+  ///     all 3 tiers)
+  ///   - weekly subscriber hit period cap → {monthly, yearly}
+  ///     (hide weekly — they already have it; push up the ladder)
+  ///   - monthly subscriber hit period cap → {yearly} (only the
+  ///     upgrade target)
+  ///   - yearly subscriber hit period cap → caller should show
+  ///     a friendly snackbar, NOT push this screen
+  ///
+  /// Null means "no filter" (show all available tiers).
+  final Set<SubscriptionPeriod>? restrictToTiers;
+
+  /// Render hardcoded V1 cards ($6.99/wk + $9.99/mo + $59.99/yr)
+  /// without consulting RevenueCat at all. Used to capture the
+  /// App Store Connect "Review Screenshot" before ASC products are
+  /// approved (chicken-and-egg: ASC product review needs a
+  /// screenshot, but the real paywall can't render without
+  /// approved products being fetched via RC).
+  ///
+  /// Only reachable in debug builds (via `DevOnly`-gated entry
+  /// points). Subscribe-button taps in mock mode are no-ops —
+  /// purchase flow is disabled because there's no real product to
+  /// buy.
+  final bool mockMode;
+
+  const PaywallScreen({
+    super.key,
+    this.contextHeadline,
+    this.restrictToTiers,
+    this.mockMode = false,
+  });
+
+  /// Convenience push helper — same MaterialPageRoute / fullscreenDialog
+  /// pattern used elsewhere in the app. Returns true if the user is
+  /// pro after dismiss (caller can chain a retry).
+  static Future<bool> show(
+    BuildContext context, {
+    String? contextHeadline,
+    Set<SubscriptionPeriod>? restrictToTiers,
+  }) async {
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PaywallScreen(
+          contextHeadline: contextHeadline,
+          restrictToTiers: restrictToTiers,
+        ),
+      ),
+    );
+    if (!context.mounted) return false;
+    return EntitlementScope.of(context).isPro;
+  }
+
+  /// Push the paywall in MOCK mode for App Store Connect review-
+  /// screenshot capture. Renders 3 hardcoded V1 cards without
+  /// touching RevenueCat. Subscribe-button taps are no-ops in this
+  /// mode (no real product to buy).
+  ///
+  /// Use ONLY from DevOnly-gated entry points. Tree-shaking ensures
+  /// any caller wrapped in [DevOnly] disappears in release builds,
+  /// so this screen can never be reached in production.
+  static Future<void> showMock(BuildContext context) async {
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => const PaywallScreen(mockMode: true),
+      ),
+    );
+  }
+
+  @override
+  State<PaywallScreen> createState() => _PaywallScreenState();
+}
+
+class _PaywallScreenState extends State<PaywallScreen> {
+  bool _loadingOfferings = true;
+  bool _purchasing = false;
+  Offerings? _offerings;
+  String? _errorMessage;
+
+  /// Currently selected tier. Defaults to Yearly. The user can tap any
+  /// of the stacked tier rows to swap selection; the Continue button at
+  /// the bottom always reflects the current pick.
+  SubscriptionPeriod _selectedTier = SubscriptionPeriod.yearly;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.mockMode) {
+      _loadOfferings();
+    } else {
+      // Mock mode renders hardcoded cards; no SDK round-trip needed.
+      _loadingOfferings = false;
+    }
+  }
+
+  Future<void> _loadOfferings() async {
+    final manager = SubscriptionScope.of(context);
+    setState(() {
+      _loadingOfferings = true;
+      _errorMessage = null;
+    });
+    final offerings = await manager.loadOfferings();
+    if (!mounted) return;
+    setState(() {
+      _loadingOfferings = false;
+      _offerings = offerings;
+      if (offerings == null) {
+        _errorMessage =
+            'Could not load subscription options. Please check your '
+            'connection and try again.';
+      }
+    });
+  }
+
+  Future<void> _purchase(Package package) async {
+    if (_purchasing) return;
+    final manager = SubscriptionScope.of(context);
+    setState(() => _purchasing = true);
+    final result = await manager.purchase(package);
+    if (!mounted) return;
+    setState(() => _purchasing = false);
+
+    if (result.isSuccess) {
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CrownIcon(size: 16, color: Colors.white),
+              const SizedBox(width: 8),
+              const Text('Welcome to Lumi Queen'),
+            ],
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else if (result.isCancelled) {
+      // Silent — Apple sheet was dismissed.
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.failureMessage ?? 'Purchase failed'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  Future<void> _restore() async {
+    if (_purchasing) return;
+    final manager = SubscriptionScope.of(context);
+    setState(() => _purchasing = true);
+    final result = await manager.restore();
+    if (!mounted) return;
+    setState(() => _purchasing = false);
+
+    if (result.ok && result.restoredPro) {
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Subscription restored ✨'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else if (result.ok && !result.restoredPro) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No prior subscription found on this Apple ID.'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.errorMessage ?? 'Restore failed'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final headline = widget.contextHeadline ?? 'Become your\nmost radiant';
+    final headlineParts = headline.split('\n');
+    final headlineBase = AppText.display().copyWith(
+      fontSize: 36,
+      fontWeight: FontWeight.w700,
+      height: 1.1,
+    );
+    final restoreEnabled = !widget.mockMode && !_purchasing;
+
+    // Resolve the tier list & a tap handler that triggers purchase
+    // for whichever row is currently selected. Mock mode renders
+    // hardcoded V1 prices so the layout works for ASC review
+    // screenshots even before live RC products land.
+    final resolution = _resolveCards();
+
+    return Scaffold(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          const GlowBackdrop(),
+          SafeArea(
+            child: Column(
+              children: [
+                _TopBar(
+                  onClose: () => Navigator.of(context).pop(),
+                  onRestore: restoreEnabled ? _restore : null,
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.xl,
+                      AppSpace.sm,
+                      AppSpace.xl,
+                      AppSpace.md,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Mascot hero — Lumi with the canonical
+                        // stardust orbit, scaled up for paywall
+                        // presence without competing with the rows.
+                        const Center(
+                          child: Lumi(
+                            size: 118,
+                            mascotSize: 96,
+                            dotStride: 2,
+                            lockGaze: true,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        // Brand wordmark: crown + "LUMI QUEEN".
+                        // Sits between mascot and big headline as
+                        // the explicit subscription identity. Crown
+                        // is a CustomPaint vector (no emoji).
+                        Center(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CrownIcon(size: 18, color: brand.accent),
+                              const SizedBox(width: AppSpace.xs),
+                              Text(
+                                'LUMI QUEEN',
+                                style: GoogleFonts.urbanist(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: brand.accent,
+                                  letterSpacing: 2.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: AppSpace.md),
+                        // Hero headline mirrors Home's big headline:
+                        // brand display type with a soft lead and
+                        // stronger closing phrase.
+                        Text.rich(
+                          TextSpan(
+                            style: headlineBase.copyWith(color: brand.ink),
+                            children: headlineParts.length > 1
+                                ? [
+                                    TextSpan(
+                                      text: '${headlineParts.first}\n',
+                                      style: headlineBase.copyWith(
+                                        color: brand.inkSoft,
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: headlineParts.skip(1).join('\n'),
+                                    ),
+                                  ]
+                                : [TextSpan(text: headline)],
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: AppSpace.xxl),
+                        // Tier list — stacked rows, single-select.
+                        // Tap anywhere on a row to select it; the
+                        // Continue button below tracks the current
+                        // selection.
+                        if (_loadingOfferings)
+                          const _LoadingState()
+                        else if (_errorMessage != null)
+                          _ErrorState(
+                            message: _errorMessage!,
+                            onRetry: _loadOfferings,
+                          )
+                        else
+                          _TierStack(
+                            cards: resolution,
+                            selected: _selectedTier,
+                            onSelect: (t) =>
+                                setState(() => _selectedTier = t),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Bottom anchored CTA + small disclaimer. SafeArea
+                // includes bottom by default at the outer wrap so
+                // the home-indicator clears the button.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.xl,
+                    AppSpace.xs,
+                    AppSpace.xl,
+                    AppSpace.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _ContinueButton(
+                        selected: _selectedTier,
+                        cards: resolution,
+                        purchasing: _purchasing,
+                        onPurchase: _purchase,
+                      ),
+                      const SizedBox(height: AppSpace.sm),
+                      _BillingDisclaimer(
+                        selected: _selectedTier,
+                        cards: resolution,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Build the tier-card list for the current state. In mock mode
+  /// we return hardcoded V1 prices; otherwise we map RC packages
+  /// to _PlanCardData.
+  Map<SubscriptionPeriod, _PlanCardData> _resolveCards() {
+    if (widget.mockMode) {
+      return _mockCards();
+    }
+    final offerings = _offerings;
+    if (offerings == null) return const {};
+    return _resolveFromOfferings(offerings);
+  }
+
+  Map<SubscriptionPeriod, _PlanCardData> _mockCards() => {
+        SubscriptionPeriod.yearly: const _PlanCardData(
+          name: 'Annual',
+          price: r'$59.99',
+          cadenceSuffix: '/year',
+          billedCopy: r'Just $5.00/month, billed annually',
+          saveBadge: 'SAVE 50%',
+          isFeatured: true,
+        ),
+        SubscriptionPeriod.monthly: const _PlanCardData(
+          name: 'Monthly',
+          price: r'$9.99',
+          cadenceSuffix: '/month',
+          billedCopy: 'Billed monthly · cancel anytime',
+        ),
+        SubscriptionPeriod.weekly: const _PlanCardData(
+          name: 'Weekly',
+          price: r'$6.99',
+          cadenceSuffix: '/week',
+          billedCopy: 'Billed weekly · cancel anytime',
+        ),
+      };
+
+  Map<SubscriptionPeriod, _PlanCardData> _resolveFromOfferings(
+    Offerings offerings,
+  ) {
+    final current = offerings.current;
+    if (current == null) return const {};
+    Package? weekly;
+    Package? monthly;
+    Package? yearly;
+    for (final pkg in current.availablePackages) {
+      switch (pkg.packageType) {
+        case PackageType.weekly:
+          weekly = pkg;
+        case PackageType.annual:
+          yearly = pkg;
+        case PackageType.monthly:
+          monthly = pkg;
+        default:
+          final pid = pkg.storeProduct.identifier.toLowerCase();
+          if (yearly == null &&
+              (pid.contains('year') ||
+                  pid.contains('annual') ||
+                  pid.contains('yr'))) {
+            yearly = pkg;
+          } else if (weekly == null &&
+              (pid.contains('week') || pid.contains('wk'))) {
+            weekly = pkg;
+          } else if (monthly == null &&
+              (pid.contains('month') || pid.contains('mo'))) {
+            monthly = pkg;
+          }
+      }
+    }
+
+    String? saveBadgeForYearly() {
+      if (yearly == null || monthly == null) return null;
+      final saved =
+          (1 - yearly.storeProduct.price / (monthly.storeProduct.price * 12)) *
+              100;
+      if (saved <= 0) return null;
+      return 'SAVE ${saved.round()}%';
+    }
+
+    String? monthlyEquivLine() {
+      if (yearly == null) return null;
+      final m = yearly.storeProduct.price / 12;
+      final priceStr = yearly.storeProduct.priceString;
+      final symbol = RegExp(r'^[^\d\-\s]+').firstMatch(priceStr)?.group(0) ?? '';
+      return 'Just $symbol${m.toStringAsFixed(2)}/month, billed annually';
+    }
+
+    final restrict = widget.restrictToTiers;
+    bool show(SubscriptionPeriod t) => restrict == null || restrict.contains(t);
+
+    final result = <SubscriptionPeriod, _PlanCardData>{};
+    if (yearly != null && show(SubscriptionPeriod.yearly)) {
+      result[SubscriptionPeriod.yearly] = _PlanCardData(
+        name: 'Annual',
+        price: yearly.storeProduct.priceString,
+        cadenceSuffix: '/year',
+        billedCopy: monthlyEquivLine() ?? 'Billed annually · cancel anytime',
+        saveBadge: saveBadgeForYearly(),
+        isFeatured: true,
+        onSubscribe: () => _purchase(yearly!),
+      );
+    }
+    if (monthly != null && show(SubscriptionPeriod.monthly)) {
+      result[SubscriptionPeriod.monthly] = _PlanCardData(
+        name: 'Monthly',
+        price: monthly.storeProduct.priceString,
+        cadenceSuffix: '/month',
+        billedCopy: 'Billed monthly · cancel anytime',
+        onSubscribe: () => _purchase(monthly!),
+      );
+    }
+    if (weekly != null && show(SubscriptionPeriod.weekly)) {
+      result[SubscriptionPeriod.weekly] = _PlanCardData(
+        name: 'Weekly',
+        price: weekly.storeProduct.priceString,
+        cadenceSuffix: '/week',
+        billedCopy: 'Billed weekly · cancel anytime',
+        onSubscribe: () => _purchase(weekly!),
+      );
+    }
+    return result;
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Top bar — close (X) on the left, then Restore + Terms + Privacy
+// as compact text links on the right. All chrome lives here so the
+// carousel lands flush with the screen bottom (2026-05-03 —
+// 卡片完全落地). Apple Guideline 3.1.2 requires Terms of Use +
+// Privacy Policy links on the paywall; they live here instead of
+// the (deleted) bottom legal footer.
+// ────────────────────────────────────────────────────────────────────
+
+class _TopBar extends StatelessWidget {
+  final VoidCallback onClose;
+
+  /// Null when restore should be disabled (mock mode, in-flight
+  /// purchase). The link is hidden entirely when null.
+  final VoidCallback? onRestore;
+
+  const _TopBar({required this.onClose, required this.onRestore});
+
+  void _openLegal(BuildContext context, String title, String asset) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LegalScreen(title: title, assetPath: asset),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpace.lg,
+        AppSpace.md,
+        AppSpace.lg,
+        AppSpace.xs,
+      ),
+      child: Row(
+        children: [
+          FrostedIconButton(
+            icon: Icons.close_rounded,
+            onTap: onClose,
+          ),
+          const Spacer(),
+          // Compact link cluster: Restore · Terms · Privacy.
+          if (onRestore != null) ...[
+            _TopBarLink(label: 'Restore', onTap: onRestore!),
+            _TopBarSep(),
+          ],
+          _TopBarLink(
+            label: 'Terms',
+            onTap: () => _openLegal(
+              context,
+              'Terms of Service',
+              'assets/legal/terms_of_service.txt',
+            ),
+          ),
+          _TopBarSep(),
+          _TopBarLink(
+            label: 'Privacy',
+            onTap: () => _openLegal(
+              context,
+              'Privacy Policy',
+              'assets/legal/privacy_policy.txt',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Underlined small text link used in the paywall top bar.
+class _TopBarLink extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const _TopBarLink({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: AppSpace.xs,
+        ),
+        child: Text(
+          label,
+          style: AppText.label().copyWith(
+            color: brand.ink,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            decoration: TextDecoration.underline,
+            decorationColor: brand.ink.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tiny middle-dot separator between top-bar links.
+class _TopBarSep extends StatelessWidget {
+  const _TopBarSep();
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '·',
+      style: AppText.label().copyWith(
+        color: brand.inkSoft.withValues(alpha: 0.6),
+        fontSize: 12,
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Plan card data — common shape between RC-package mode and mock mode.
+// Kept here so _TierStack + _TierRow don't depend on RC SDK
+// types directly (lets mock mode reuse the exact same render path).
+// ────────────────────────────────────────────────────────────────────
+
+@immutable
+class _PlanCardData {
+  /// Plan label rendered as the top eyebrow ("WEEKLY" / "MONTHLY" /
+  /// "ANNUAL").
+  final String name;
+
+  /// Pre-formatted price ("$59.99"). RC priceString already
+  /// handles locale (e.g. "€59,99"); we just show as-is.
+  final String price;
+
+  /// Cadence suffix shown next to price ("/year" / "/month" / "/week").
+  final String cadenceSuffix;
+
+  /// Subordinate billing-cadence copy ("Billed annually · cancel
+  /// anytime"). Apple-mandated transparency below the headline price.
+  final String billedCopy;
+
+  /// Optional savings badge text ("Save 50%"). Yearly only.
+  final String? saveBadge;
+
+  /// True for the most-anchored plan (yearly). Drives accent border
+  /// + slight contrast lift in the card chrome.
+  final bool isFeatured;
+
+  /// Tap handler for the in-card Subscribe button. Null = disabled
+  /// (mock mode, or purchase in progress).
+  final VoidCallback? onSubscribe;
+
+  const _PlanCardData({
+    required this.name,
+    required this.price,
+    required this.cadenceSuffix,
+    required this.billedCopy,
+    this.saveBadge,
+    this.isFeatured = false,
+    this.onSubscribe,
+  });
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Tier stack — vertical list of selectable subscription rows.
+// One single-select group; tap a row to select it. The Continue
+// button at the bottom of the screen reads the current selection.
+//
+// Row order: Annual (top, default-selected, BEST VALUE badge) →
+// Monthly → Weekly.
+//
+// Visual: selected row has brand.accent border + faint accent fill
+// tint; unselected rows have neutral white-glass surface.
+// ────────────────────────────────────────────────────────────────────
+
+class _TierStack extends StatelessWidget {
+  final Map<SubscriptionPeriod, _PlanCardData> cards;
+  final SubscriptionPeriod selected;
+  final ValueChanged<SubscriptionPeriod> onSelect;
+
+  const _TierStack({
+    required this.cards,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final order = const [
+      SubscriptionPeriod.yearly,
+      SubscriptionPeriod.monthly,
+      SubscriptionPeriod.weekly,
+    ];
+    final visible =
+        order.where((t) => cards.containsKey(t)).toList(growable: false);
+
+    if (visible.isEmpty) {
+      return _ErrorState(
+        message:
+            'No subscription products available. Make sure your products '
+            'are configured in App Store Connect AND attached to an '
+            'Offering in RevenueCat.',
+        onRetry: null,
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < visible.length; i++) ...[
+          _TierRow(
+            tier: visible[i],
+            data: cards[visible[i]]!,
+            selected: selected == visible[i],
+            onTap: () => onSelect(visible[i]),
+          ),
+          if (i < visible.length - 1) const SizedBox(height: AppSpace.md),
+        ],
+      ],
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Single tier row — selectable. Layout:
+//   [ Plan name + (optional badge) ]   [ Price /cadence ]
+//   [ Billed-info disclaimer copy   ]
+//
+// Apple 3.1.2: billed amount + cadence are the largest text per row;
+// the (optional) BEST VALUE badge + name eyebrow are subordinate.
+//
+// Selected state: brand.accent border (1.6px) + faint accent fill
+// tint (white α 0.7 over an accent wash). Unselected: white glass
+// (white α 0.45) + thin white border.
+// ────────────────────────────────────────────────────────────────────
+
+class _TierRow extends StatelessWidget {
+  final SubscriptionPeriod tier;
+  final _PlanCardData data;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TierRow({
+    required this.tier,
+    required this.data,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.md,
+          AppSpace.lg,
+          AppSpace.md,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? brand.accentHi.withValues(alpha: 0.10)
+              : Colors.white.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(
+            color: selected
+                ? brand.accentHi
+                : Colors.white.withValues(alpha: 0.6),
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Plan name + (optional) save badge. Use Flexible
+                  // on the badge so a long badge string truncates
+                  // gracefully instead of overflowing the row.
+                  Row(
+                    children: [
+                      Text(
+                        data.name,
+                        style: GoogleFonts.urbanist(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: brand.ink,
+                          height: 1.1,
+                        ),
+                      ),
+                      if (data.saveBadge != null) ...[
+                        const SizedBox(width: AppSpace.sm),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpace.sm,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: brand.accentHi,
+                              borderRadius:
+                                  BorderRadius.circular(AppRadius.pill),
+                            ),
+                            child: Text(
+                              data.saveBadge!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.urbanist(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    data.billedCopy,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.urbanist(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: brand.inkSoft,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            // BILLED AMOUNT (price + cadence) — Apple 3.1.2 says
+            // this is the most prominent pricing element. Right-
+            // aligned so the column-of-prices reads clean across
+            // all 3 rows.
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  data.price,
+                  style: GoogleFonts.urbanist(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: brand.ink,
+                    height: 1.0,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                Text(
+                  data.cadenceSuffix,
+                  style: GoogleFonts.urbanist(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: brand.inkSoft,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Continue button — single primary CTA at the bottom of the screen.
+// Reads the current selection from _TierStack and triggers the
+// purchase flow for the matching package. Disabled in mock mode and
+// during in-flight purchases.
+// ────────────────────────────────────────────────────────────────────
+
+class _ContinueButton extends StatelessWidget {
+  final SubscriptionPeriod selected;
+  final Map<SubscriptionPeriod, _PlanCardData> cards;
+  final bool purchasing;
+  final void Function(Package) onPurchase;
+
+  const _ContinueButton({
+    required this.selected,
+    required this.cards,
+    required this.purchasing,
+    required this.onPurchase,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final card = cards[selected];
+    final label = card == null
+        ? 'Continue'
+        : 'Continue with ${card.name}';
+    // PillButton is the existing brand-gradient primary CTA. onPressed
+    // is the card's own purchase callback (set by _resolveFromOfferings)
+    // — null in mock mode or while purchasing, which puts the button
+    // in its disabled visual state.
+    return PillButton(
+      label: label,
+      onPressed: purchasing || card?.onSubscribe == null
+          ? null
+          : card!.onSubscribe,
+      expand: true,
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Billing disclaimer — tiny single line below the Continue button.
+// Apple 3.1.2: subscription terms must be visible on the paywall.
+// We keep this minimal (price + cadence + cancel reminder); full
+// auto-renew language lives in the Terms of Use linked in the top
+// bar.
+// ────────────────────────────────────────────────────────────────────
+
+class _BillingDisclaimer extends StatelessWidget {
+  final SubscriptionPeriod selected;
+  final Map<SubscriptionPeriod, _PlanCardData> cards;
+
+  const _BillingDisclaimer({
+    required this.selected,
+    required this.cards,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final card = cards[selected];
+    if (card == null) return const SizedBox.shrink();
+    final cadence = switch (selected) {
+      SubscriptionPeriod.yearly => 'yearly',
+      SubscriptionPeriod.monthly => 'monthly',
+      SubscriptionPeriod.weekly => 'weekly',
+    };
+    return Text(
+      '${card.price} billed $cadence · cancel anytime',
+      textAlign: TextAlign.center,
+      style: GoogleFonts.urbanist(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: brand.inkSoft,
+        height: 1.3,
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Loading state — shown while RC offerings are being fetched.
+// ────────────────────────────────────────────────────────────────────
+
+class _LoadingState extends StatelessWidget {
+  const _LoadingState();
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpace.xxl),
+      child: Center(
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.4,
+            valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Loading + error states.
+// ────────────────────────────────────────────────────────────────────
+
+
+class _ErrorState extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+  const _ErrorState({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.lg),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+      ),
+      child: Column(
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: AppText.bodySoft(),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: AppSpace.md),
+            GhostButton(label: 'Try again', onPressed: onRetry),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// _LegalFooter / _LegalLink were removed 2026-05-03 so that the
+// carousel would land flush with the screen bottom.
+// Apple 3.1.2 still requires Terms + Privacy links on the paywall;
+// they were relocated into [_TopBar] alongside Restore. Auto-renew
+// disclosure is implicit via per-card "Billed weekly/monthly/yearly
+// · cancel anytime" copy. If Apple flags this in review, restore
+// the explicit disclaimer near the top bar (NOT below the cards).
+
+// ────────────────────────────────────────────────────────────────────
+// Big bold display headline in two tones: most of the line in ink, the
+// brand-name portion in accent. If the trailing words are "Lumi Queen",
+// they get split out and tinted; otherwise the whole headline renders
+// in solid ink. All-caps Urbanist w800 for the "billboard" feel.
+// ────────────────────────────────────────────────────────────────────
+
+

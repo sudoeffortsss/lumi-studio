@@ -40,6 +40,47 @@ class ArchetypeBundlesResponse(BaseModel):
     bundles: List[ArchetypeBundle]
 
 
+# --- 3b. Look bundle (the renderable template with curation) ---
+# Mirrors the Flutter LookBundle.fromJson contract. Field names use
+# snake_case to match the existing assets/look_bundles.json shape so the
+# client parser is unchanged whether data comes from bundle or API.
+class LookPaletteSwatch(BaseModel):
+    hex: str
+    name: str = ""
+
+
+class LookFocusRow(BaseModel):
+    icon: str = ""
+    label: str
+    detail: str = ""
+
+
+class LookProductPick(BaseModel):
+    slot: str = ""
+    brand: str = ""
+    name: str = ""
+    accent: str
+    sephora_sku: Optional[str] = None
+
+
+class LookBundleItem(BaseModel):
+    id: str
+    archetype_id: Optional[str] = None
+    is_primary: bool = False
+    title: str = ""
+    tagline: str = ""
+    image_asset: str = ""
+    palette: List[LookPaletteSwatch] = []
+    focus: List[LookFocusRow] = []
+    picks: List[LookProductPick] = []
+    ai_prompt: str = ""
+
+
+class LookBundlesResponse(BaseModel):
+    schemaVersion: int = 1
+    looks: List[LookBundleItem]
+
+
 # --- 4. Generate response ---
 class ProductRecommendation(BaseModel):
     id: str

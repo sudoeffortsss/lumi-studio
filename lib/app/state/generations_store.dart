@@ -298,6 +298,7 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('$st');
       job.status = GenerationStatus.failed;
       job.errorMessage = e.toString();
+      _annotatePaywallReason(job, e);
       notifyListeners();
     }
   }
@@ -352,7 +353,41 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('$st');
       job.status = GenerationStatus.failed;
       job.errorMessage = e.toString();
+      _annotatePaywallReason(job, e);
       notifyListeners();
+    }
+  }
+
+  /// If the failure was a 402 from /api/generate (entitlement gate
+  /// fired backend-side), pull the typed reason out of the JSON body
+  /// and stash it on the job so observers (FullLookScreen) can route
+  /// to PaywallScreen instead of the generic error UI.
+  ///
+  /// Defensive: any parse failure leaves paywallReason null, the
+  /// generic error path takes over. We never want a malformed 402
+  /// to swallow a real generation error and send the user to the
+  /// paywall by mistake.
+  void _annotatePaywallReason(GenerationJob job, Object error) {
+    if (error is! ApiException) return;
+    if (error.statusCode != 402) return;
+    try {
+      final decoded = jsonDecode(error.body);
+      if (decoded is Map<String, dynamic>) {
+        // FastAPI HTTPException wraps the detail under `detail`.
+        final detail = decoded['detail'];
+        if (detail is Map<String, dynamic>) {
+          final reason = detail['reason'];
+          if (reason is String) {
+            job.paywallReason = reason;
+          }
+        } else if (detail is String) {
+          // Legacy plain-string detail — treat as generic paywall.
+          job.paywallReason = 'needs_paywall';
+        }
+      }
+    } catch (_) {
+      // Body wasn't JSON or didn't have the expected shape — leave
+      // paywallReason null and let the generic error path render.
     }
   }
 

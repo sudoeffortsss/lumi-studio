@@ -13,14 +13,17 @@ import '../models/generation_item.dart';
 import '../models/generation_job.dart';
 import '../models/look_bundle.dart';
 import '../models/product_recommendation.dart';
+import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
+import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
+import 'paywall_screen.dart';
 
 /// Payoff screen after Result — large after-makeup selfie + amber
 /// frosted bottom panel with the look's identity and shoppable
@@ -192,6 +195,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   int _heroRetryCount = 0;
   int _histRetryCount = 0;
 
+  /// Tracks which failed-job we've already routed to the paywall, so
+  /// a single 402 from /api/generate doesn't push the paywall on
+  /// every InheritedNotifier rebuild. Keyed by job.startedAt because
+  /// jobs don't carry a stable id field.
+  DateTime? _paywallPushedForJobAt;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -226,6 +235,70 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // of whether the selfie path is new — the job can complete after
     // didChangeDependencies first ran with status=generating.
     _refreshPins();
+
+    // Entitlement-block detection: if the live job failed with a 402
+    // from /api/generate (typically: trial just exhausted on another
+    // device, or webhook hadn't propagated subscription expiration
+    // yet), GenerationsStore stamped paywallReason on the job. Route
+    // to paywall OR friendly snackbar depending on reason + current
+    // subscription period (upgrade ladder). Guard with
+    // `_paywallPushedForJobAt` so every InheritedNotifier rebuild
+    // doesn't re-stack paywalls.
+    if (isThisLook &&
+        job!.isFailed &&
+        job.paywallReason != null &&
+        _paywallPushedForJobAt != job.startedAt) {
+      _paywallPushedForJobAt = job.startedAt;
+      final entitlement = EntitlementScope.of(context);
+      final reason = EntitlementReason.fromString(job.paywallReason);
+      final period = entitlement.subscriptionPeriod;
+
+      if (reason == EntitlementReason.dailyCapHit) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                "You've made the most of Lumi today! Resets tomorrow ☕",
+              ),
+              duration: Duration(seconds: 3),
+            ),
+          );
+        });
+      } else if (reason == EntitlementReason.periodCapHit &&
+          period == SubscriptionPeriod.yearly) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                "You've enjoyed all your Pro looks this month. Resets soon!",
+              ),
+              duration: Duration(seconds: 4),
+            ),
+          );
+        });
+      } else if (reason.shouldShowPaywallFor(period)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          String? headline;
+          if (reason == EntitlementReason.trialExhausted) {
+            headline = "You've used your free trial — continue with Lumi Queen";
+          } else if (reason == EntitlementReason.periodCapHit) {
+            if (period == SubscriptionPeriod.weekly) {
+              headline = "Loving Lumi? Get more with Monthly or Yearly";
+            } else if (period == SubscriptionPeriod.monthly) {
+              headline = "You're a Lumi power user! Save \$60/year with Annual";
+            }
+          }
+          PaywallScreen.show(
+            context,
+            contextHeadline: headline,
+            restrictToTiers: entitlement.upgradeLadderTargets,
+          );
+        });
+      }
+    }
 
     if (selfiePath == null || selfiePath.isEmpty) return;
     if (selfiePath == _signedForPath) return;
@@ -798,7 +871,11 @@ class _HeroPhoto extends StatelessWidget {
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
-  Widget _assetImage() => Image.asset(
+  // SmartLookImage handles both bundled IPA assets (V1 looks) and
+  // remote URLs (post-2026-05-03 templates published live via the
+  // pipeline) — the daily-content overlay can ship templates whose
+  // image lives in Supabase storage, not the IPA.
+  Widget _assetImage() => SmartLookImage(
         fallbackAsset,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),

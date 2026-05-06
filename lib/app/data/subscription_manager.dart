@@ -1,0 +1,290 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:purchases_flutter/purchases_flutter.dart';
+
+import 'env.dart';
+
+/// Thin wrapper around the RevenueCat `purchases_flutter` SDK.
+///
+/// Responsibilities:
+///   1. Configure RevenueCat at app boot, binding the SDK's
+///      `appUserID` to the Supabase user's UUID so the entitlement
+///      grant follows the user across devices / reinstalls.
+///   2. Surface the live `CustomerInfo` as a `ChangeNotifier` so
+///      Flutter widgets can react to subscription state changes
+///      without each polling the SDK.
+///   3. Expose typed helpers — `loadOfferings()`, `purchase(...)`,
+///      `restore()` — that swallow SDK exceptions into typed results,
+///      so PaywallScreen doesn't have to translate platform errors.
+///
+/// **Entitlement contract (V1, locked 2026-05-03):**
+///   - The single entitlement granting full access is named
+///     [proEntitlement] (default `'pro'`). Configure this in the
+///     RevenueCat dashboard → Entitlements; attach BOTH the monthly
+///     and yearly products to it. UI checks `customerInfo
+///     .entitlements.active.containsKey(proEntitlement)`.
+///   - Trial logic (7 days OR 10 generations) is enforced by the
+///     backend's `EntitlementManager` against
+///     `users.trial_started_at` + `users.trial_generations_used`.
+///     RevenueCat is NOT used for free-trial gating — its intro-offer
+///     trial fires only when a user opts into a paid product, while
+///     V1 wants a no-payment-needed gen-counter trial.
+///
+/// **Failure mode: missing API key.** When the platform's RevenueCat
+/// API key is empty (dev environments, contributors without RC
+/// access), `configure()` is a logged no-op and all subsequent calls
+/// short-circuit — `isConfigured` stays false, `isPro` stays false,
+/// `loadOfferings()` returns null, `purchase()` returns
+/// [PurchaseFailureReason.notConfigured]. The app continues to boot
+/// and run; the paywall just doesn't function.
+class SubscriptionManager extends ChangeNotifier {
+  SubscriptionManager();
+
+  /// The entitlement ID configured in RevenueCat dashboard that grants
+  /// "Lumi Queen" access. Both the monthly and yearly products MUST be
+  /// attached to this entitlement in the RC console, otherwise the
+  /// app cannot detect a successful purchase.
+  static const String proEntitlement = 'pro';
+
+  bool _configured = false;
+  CustomerInfo? _customerInfo;
+  Offerings? _offerings;
+
+  bool get isConfigured => _configured;
+  CustomerInfo? get customerInfo => _customerInfo;
+  Offerings? get offerings => _offerings;
+
+  /// True if the user currently has an active "pro" entitlement —
+  /// either a live subscription or grace period. Goes false the
+  /// instant RevenueCat reports the entitlement expired (webhook OR
+  /// the next listener tick).
+  bool get isPro =>
+      _customerInfo?.entitlements.active.containsKey(proEntitlement) ?? false;
+
+  /// Optional future hook for non-Pro entitlement tiers (e.g. `'pro_plus'`).
+  /// Returns the active entitlement IDs as a flat set for analytics /
+  /// debug surfaces. Empty when not pro.
+  Set<String> get activeEntitlementIds =>
+      _customerInfo?.entitlements.active.keys.toSet() ?? const <String>{};
+
+  /// Returns the platform-appropriate API key from [Env], or empty
+  /// string if not configured for this platform. Web isn't supported
+  /// in V1 (Lumi is iOS-first; Android ships in V1.1).
+  String _apiKeyForPlatform() {
+    if (kIsWeb) return ''; // RC Web SDK not wired in V1
+    if (Platform.isIOS || Platform.isMacOS) return Env.revenueCatIosKey;
+    if (Platform.isAndroid) return Env.revenueCatAndroidKey;
+    return '';
+  }
+
+  /// Configure RevenueCat. Safe to call multiple times — only the
+  /// first call wires the SDK; subsequent calls just refresh
+  /// [_customerInfo].
+  ///
+  /// Pass the Supabase user UUID as [appUserId]. RevenueCat keys
+  /// entitlements by this ID, so the user's subscription must use
+  /// the same identifier server-side (the backend webhook also keys
+  /// by it). Anonymous Supabase users still have a stable UUID,
+  /// so this works even before name onboarding.
+  Future<void> configure({required String appUserId}) async {
+    final apiKey = _apiKeyForPlatform();
+    if (apiKey.isEmpty) {
+      debugPrint(
+        'SubscriptionManager: no RevenueCat API key for this platform — '
+        'paywall + entitlements will be inert. Pass via '
+        '--dart-define=REVENUECAT_IOS_KEY=appl_xxx '
+        '(or REVENUECAT_ANDROID_KEY=goog_xxx).',
+      );
+      return;
+    }
+
+    if (!_configured) {
+      try {
+        if (kDebugMode) {
+          await Purchases.setLogLevel(LogLevel.warn);
+        }
+        await Purchases.configure(
+          PurchasesConfiguration(apiKey)..appUserID = appUserId,
+        );
+        // Listen for entitlement changes — fires on purchase, restore,
+        // renewal, expiration, and webhook-pushed updates.
+        Purchases.addCustomerInfoUpdateListener(_onCustomerInfoUpdate);
+        _configured = true;
+      } catch (e, st) {
+        debugPrint('SubscriptionManager.configure FAILED: $e\n$st');
+        return;
+      }
+    } else {
+      // Already configured — make sure the SDK is bound to the
+      // current user (handles the rare case where Supabase signs the
+      // user out + back in mid-session).
+      try {
+        await Purchases.logIn(appUserId);
+      } catch (e) {
+        debugPrint('SubscriptionManager.logIn failed: $e');
+      }
+    }
+
+    // Pull initial state. Wrapped — a failure here just leaves
+    // `isPro` at false until the first listener tick.
+    try {
+      final info = await Purchases.getCustomerInfo();
+      _onCustomerInfoUpdate(info);
+    } catch (e) {
+      debugPrint('SubscriptionManager.getCustomerInfo failed: $e');
+    }
+  }
+
+  void _onCustomerInfoUpdate(CustomerInfo info) {
+    _customerInfo = info;
+    notifyListeners();
+  }
+
+  /// Fetches the configured offerings from RevenueCat. The "current"
+  /// offering is the one PaywallScreen renders — its packages map to
+  /// the App Store Connect products you set up.
+  ///
+  /// Returns null on any failure or when not configured.
+  Future<Offerings?> loadOfferings() async {
+    if (!_configured) return null;
+    try {
+      final offerings = await Purchases.getOfferings();
+      _offerings = offerings;
+      notifyListeners();
+      return offerings;
+    } catch (e, st) {
+      debugPrint('SubscriptionManager.loadOfferings failed: $e\n$st');
+      return null;
+    }
+  }
+
+  /// Initiate a purchase for the given package. The returned result
+  /// tells PaywallScreen what to do next:
+  ///   - success  → entitlement is now active, dismiss paywall
+  ///   - cancelled→ silent (user backed out of the Apple sheet)
+  ///   - other    → show user-facing error toast
+  Future<PurchaseResult> purchase(Package package) async {
+    if (!_configured) {
+      return const PurchaseResult.failure(
+        PurchaseFailureReason.notConfigured,
+        'RevenueCat not configured',
+      );
+    }
+    try {
+      final info = await Purchases.purchasePackage(package);
+      _onCustomerInfoUpdate(info);
+      if (info.entitlements.active.containsKey(proEntitlement)) {
+        return const PurchaseResult.success();
+      }
+      return const PurchaseResult.failure(
+        PurchaseFailureReason.entitlementNotGranted,
+        'Purchase completed but entitlement not granted — check RC dashboard',
+      );
+    } on PlatformException catch (e) {
+      final code = PurchasesErrorHelper.getErrorCode(e);
+      if (code == PurchasesErrorCode.purchaseCancelledError) {
+        return const PurchaseResult.cancelled();
+      }
+      return PurchaseResult.failure(
+        PurchaseFailureReason.platformError,
+        e.message ?? code.toString(),
+      );
+    } catch (e) {
+      return PurchaseResult.failure(
+        PurchaseFailureReason.unknown,
+        e.toString(),
+      );
+    }
+  }
+
+  /// Restore purchases — required by App Store Review (Guideline
+  /// 3.1.1). MUST be reachable from the paywall AND from a non-paywall
+  /// surface (Profile screen) so users with prior subscriptions can
+  /// recover access without re-entering the paywall flow.
+  Future<RestoreResult> restore() async {
+    if (!_configured) {
+      return const RestoreResult.failure('RevenueCat not configured');
+    }
+    try {
+      final info = await Purchases.restorePurchases();
+      _onCustomerInfoUpdate(info);
+      if (info.entitlements.active.containsKey(proEntitlement)) {
+        return const RestoreResult.success(restoredPro: true);
+      }
+      return const RestoreResult.success(restoredPro: false);
+    } catch (e) {
+      return RestoreResult.failure(e.toString());
+    }
+  }
+
+  /// Refresh the cached CustomerInfo from the SDK. Useful after
+  /// returning from background (entitlement may have expired) or
+  /// when implementing pull-to-refresh on Profile.
+  Future<void> refreshCustomerInfo() async {
+    if (!_configured) return;
+    try {
+      final info = await Purchases.getCustomerInfo();
+      _onCustomerInfoUpdate(info);
+    } catch (e) {
+      debugPrint('SubscriptionManager.refreshCustomerInfo failed: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_configured) {
+      try {
+        Purchases.removeCustomerInfoUpdateListener(_onCustomerInfoUpdate);
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// Typed result envelopes — keep PaywallScreen free of platform error
+// translation.
+// ────────────────────────────────────────────────────────────────────
+
+enum PurchaseResultKind { success, cancelled, failure }
+
+enum PurchaseFailureReason {
+  notConfigured,
+  platformError,
+  entitlementNotGranted,
+  unknown,
+}
+
+class PurchaseResult {
+  final PurchaseResultKind kind;
+  final PurchaseFailureReason? failureReason;
+  final String? failureMessage;
+
+  const PurchaseResult._(this.kind, this.failureReason, this.failureMessage);
+
+  const PurchaseResult.success() : this._(PurchaseResultKind.success, null, null);
+  const PurchaseResult.cancelled()
+      : this._(PurchaseResultKind.cancelled, null, null);
+  const PurchaseResult.failure(
+    PurchaseFailureReason reason,
+    String message,
+  ) : this._(PurchaseResultKind.failure, reason, message);
+
+  bool get isSuccess => kind == PurchaseResultKind.success;
+  bool get isCancelled => kind == PurchaseResultKind.cancelled;
+  bool get isFailure => kind == PurchaseResultKind.failure;
+}
+
+class RestoreResult {
+  final bool ok;
+  final bool restoredPro;
+  final String? errorMessage;
+
+  const RestoreResult._(this.ok, this.restoredPro, this.errorMessage);
+
+  const RestoreResult.success({required bool restoredPro})
+      : this._(true, restoredPro, null);
+  const RestoreResult.failure(String message) : this._(false, false, message);
+}

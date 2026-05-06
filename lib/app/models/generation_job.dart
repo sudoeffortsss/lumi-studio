@@ -21,6 +21,7 @@ class GenerationJob {
     this.signedUrl,
     this.generationId,
     this.errorMessage,
+    this.paywallReason,
     this.isFavorite = false,
     List<ProductRecommendation>? recommendations,
   }) : recommendations = recommendations ?? [];
@@ -44,6 +45,14 @@ class GenerationJob {
   String? signedUrl;     // the after-image signed URL, filled on complete
   String? generationId;  // DB row id, filled on complete
   String? errorMessage;  // human-readable, filled on failed
+
+  /// When the failure was a 402 from /api/generate (entitlement gate
+  /// fired backend-side, e.g. because trial just exhausted on
+  /// another device), this carries the typed reason string from the
+  /// EntitlementReason enum (`needs_paywall`, `trial_exhausted`,
+  /// `usage_cap`). Null for any other failure type. FullLookScreen
+  /// uses this to push PaywallScreen instead of the generic error.
+  String? paywallReason;
   bool isFavorite;       // mirrors generations.is_favorite, toggled via API
   List<ProductRecommendation> recommendations; // product picks from templates.picks
 

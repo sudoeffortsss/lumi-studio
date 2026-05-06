@@ -19,6 +19,7 @@ from api.services.ai_painter import ai_painter
 from api.services.referral_manager import referral_manager
 from api.services.subscription_manager import subscription_manager
 from api.services.product_finder import product_finder
+from api.services import entitlement_manager
 
 
 app = FastAPI(title="beauty_persona API", version="0.1.0")
@@ -171,21 +172,29 @@ async def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
-    # VIP / credit gating. Skipped wholesale when BYPASS_CREDITS=true
-    # (pricing strategy still being finalised — every user generates
-    # for free, no deduct/refund accounting). Re-enable by flipping
-    # the env var back to false.
-    deducted_credit = False
-    is_vip = False
+    # Entitlement gate (post-2026-05-03 V1 model). Replaces the old
+    # free_credits + is_subscribed binary with the trial / subscribed
+    # / usage-cap state machine in entitlement_manager.
+    # BYPASS_CREDITS=true short-circuits ALL gating — kept as an
+    # explicit dev/staging escape hatch while paywall + ASC products
+    # are still being wired.
+    deducted_credit = False  # legacy referral path — unused under new gate
     if not settings.BYPASS_CREDITS:
-        is_vip = subscription_manager.check_status_local(user_id)
-        if not is_vip:
-            if not referral_manager.deduct_credit(user_id, amount=1):
-                raise HTTPException(
-                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail="Insufficient credits. Please subscribe or invite friends.",
-                )
-            deducted_credit = True
+        check = entitlement_manager.can_generate(user_id)
+        if not check.allowed:
+            # 402 with a machine-readable reason so the client can
+            # decide between paywall push (needs_paywall /
+            # trial_exhausted) and a soft "fair use" message
+            # (usage_cap).
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={
+                    "reason": check.reason,
+                    "trial_days_remaining": check.trial_days_remaining,
+                    "trial_gens_remaining": check.trial_gens_remaining,
+                    "period_gens_remaining": check.period_gens_remaining,
+                },
+            )
 
     try:
         ai_result = await ai_painter.generate(
@@ -252,6 +261,14 @@ async def generate_image(
                 is_favorite = bool((row.data or {}).get("is_favorite", False))
             except Exception:
                 pass
+
+        # Record the successful generation against the entitlement
+        # counter (trial OR usage-cap depending on subscription
+        # state). Only fires on success — failed generations do NOT
+        # burn quota. BYPASS_CREDITS skips this for parity with the
+        # bypassed gate above.
+        if not settings.BYPASS_CREDITS:
+            entitlement_manager.record_generation(user_id)
 
         return res_models.GenerateResponse(
             status="success",
@@ -360,6 +377,81 @@ def get_subscription_status(user: UserPayload = Depends(ensure_user_exists)):
 
 
 # ==================================================================
+# Entitlement — combined trial + subscription + usage-cap state.
+# Single source of truth the Flutter EntitlementStore polls/refreshes
+# after each generate, and on app foreground.
+# ==================================================================
+@app.get("/api/entitlement", tags=["Subscription"])
+def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
+    """Return the user's full gate state. Drives client-side UI:
+    paywall trigger position, "X gens left in trial" badges, "fair
+    use" copy when the usage cap is hit.
+
+    Always 200; the `allowed` field tells the client whether a
+    generate would currently succeed. Useful for pre-flight checks
+    that don't burn a Gemini call.
+    """
+    return entitlement_manager.get_state(user.id)
+
+
+@app.post("/api/webhooks/revenuecat", tags=["Subscription"])
+async def revenuecat_webhook(
+    payload: dict,
+    authorization: str = Header(default=""),
+):
+    """Receives RevenueCat subscription events. Configure in RC
+    Dashboard → Project Settings → Integrations → Webhook with:
+
+      URL: https://<your-cloud-run-host>/api/webhooks/revenuecat
+      Authorization header: <REVENUECAT_WEBHOOK_AUTH from api/.env>
+
+    Event spec: https://www.revenuecat.com/docs/webhooks
+    Body shape (what we read):
+        {
+          "event": {
+            "type": "INITIAL_PURCHASE" | "RENEWAL" | ...,
+            "app_user_id": "<supabase user uuid>",
+            "product_id": "lumi_monthly_999" | "lumi_yearly_5999",
+            "expiration_at_ms": 1735689600000  // ms epoch, may be null
+          }
+        }
+
+    Returns 200 even on unrecognized event types so RC stops
+    retrying. Logs the unknown type for later investigation.
+    """
+    expected_auth = settings.REVENUECAT_WEBHOOK_AUTH
+    if not expected_auth:
+        # Refusing to grant entitlements based on unauthenticated
+        # webhook calls. Set REVENUECAT_WEBHOOK_AUTH in api/.env
+        # before connecting the webhook in RC dashboard.
+        raise HTTPException(
+            status_code=503,
+            detail="Webhook auth not configured (REVENUECAT_WEBHOOK_AUTH unset)",
+        )
+    if authorization != expected_auth:
+        raise HTTPException(status_code=401, detail="Invalid webhook auth")
+
+    event = payload.get("event") or {}
+    event_type = event.get("type") or ""
+    user_id = event.get("app_user_id") or ""
+    product_id = event.get("product_id")
+    expiration_at_ms = event.get("expiration_at_ms")
+
+    if not user_id:
+        # Idempotent: malformed event swallowed, RC won't retry-storm.
+        print(f"⚠️ RC webhook missing app_user_id: {event}")
+        return {"status": "ignored", "reason": "missing app_user_id"}
+
+    entitlement_manager.apply_subscription_event(
+        user_id=user_id,
+        event_type=event_type,
+        product_id=product_id,
+        expiration_at_ms=expiration_at_ms,
+    )
+    return {"status": "ok", "event_type": event_type, "user_id": user_id}
+
+
+# ==================================================================
 # Profile — onboarding identity (display name + persistent selfie).
 # ==================================================================
 @app.get("/api/profile",
@@ -435,13 +527,76 @@ def update_display_name(
 # ==================================================================
 # Data — templates and products (admin / debug).
 # ==================================================================
-@app.get("/api/templates", tags=["Data"])
+@app.get("/api/templates",
+         response_model=res_models.LookBundlesResponse,
+         tags=["Data"])
 def get_templates(user: UserPayload = Depends(verify_token)):
+    """Return all renderable templates as LookBundles, shaped for the
+    Flutter client's LookBundle.fromJson contract.
+
+    Derives `is_primary` from archetype_bundles.primary_template_id
+    (γ cardinality: when an archetype owns >1 template, exactly one is
+    marked primary — the canonical one ResultScreen jumps to).
+
+    `image_asset` falls back to a derived local path
+    (`assets/looks/<id>.png`) when the DB row has no image_url; this
+    preserves the existing IPA-bundled image flow for the 10 V1 looks
+    while letting newly DB-added templates ship their image_url for
+    Image.network rendering on the client (see SmartLookImage helper).
+    """
+    db = supabase_admin or supabase
     try:
-        return (supabase_admin or supabase).table("templates").select("*").execute().data
+        templates = (
+            db.table("templates").select("*").execute().data or []
+        )
+        # Pull primary_template_id mapping in one query so we can derive
+        # is_primary per template without per-row N+1.
+        archetype_rows = (
+            db.table("archetype_bundles")
+            .select("id, primary_template_id")
+            .execute()
+            .data
+            or []
+        )
+        primary_ids = {
+            row["primary_template_id"]
+            for row in archetype_rows
+            if row.get("primary_template_id")
+        }
+
+        looks: list[res_models.LookBundleItem] = []
+        for row in templates:
+            tid = row["id"]
+            # Prefer DB-stored image_url (post-pipeline new templates);
+            # fall back to the V1 IPA-bundled local asset path.
+            img = row.get("image_url") or f"assets/looks/{tid}.png"
+            looks.append(
+                res_models.LookBundleItem(
+                    id=tid,
+                    archetype_id=row.get("archetype_id"),
+                    is_primary=tid in primary_ids,
+                    title=row.get("title") or row.get("display_name") or "",
+                    tagline=row.get("tagline") or "",
+                    image_asset=img,
+                    palette=[
+                        res_models.LookPaletteSwatch(**p)
+                        for p in (row.get("palette") or [])
+                    ],
+                    focus=[
+                        res_models.LookFocusRow(**f)
+                        for f in (row.get("focus") or [])
+                    ],
+                    picks=[
+                        res_models.LookProductPick(**pk)
+                        for pk in (row.get("picks") or [])
+                    ],
+                    ai_prompt=row.get("ai_prompt") or "",
+                )
+            )
+        return res_models.LookBundlesResponse(looks=looks)
     except Exception as e:
         print(f"Error fetching templates: {e}")
-        return []
+        return res_models.LookBundlesResponse(looks=[])
 
 
 @app.get("/api/products", tags=["Data"])
