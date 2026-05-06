@@ -59,6 +59,13 @@ class Lumi extends StatefulWidget {
   /// its 1.5s lifespan.
   final double blinkSpeed;
 
+  /// When false, suppresses the stardust orbit entirely — only the
+  /// FrostedMascot face renders. Defaults to true (the canonical
+  /// halo'd Lumi). Use sparingly: the orbit is part of Lumi's
+  /// identity. Reserved for dense layouts where the orbit would
+  /// crowd nearby controls.
+  final bool showHalo;
+
   const Lumi({
     super.key,
     this.size = 160,
@@ -73,6 +80,7 @@ class Lumi extends StatefulWidget {
     this.lockGaze = false,
     this.wink = false,
     this.blinkSpeed = 1.0,
+    this.showHalo = true,
   });
 
   @override
@@ -102,6 +110,33 @@ class _LumiState extends State<Lumi>
 
   @override
   Widget build(BuildContext context) {
+    final face = Center(
+      child: Transform.rotate(
+        angle: widget.tilt,
+        child: FrostedMascot(
+          size: widget.mascotSize,
+          ring: widget.ring,
+          gazeBias: widget.gazeBias,
+          reactiveShake: widget.reactiveShake,
+          reactiveNod: widget.reactiveNod,
+          gradientRadius: widget.gradientRadius,
+          lockGaze: widget.lockGaze,
+          wink: widget.wink,
+          blinkSpeed: widget.blinkSpeed,
+        ),
+      ),
+    );
+
+    // Halo-less variant for dense layouts. Skips both the stardust
+    // painter and the AnimatedBuilder rebuild loop.
+    if (!widget.showHalo) {
+      return SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: face,
+      );
+    }
+
     return SizedBox(
       width: widget.size,
       height: widget.size,
@@ -115,22 +150,7 @@ class _LumiState extends State<Lumi>
           ),
           child: child,
         ),
-        child: Center(
-          child: Transform.rotate(
-            angle: widget.tilt,
-            child: FrostedMascot(
-              size: widget.mascotSize,
-              ring: widget.ring,
-              gazeBias: widget.gazeBias,
-              reactiveShake: widget.reactiveShake,
-              reactiveNod: widget.reactiveNod,
-              gradientRadius: widget.gradientRadius,
-              lockGaze: widget.lockGaze,
-              wink: widget.wink,
-              blinkSpeed: widget.blinkSpeed,
-            ),
-          ),
-        ),
+        child: face,
       ),
     );
   }
