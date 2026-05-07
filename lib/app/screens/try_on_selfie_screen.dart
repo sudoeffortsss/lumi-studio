@@ -53,6 +53,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initCamera();
+    // Pull a fresh entitlement snapshot when the user lands on this
+    // screen — used to drive the "1 free try left" banner. Deferred
+    // to post-frame because EntitlementScope.of needs context.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      EntitlementScope.of(context).refresh();
+    });
   }
 
   /// Front-camera bring-up. Falls back to whatever's first available.
@@ -105,8 +112,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _errorMessage =
-            'Camera unavailable — check permissions in Settings.';
+        _errorMessage = 'Camera unavailable — check permissions in Settings.';
       });
     }
   }
@@ -162,8 +168,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     } on PlatformException catch (e) {
       debugPrint('try-on gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
-      setState(() => _errorMessage =
-          'Photo access denied — check Settings.');
+      setState(() => _errorMessage = 'Photo access denied — check Settings.');
     } catch (e) {
       debugPrint('try-on gallery pick failed: $e');
       if (!mounted) return;
@@ -288,150 +293,154 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final lookTitle = look?.title ?? '';
 
     return Scaffold(
-      body: EdgeFadeMask(child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const GlowBackdrop(glow: false),
+      body: EdgeFadeMask(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const GlowBackdrop(glow: false),
 
-          const Positioned(
-            top: 40,
-            right: -20,
-            child: Lumi(),
-          ),
+            const Positioned(top: 40, right: -20, child: Lumi()),
 
-          // Back to Gallery — the only way out without continuing.
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpace.md),
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: FrostedIconButton(
-                  icon: Icons.arrow_back_ios_new_rounded,
-                  iconColor: brand.ink,
-                  iconSize: 16,
-                  onTap: () => Navigator.of(context).maybePop(),
+            // Back to Gallery — the only way out without continuing.
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: FrostedIconButton(
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    iconColor: brand.ink,
+                    iconSize: 16,
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
                 ),
               ),
             ),
-          ),
 
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Drop the headline block slightly so it breathes away
-                  // from the top chrome + mascot and reads less cramped.
-                  const SizedBox(height: 78),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 280),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'TRY ON',
-                            style: GoogleFonts.urbanist(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w300,
-                              color: brand.inkSoft.withValues(alpha: 0.78),
-                              height: 1.1,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          if (lookTitle.isNotEmpty)
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.xl,
+                  AppSpace.lg,
+                  AppSpace.xl,
+                  AppSpace.lg,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Drop the headline block slightly so it breathes away
+                    // from the top chrome + mascot and reads less cramped.
+                    const SizedBox(height: 78),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             Text(
-                              lookTitle,
-                              style: GoogleFonts.playfairDisplay(
-                                color: Colors.black.withValues(alpha: 0.9),
-                                fontSize: 30,
-                                fontWeight: FontWeight.w900,
-                                fontStyle: FontStyle.italic,
-                                height: 1.15,
+                              'TRY ON',
+                              style: GoogleFonts.urbanist(
+                                fontSize: 36,
+                                fontWeight: FontWeight.w300,
+                                color: brand.inkSoft.withValues(alpha: 0.78),
+                                height: 1.1,
                                 letterSpacing: -0.4,
                               ),
                             ),
-                        ],
+                            const SizedBox(height: 10),
+                            if (lookTitle.isNotEmpty)
+                              Text(
+                                lookTitle,
+                                style: GoogleFonts.playfairDisplay(
+                                  color: Colors.black.withValues(alpha: 0.9),
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w900,
+                                  fontStyle: FontStyle.italic,
+                                  height: 1.15,
+                                  letterSpacing: -0.4,
+                                ),
+                              ),
+                            const _LastTrialCreditBanner(),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpace.xl),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 280),
-                        child: AspectRatio(
-                          aspectRatio: 3 / 4,
-                          child: _SelfiePreview(
-                            camera: _camera,
-                            initializing: _initializing,
-                            captured: _picked,
-                            uploading: _busy,
-                            onTapWhenIdle: _capture,
+                    const SizedBox(height: AppSpace.xl),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 280),
+                          child: AspectRatio(
+                            aspectRatio: 3 / 4,
+                            child: _SelfiePreview(
+                              camera: _camera,
+                              initializing: _initializing,
+                              captured: _picked,
+                              uploading: _busy,
+                              onTapWhenIdle: _capture,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (_errorMessage != null) ...[
-                    const SizedBox(height: AppSpace.sm),
-                    Center(
-                      child: Text(
-                        _errorMessage!,
-                        textAlign: TextAlign.center,
-                        style: AppText.label().copyWith(color: brand.error),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: AppSpace.sm),
+                      Center(
+                        child: Text(
+                          _errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: AppText.label().copyWith(color: brand.error),
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: AppSpace.xl),
+                    Center(
+                      child: hasImage
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GlassChip(
+                                  icon: Icons.refresh_rounded,
+                                  enabled: !_busy,
+                                  onTap: _retake,
+                                ),
+                                const SizedBox(width: AppSpace.lg),
+                                GlassChip(
+                                  icon: Icons.arrow_forward_rounded,
+                                  enabled: canContinue,
+                                  onTap: _continue,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GlassChip(
+                                  icon: Icons.photo_library_rounded,
+                                  enabled: !_busy,
+                                  onTap: _pickFromGallery,
+                                ),
+                                const SizedBox(width: AppSpace.lg),
+                                GlassChip(
+                                  icon: Icons.photo_camera_rounded,
+                                  enabled:
+                                      _camera != null &&
+                                      !_initializing &&
+                                      !_busy,
+                                  onTap: _capture,
+                                ),
+                              ],
+                            ),
                     ),
                   ],
-                  const SizedBox(height: AppSpace.xl),
-                  Center(
-                    child: hasImage
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GlassChip(
-                                icon: Icons.refresh_rounded,
-                                enabled: !_busy,
-                                onTap: _retake,
-                              ),
-                              const SizedBox(width: AppSpace.lg),
-                              GlassChip(
-                                icon: Icons.arrow_forward_rounded,
-                                enabled: canContinue,
-                                onTap: _continue,
-                              ),
-                            ],
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GlassChip(
-                                icon: Icons.photo_library_rounded,
-                                enabled: !_busy,
-                                onTap: _pickFromGallery,
-                              ),
-                              const SizedBox(width: AppSpace.lg),
-                              GlassChip(
-                                icon: Icons.photo_camera_rounded,
-                                enabled: _camera != null &&
-                                    !_initializing &&
-                                    !_busy,
-                                onTap: _capture,
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ],
-      )),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -483,8 +492,7 @@ class _SelfiePreview extends StatelessWidget {
                   height: 28,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.0,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(brand.accent),
+                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
                 ),
               ),
@@ -497,8 +505,7 @@ class _SelfiePreview extends StatelessWidget {
                   height: 34,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.4,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(brand.accent),
+                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
                 ),
               ),
@@ -526,6 +533,68 @@ class _MirroredCameraPreview extends StatelessWidget {
           width: preview.height,
           height: preview.width,
           child: CameraPreview(controller),
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtle "1 free try left" banner. Renders only when the user is
+/// inside their trial window AND about to consume the last allowed
+/// generation (`trialGensRemaining == 1`). Pro users and exhausted
+/// users see nothing here — the paywall takes over for them.
+///
+/// Surfaced on TryOnSelfieScreen because that is the user's last
+/// commit point before /api/generate fires; warning earlier (gallery
+/// tile, onboarding) would either nag or break the "no paywall talk
+/// during onboarding" rule. Non-blocking by design — the user has
+/// already pressed Try this look; an extra dialog here would feel
+/// paternalistic. Banner observes EntitlementScope and rebuilds
+/// automatically when the count changes (e.g. between two retries
+/// in the same session).
+class _LastTrialCreditBanner extends StatelessWidget {
+  const _LastTrialCreditBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final entitlement = EntitlementScope.of(context);
+    if (entitlement.isPro) return const SizedBox.shrink();
+    if (entitlement.reason != EntitlementReason.trial) {
+      return const SizedBox.shrink();
+    }
+    final remaining = entitlement.trialGensRemaining;
+    if (remaining != 1) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.sm,
+          vertical: 8,
+        ),
+        decoration: BoxDecoration(
+          color: brand.accentHi.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(
+            color: brand.accentHi.withValues(alpha: 0.55),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_awesome_rounded, size: 14, color: brand.deepAccent),
+            const SizedBox(width: 6),
+            Text(
+              '1 free try left — make it count',
+              style: GoogleFonts.urbanist(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+                color: brand.deepAccent,
+              ),
+            ),
+          ],
         ),
       ),
     );

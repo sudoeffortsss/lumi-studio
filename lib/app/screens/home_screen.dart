@@ -82,49 +82,67 @@ class _HomeScreenState extends State<HomeScreen>
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                        AppSpace.xl,
-                        MediaQuery.of(context).padding.top + AppSpace.md,
-                        AppSpace.xl,
-                        0),
+                      AppSpace.xl,
+                      MediaQuery.of(context).padding.top + AppSpace.md,
+                      AppSpace.xl,
+                      0,
+                    ),
                     child: _Header(displayName: profile.displayName),
                   ),
                 ),
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                        AppSpace.xl, AppSpace.lg, AppSpace.xl, 0),
+                      AppSpace.xl,
+                      AppSpace.lg,
+                      AppSpace.xl,
+                      0,
+                    ),
                     child: _BigHeadline(),
                   ),
                 ),
                 if (latest == null) ...[
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(AppSpace.xl,
-                          AppSpace.lg, AppSpace.xl, AppSpace.md),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpace.xl,
+                        AppSpace.lg,
+                        AppSpace.xl,
+                        AppSpace.md,
+                      ),
                       child: _EmptyHero(onStart: () => _openQuiz(context)),
                     ),
                   ),
                 ] else if (today != null) ...[
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(AppSpace.xl,
-                          AppSpace.lg, AppSpace.xl, AppSpace.md),
-                      child: _TodaysLookCard(
-                        look: today,
-                        // Tap-through routes to the same try-on
-                        // capture flow Gallery uses — user lands in
-                        // a viewfinder, snaps a selfie, the look's
-                        // template id drives Gemini, then FullLook
-                        // reveals the result. Same path keeps the
-                        // mental model uniform: every "try this
-                        // look" intent flows through one screen.
-                        onTryOn: () => _openTryOnForBundle(
-                            context, today.id),
-                      ).animate().fadeIn(duration: 320.ms).slideY(
-                          begin: 0.04,
-                          end: 0,
-                          duration: 320.ms,
-                          curve: Curves.easeOut),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpace.xl,
+                        AppSpace.lg,
+                        AppSpace.xl,
+                        AppSpace.md,
+                      ),
+                      child:
+                          _TodaysLookCard(
+                                look: today,
+                                // Tap-through routes to the same try-on
+                                // capture flow Gallery uses — user lands in
+                                // a viewfinder, snaps a selfie, the look's
+                                // template id drives Gemini, then FullLook
+                                // reveals the result. Same path keeps the
+                                // mental model uniform: every "try this
+                                // look" intent flows through one screen.
+                                onTryOn: () =>
+                                    _openTryOnForBundle(context, today.id),
+                              )
+                              .animate()
+                              .fadeIn(duration: 320.ms)
+                              .slideY(
+                                begin: 0.04,
+                                end: 0,
+                                duration: 320.ms,
+                                curve: Curves.easeOut,
+                              ),
                     ),
                   ),
                 ],
@@ -149,9 +167,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _openQuiz(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const QuizScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const QuizScreen()));
   }
 
   /// Open the per-template try-on capture screen for a Today's
@@ -184,12 +202,7 @@ class _Header extends StatelessWidget {
     // so release builds tree-shake the GestureDetector entirely; the
     // mascot ships as a passive visual element to end users with zero
     // chance of an accidental reset.
-    const lumi = Lumi(
-      size: 80,
-      mascotSize: 65,
-      dotStride: 2,
-      tilt: -0.06,
-    );
+    const lumi = Lumi(size: 80, mascotSize: 65, dotStride: 2, tilt: -0.06);
     final Widget lumiSlot = kReleaseMode
         ? lumi
         : GestureDetector(
@@ -222,10 +235,7 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 name,
-                style: AppText.title().copyWith(
-                  fontSize: 22,
-                  height: 1.2,
-                ),
+                style: AppText.title().copyWith(fontSize: 22, height: 1.2),
               ),
             ],
           ),
@@ -252,10 +262,11 @@ class _BigHeadline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = AppText.display().copyWith(
+    final base = GoogleFonts.urbanist(
       fontSize: 36,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w300,
       height: 1.1,
+      letterSpacing: -0.4,
     );
     return Text.rich(
       TextSpan(
@@ -290,10 +301,7 @@ class _BigHeadline extends StatelessWidget {
 class _TodaysLookCard extends StatelessWidget {
   final LookBundle look;
   final VoidCallback onTryOn;
-  const _TodaysLookCard({
-    required this.look,
-    required this.onTryOn,
-  });
+  const _TodaysLookCard({required this.look, required this.onTryOn});
 
   @override
   Widget build(BuildContext context) {
@@ -308,7 +316,11 @@ class _TodaysLookCard extends StatelessWidget {
       // visual material into "another lens" the eye has to parse.
       child: Container(
         padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl, AppSpace.xl, AppSpace.xl, AppSpace.lg),
+          AppSpace.xl,
+          AppSpace.xl,
+          AppSpace.xl,
+          AppSpace.lg,
+        ),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -423,7 +435,11 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.sm),
+        AppSpace.xl,
+        AppSpace.lg,
+        AppSpace.xl,
+        AppSpace.sm,
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -522,8 +538,11 @@ class _RecentCreationsStrip extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 2),
-                      Icon(Icons.arrow_forward_rounded,
-                          color: brand.accent, size: 14),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        color: brand.accent,
+                        size: 14,
+                      ),
                     ],
                   ),
                 ),
@@ -535,10 +554,8 @@ class _RecentCreationsStrip extends StatelessWidget {
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
             itemCount: preview.length,
-            separatorBuilder: (_, _) =>
-                const SizedBox(width: AppSpace.sm),
-            itemBuilder: (context, i) =>
-                _CreationThumb(item: preview[i]),
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
+            itemBuilder: (context, i) => _CreationThumb(item: preview[i]),
           ),
         ),
       ],
@@ -611,8 +628,9 @@ class _CreationThumbState extends State<_CreationThumb> {
                     progress == null ? child : const SizedBox.expand(),
                 errorBuilder: (_, err, _) {
                   debugPrint(
-                      '[_CreationThumb] image load failed for '
-                      '${widget.item.id}: $err — refreshing history');
+                    '[_CreationThumb] image load failed for '
+                    '${widget.item.id}: $err — refreshing history',
+                  );
                   _onLoadFailed();
                   return const SizedBox.expand();
                 },
@@ -625,10 +643,7 @@ class _CreationThumbState extends State<_CreationThumb> {
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         stops: [0.55, 1.0],
-                        colors: [
-                          Color(0x00000000),
-                          Color(0x55000000),
-                        ],
+                        colors: [Color(0x00000000), Color(0x55000000)],
                       ),
                     ),
                   ),
@@ -659,7 +674,11 @@ class _CreationThumbState extends State<_CreationThumb> {
 /// `gaplessPlayback: true` so re-displays (URL unchanged) keep the
 /// previous bitmap on screen during reload.
 Widget fadeInImageFrame(
-    BuildContext _, Widget child, int? frame, bool wasSync) {
+  BuildContext _,
+  Widget child,
+  int? frame,
+  bool wasSync,
+) {
   if (wasSync) return child;
   return AnimatedOpacity(
     opacity: frame == null ? 0 : 1,
@@ -755,8 +774,10 @@ class _ProductCard extends StatelessWidget {
                           gaplessPlayback: true,
                           frameBuilder: fadeInImageFrame,
                           errorBuilder: (_, err, _) {
-                            debugPrint('img ERROR ${item.id} '
-                                'url=${item.imageUrl} err=$err');
+                            debugPrint(
+                              'img ERROR ${item.id} '
+                              'url=${item.imageUrl} err=$err',
+                            );
                             return Center(
                               child: Icon(
                                 Icons.broken_image_outlined,

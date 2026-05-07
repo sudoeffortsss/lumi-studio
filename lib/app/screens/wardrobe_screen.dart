@@ -6,6 +6,7 @@ import '../models/generation_item.dart';
 import '../state/generations_store.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glow_backdrop.dart';
+import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
 
@@ -17,9 +18,8 @@ import 'full_look_screen.dart';
 /// first. Tap a tile → push [FullLookScreen] with the historical
 /// item bound, so the user lands on the same canonical look-detail
 /// surface they saw post-quiz / post-tryon (palette, focus, picks,
-/// Compare, Save, Share). Long-press → delete confirmation; we
-/// deliberately keep the destructive action *off* FullLook so the
-/// chrome stays identical between fresh and historical viewings.
+/// Compare, Save, Share). Heart / delete affordances live directly on
+/// each thumbnail so library management stays local to this portfolio.
 ///
 /// Empty state: a frosted hint card pointing the user back to
 /// Gallery so they can try their first look. The Wardrobe tab
@@ -57,10 +57,11 @@ class _WardrobeScreenState extends State<WardrobeScreen>
             top: false,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                  AppSpace.xl,
-                  MediaQuery.of(context).padding.top + AppSpace.md,
-                  AppSpace.xl,
-                  0),
+                AppSpace.xl,
+                MediaQuery.of(context).padding.top + AppSpace.md,
+                AppSpace.xl,
+                0,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -130,16 +131,15 @@ class _CreationGrid extends StatelessWidget {
 class _CreationCell extends StatefulWidget {
   final GenerationItem item;
   final Duration animationDelay;
-  const _CreationCell({
-    required this.item,
-    required this.animationDelay,
-  });
+  const _CreationCell({required this.item, required this.animationDelay});
 
   @override
   State<_CreationCell> createState() => _CreationCellState();
 }
 
 class _CreationCellState extends State<_CreationCell> {
+  final PinnedImage _imagePin = PinnedImage();
+
   /// Bounded retry counter — same negative-cache fix as
   /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
   /// Image.network keys its cache by URL; a failed load sticks the
@@ -149,6 +149,42 @@ class _CreationCellState extends State<_CreationCell> {
   /// is genuinely broken.
   int _retryCount = 0;
   static const int _maxRetries = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _imagePin.pin(widget.item.imageUrl);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _precacheThumb();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CreationCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.imageUrl == widget.item.imageUrl) return;
+    _retryCount = 0;
+    _imagePin.pin(widget.item.imageUrl);
+    _precacheThumb();
+  }
+
+  @override
+  void dispose() {
+    _imagePin.unpin();
+    super.dispose();
+  }
+
+  void _precacheThumb() {
+    if (widget.item.imageUrl.isEmpty) return;
+    precacheImage(
+      NetworkImage(widget.item.imageUrl),
+      context,
+      onError: (_, _) {},
+    );
+  }
 
   void _onLoadFailed() {
     if (_retryCount >= _maxRetries) return;
@@ -196,15 +232,27 @@ class _CreationCellState extends State<_CreationCell> {
       );
       return;
     }
-    debugPrint('[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${widget.item.id})');
+    debugPrint(
+      '[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${widget.item.id})',
+    );
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => FullLookScreen(
-          lookBundleId: bundleId,
-          historicalItem: widget.item,
-        ),
+        builder: (_) =>
+            FullLookScreen(lookBundleId: bundleId, historicalItem: widget.item),
       ),
     );
+  }
+
+  Future<void> _toggleFavorite(BuildContext context) async {
+    final store = GenerationsScope.of(context);
+    try {
+      await store.toggleHistoryFavorite(widget.item.id);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
+    }
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
@@ -244,77 +292,115 @@ class _CreationCellState extends State<_CreationCell> {
   @override
   Widget build(BuildContext context) {
     return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: () => _open(context),
-        onLongPress: () => _confirmDelete(context),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Cream placeholder — same colour as Before fallback so
-              // a slow / failed network fetch doesn't read as broken.
-              const ColoredBox(color: Color(0xFFEFE9E0)),
-              Image.network(
-                widget.item.imageUrl,
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, -0.4),
-                gaplessPlayback: true,
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : const SizedBox.expand(),
-                errorBuilder: (_, err, _) {
-                  debugPrint(
-                      '[_CreationCell] image load failed for '
-                      '${widget.item.id}: $err — refreshing history');
-                  _onLoadFailed();
-                  return const SizedBox.expand();
-                },
-              ),
-              // Bottom vignette for the bookmark icon legibility +
-              // future caption affordance.
-              const Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0.55, 1.0],
-                        colors: [
-                          Color(0x00000000),
-                          Color(0x55000000),
-                        ],
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => _open(context),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Cream placeholder — same colour as Before fallback so
+                  // a slow / failed network fetch doesn't read as broken.
+                  const ColoredBox(color: Color(0xFFEFE9E0)),
+                  Image.network(
+                    widget.item.imageUrl,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.4),
+                    gaplessPlayback: true,
+                    loadingBuilder: (_, child, progress) =>
+                        progress == null ? child : const SizedBox.expand(),
+                    errorBuilder: (_, err, _) {
+                      debugPrint(
+                        '[_CreationCell] image load failed for '
+                        '${widget.item.id}: $err — refreshing history',
+                      );
+                      _onLoadFailed();
+                      return const SizedBox.expand();
+                    },
+                  ),
+                  // Bottom vignette for the bookmark icon legibility +
+                  // future caption affordance.
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.55, 1.0],
+                            colors: [Color(0x00000000), Color(0x55000000)],
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              if (widget.item.isFavorite)
-                const Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Icon(
-                    Icons.bookmark_rounded,
-                    size: 20,
-                    color: Colors.white,
-                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                  if (widget.item.isFavorite)
+                    Positioned(
+                      left: 2,
+                      bottom: 2,
+                      child: _CreationIconButton(
+                        icon: Icons.favorite_rounded,
+                        iconSize: 18,
+                        onTap: () => _toggleFavorite(context),
+                      ),
+                    ),
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: _CreationIconButton(
+                      icon: Icons.close_rounded,
+                      iconSize: 20,
+                      onTap: () => _confirmDelete(context),
+                    ),
                   ),
-                ),
+                ],
+              ),
+            ),
+          ),
+        )
+        .animate(delay: widget.animationDelay)
+        .fadeIn(duration: 320.ms)
+        .slideY(begin: 0.06, end: 0, duration: 320.ms, curve: Curves.easeOut);
+  }
+}
+
+class _CreationIconButton extends StatelessWidget {
+  final IconData icon;
+  final double iconSize;
+  final VoidCallback onTap;
+
+  const _CreationIconButton({
+    required this.icon,
+    required this.iconSize,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: Center(
+          child: Icon(
+            icon,
+            size: iconSize,
+            color: Colors.white,
+            shadows: const [
+              Shadow(
+                blurRadius: 8,
+                color: Colors.black54,
+                offset: Offset(0, 1),
+              ),
             ],
           ),
         ),
       ),
-    )
-        .animate(delay: widget.animationDelay)
-        .fadeIn(duration: 320.ms)
-        .slideY(
-          begin: 0.06,
-          end: 0,
-          duration: 320.ms,
-          curve: Curves.easeOut,
-        );
+    );
   }
 }
 
@@ -331,8 +417,7 @@ class _EmptyWardrobe extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.collections_outlined,
-                size: 56, color: brand.accent),
+            Icon(Icons.collections_outlined, size: 56, color: brand.accent),
             const SizedBox(height: AppSpace.md),
             Text('No creations yet', style: AppText.subtitle()),
             const SizedBox(height: AppSpace.xs),

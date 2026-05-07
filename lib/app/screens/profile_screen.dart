@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -16,6 +18,7 @@ import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/dev_only.dart';
+import '../ui/page_indicator.dart';
 import '../ui/pinned_image.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
@@ -28,7 +31,7 @@ import 'try_on_selfie_screen.dart';
 /// Composition (top → bottom):
 ///
 ///   1. **Identity card** — onboarding selfie + name + archetype
-///      title in Playfair-italic-accentHi (signature beat). The
+///      title in Playfair italic. The
 ///      archetype is *who you are in this app*, so it gets the
 ///      hero typography.
 ///
@@ -101,38 +104,52 @@ class _ProfileScreenState extends State<ProfileScreen>
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xl, 0, AppSpace.xl, 0),
-                    child: _IdentityBlock(
-                      displayName: profile.displayName,
-                      selfiePath: profile.onboardingSelfiePath,
-                      latest: latest,
-                    )
-                        .animate()
-                        .fadeIn(duration: 360.ms)
-                        .slideY(
-                            begin: 0.04,
-                            end: 0,
-                            duration: 360.ms,
-                            curve: Curves.easeOut),
+                      AppSpace.xl,
+                      0,
+                      AppSpace.xl,
+                      0,
+                    ),
+                    child:
+                        _IdentityBlock(
+                              displayName: profile.displayName,
+                              selfiePath: profile.onboardingSelfiePath,
+                              latest: latest,
+                            )
+                            .animate()
+                            .fadeIn(duration: 360.ms)
+                            .slideY(
+                              begin: 0.04,
+                              end: 0,
+                              duration: 360.ms,
+                              curve: Curves.easeOut,
+                            ),
                   ),
                 ),
                 if (latest != null) ...[
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
-                          AppSpace.xl, AppSpace.xl, AppSpace.xl, 0),
-                      child: DimensionRings(result: latest)
-                          .animate()
-                          .fadeIn(delay: 80.ms, duration: 360.ms),
+                        AppSpace.xl,
+                        AppSpace.xl,
+                        AppSpace.xl,
+                        0,
+                      ),
+                      child: DimensionRings(
+                        result: latest,
+                      ).animate().fadeIn(delay: 80.ms, duration: 360.ms),
                     ),
                   ),
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
-                          AppSpace.xl, AppSpace.lg, AppSpace.xl, 0),
-                      child: _AboutYouCard(archetypeId: latest.archetypeId)
-                          .animate()
-                          .fadeIn(delay: 140.ms, duration: 360.ms),
+                        AppSpace.xl,
+                        AppSpace.lg,
+                        AppSpace.xl,
+                        0,
+                      ),
+                      child: _AboutYouCard(
+                        archetypeId: latest.archetypeId,
+                      ).animate().fadeIn(delay: 140.ms, duration: 360.ms),
                     ),
                   ),
                   SliverToBoxAdapter(
@@ -144,7 +161,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
-                          AppSpace.xl, AppSpace.xl, AppSpace.xl, 0),
+                        AppSpace.xl,
+                        AppSpace.xl,
+                        AppSpace.xl,
+                        0,
+                      ),
                       child: _NoPersonaYet(),
                     ),
                   ),
@@ -164,7 +185,11 @@ class _ProfileScreenState extends State<ProfileScreen>
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
-                  AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+                AppSpace.lg,
+                AppSpace.sm,
+                AppSpace.lg,
+                0,
+              ),
               child: Align(
                 alignment: Alignment.topRight,
                 child: GlassChip(
@@ -204,7 +229,11 @@ class _ProfileScreenState extends State<ProfileScreen>
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.lg),
+            AppSpace.lg,
+            AppSpace.md,
+            AppSpace.lg,
+            AppSpace.lg,
+          ),
           child: SolidCard(
             padding: EdgeInsets.zero,
             child: Column(
@@ -212,7 +241,11 @@ class _ProfileScreenState extends State<ProfileScreen>
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                      AppSpace.lg, AppSpace.lg, AppSpace.lg, AppSpace.sm),
+                    AppSpace.lg,
+                    AppSpace.lg,
+                    AppSpace.lg,
+                    AppSpace.sm,
+                  ),
                   child: Row(
                     children: [
                       Text('SETTINGS', style: AppText.eyebrow()),
@@ -301,7 +334,11 @@ class _ProfileScreenState extends State<ProfileScreen>
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.lg),
+            AppSpace.lg,
+            AppSpace.md,
+            AppSpace.lg,
+            AppSpace.lg,
+          ),
           child: SolidCard(
             padding: const EdgeInsets.all(AppSpace.xl),
             child: Column(
@@ -332,8 +369,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                     onPressed: () => Navigator.of(ctx).pop(),
                     child: Text(
                       'Close',
-                      style: AppText.labelStrong()
-                          .copyWith(color: brand.inkSoft),
+                      style: AppText.labelStrong().copyWith(
+                        color: brand.inkSoft,
+                      ),
                     ),
                   ),
                 ),
@@ -460,8 +498,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final name = (widget.displayName != null &&
-            widget.displayName!.isNotEmpty)
+    final name = (widget.displayName != null && widget.displayName!.isNotEmpty)
         ? widget.displayName!
         : 'there';
     final bundle = widget.latest != null
@@ -483,9 +520,9 @@ class _IdentityBlockState extends State<_IdentityBlock> {
           ),
         ),
         const SizedBox(height: AppSpace.xs),
-        // The "one line" identity moment — archetype title in the
-        // signature Playfair italic accentHi treatment used on the
-        // splash wordmark + name-input greeting.
+        // The "one line" identity moment — archetype title in
+        // Playfair italic, with ink color so it reads as identity text
+        // rather than an orange accent label.
         FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
@@ -494,7 +531,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
             softWrap: false,
             textAlign: TextAlign.center,
             style: GoogleFonts.playfairDisplay(
-              color: brand.accentHi,
+              color: brand.ink,
               fontSize: 32,
               fontWeight: FontWeight.w900,
               fontStyle: FontStyle.italic,
@@ -585,10 +622,8 @@ class _AboutYouCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final about = ArchetypeScope.of(context)
-            .bundle(archetypeId)
-            ?.aboutYou ??
-        '';
+    final about =
+        ArchetypeScope.of(context).bundle(archetypeId)?.aboutYou ?? '';
     if (about.isEmpty) return const SizedBox.shrink();
     return FrostedCard(
       child: Column(
@@ -654,7 +689,9 @@ class _SettingsRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.md),
         child: Padding(
           padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.lg, vertical: AppSpace.md),
+            horizontal: AppSpace.lg,
+            vertical: AppSpace.md,
+          ),
           child: Row(
             children: [
               Icon(icon, size: 20, color: brand.inkSoft),
@@ -669,8 +706,7 @@ class _SettingsRow extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(Icons.chevron_right_rounded,
-                  size: 18, color: brand.inkSoft),
+              Icon(Icons.chevron_right_rounded, size: 18, color: brand.inkSoft),
             ],
           ),
         ),
@@ -686,10 +722,7 @@ class _SettingsDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-      child: Container(
-        height: 0.5,
-        color: brand.ink.withValues(alpha: 0.08),
-      ),
+      child: Container(height: 0.5, color: brand.ink.withValues(alpha: 0.08)),
     );
   }
 }
@@ -699,14 +732,13 @@ class _SettingsDivider extends StatelessWidget {
 // no longer renders the user's generation history — the Wardrobe
 // tab owns that now (2-col grid + same bottom-sheet viewer).
 
-
 // ── Personas Explorer ─────────────────────────────────────────────
 
 /// Horizontal-scrolling strip of all 8 PSR archetypes. Lives below
 /// About You on the Profile tab. The user's own archetype is hoisted
-/// to position 0; the remaining 7 are discovery surface. Tap any
-/// chip → bottom-sheet with archetype title, aboutYou, and signature
-/// look thumbnails that deep-link to TryOnSelfieScreen.
+/// to position 0; the remaining 7 are discovery surface. Each card
+/// uses the archetype's primary look as a thumbnail, then opens a
+/// bottom-sheet with archetype copy + signature looks.
 class _PersonasExplorer extends StatelessWidget {
   final String yourArchetypeId;
   const _PersonasExplorer({required this.yourArchetypeId});
@@ -727,18 +759,22 @@ class _PersonasExplorer extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.sm),
+            AppSpace.xl,
+            AppSpace.lg,
+            AppSpace.xl,
+            AppSpace.sm,
+          ),
           child: Text('BEAUTY PERSONAS', style: AppText.eyebrow()),
         ),
         SizedBox(
-          height: 108,
+          height: 232,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
             itemCount: ordered.length,
             separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
-            itemBuilder: (context, i) => _PersonaChip(
+            itemBuilder: (context, i) => _PersonaCard(
               bundle: ordered[i],
               isYou: ordered[i].id == yourArchetypeId,
             ),
@@ -749,59 +785,161 @@ class _PersonasExplorer extends StatelessWidget {
   }
 }
 
-class _PersonaChip extends StatelessWidget {
+class _PersonaCard extends StatelessWidget {
   final ArchetypeBundle bundle;
   final bool isYou;
-  const _PersonaChip({required this.bundle, required this.isYou});
+  const _PersonaCard({required this.bundle, required this.isYou});
 
   @override
   Widget build(BuildContext context) {
-    // Same chrome as Home's RECENT PRODUCTS card — `brand.ink @ 0.33`
-    // fill + `Colors.white @ 0.22` hairline border + `AppRadius.sm`
-    // corners — so the two surfaces read as one frosted-card family.
-    // No image / no plate (2026-04-29: thumbnails not needed
-    // here), just title + subtitle stacked on the dark translucent body.
+    final look = LookBundleScope.of(context).primaryBundleFor(bundle.id);
+
     return GestureDetector(
       onTap: () => _openDetail(context),
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 160,
+        width: 176,
         child: Container(
-          padding: const EdgeInsets.all(AppSpace.md),
           decoration: BoxDecoration(
-            color: brand.ink.withValues(alpha: 0.33),
-            borderRadius: BorderRadius.circular(AppRadius.sm),
+            color: Colors.white.withValues(alpha: 0.86),
+            borderRadius: BorderRadius.circular(AppRadius.md),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.22),
-              width: 0.5,
+              color: Colors.white.withValues(alpha: 0.7),
+              width: 0.8,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: brand.ink.withValues(alpha: 0.08),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              Text(
-                bundle.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.playfairDisplay(
-                  color: Colors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  fontStyle: FontStyle.italic,
-                  height: 1.05,
-                  letterSpacing: -0.3,
+              if (look != null)
+                SmartLookImage(
+                  look.imageAsset,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                )
+              else
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [brand.accentHi, brand.accent],
+                    ),
+                  ),
+                ),
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.58, 1],
+                        colors: [Color(0x00000000), Color(0x55000000)],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: AppSpace.md),
-              Text(
-                bundle.subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.label().copyWith(
-                  color: Colors.white.withValues(alpha: 0.68),
-                  height: 1.3,
+              if (isYou)
+                Positioned(
+                  top: AppSpace.sm,
+                  right: AppSpace.sm,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [brand.accentHi, brand.accent],
+                      ),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      boxShadow: [
+                        BoxShadow(
+                          color: brand.accent.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpace.sm,
+                        vertical: AppSpace.xxs,
+                      ),
+                      child: Text(
+                        'YOU',
+                        style: AppText.eyebrow().copyWith(
+                          color: Colors.white,
+                          fontSize: 9,
+                          letterSpacing: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 68,
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.38),
+                        border: Border(
+                          top: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.42),
+                            width: 0.6,
+                          ),
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpace.md,
+                          AppSpace.xs,
+                          AppSpace.md,
+                          AppSpace.xs,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              bundle.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.playfairDisplay(
+                                color: brand.ink,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                fontStyle: FontStyle.italic,
+                                height: 1.05,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpace.xxs),
+                            Text(
+                              bundle.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.label().copyWith(
+                                color: brand.ink.withValues(alpha: 0.72),
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -831,7 +969,7 @@ class _PersonaDetailSheet extends StatelessWidget {
     final lookRepo = LookBundleScope.of(context);
     final looks = lookRepo.bundlesForArchetype(bundle.id);
     return DraggableScrollableSheet(
-      initialChildSize: 0.7,
+      initialChildSize: 0.92,
       minChildSize: 0.4,
       maxChildSize: 0.92,
       expand: false,
@@ -860,7 +998,7 @@ class _PersonaDetailSheet extends StatelessWidget {
                 Text(
                   bundle.title,
                   style: GoogleFonts.playfairDisplay(
-                    color: brand.accentHi,
+                    color: brand.ink,
                     fontSize: 32,
                     fontWeight: FontWeight.w900,
                     fontStyle: FontStyle.italic,
@@ -893,15 +1031,7 @@ class _PersonaDetailSheet extends StatelessWidget {
                     style: AppText.eyebrow().copyWith(color: brand.accentHi),
                   ),
                   const SizedBox(height: AppSpace.sm),
-                  Row(
-                    children: [
-                      for (var i = 0; i < looks.length; i++) ...[
-                        Expanded(child: _PersonaLookTile(look: looks[i])),
-                        if (i < looks.length - 1)
-                          const SizedBox(width: AppSpace.sm),
-                      ],
-                    ],
-                  ),
+                  _PersonaLookCarousel(looks: looks),
                 ],
                 const SizedBox(height: AppSpace.lg),
                 Align(
@@ -910,8 +1040,9 @@ class _PersonaDetailSheet extends StatelessWidget {
                     onPressed: () => Navigator.of(sheetCtx).pop(),
                     child: Text(
                       'Close',
-                      style: AppText.labelStrong()
-                          .copyWith(color: brand.inkSoft),
+                      style: AppText.labelStrong().copyWith(
+                        color: brand.inkSoft,
+                      ),
                     ),
                   ),
                 ),
@@ -920,6 +1051,54 @@ class _PersonaDetailSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PersonaLookCarousel extends StatefulWidget {
+  final List<LookBundle> looks;
+  const _PersonaLookCarousel({required this.looks});
+
+  @override
+  State<_PersonaLookCarousel> createState() => _PersonaLookCarouselState();
+}
+
+class _PersonaLookCarouselState extends State<_PersonaLookCarousel> {
+  late final PageController _controller;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        AspectRatio(
+          aspectRatio: 0.78,
+          child: PageView.builder(
+            controller: _controller,
+            physics: const BouncingScrollPhysics(),
+            itemCount: widget.looks.length,
+            onPageChanged: (i) => setState(() => _index = i),
+            itemBuilder: (context, i) =>
+                _PersonaLookTile(look: widget.looks[i]),
+          ),
+        ),
+        if (widget.looks.length > 1) ...[
+          const SizedBox(height: AppSpace.sm),
+          PageDots(count: widget.looks.length, index: _index),
+        ],
+      ],
     );
   }
 }
