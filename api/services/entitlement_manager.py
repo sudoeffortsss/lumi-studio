@@ -14,8 +14,10 @@ State sources:
     3. Each successful /api/generate → counter increments
        (record_generation below)
 
-V1 rules (locked 2026-05-03, hybrid daily+period cap):
-    Trial:    3 days OR 10 generations, whichever hits first
+V1 rules (trial cap reverted to 10 on 2026-05-07 after 5 was tried for
+half a day and judged too tight):
+    Trial:    10 generations, no calendar window in practice
+              (TRIAL_DURATION_DAYS=365 — gen-count is the real ceiling)
     Weekly:   $6.99/wk + 10 gens/day cap + 35 gens/week cap
     Monthly:  $9.99/mo + 7 gens/day cap + 80 gens/month cap
     Yearly:   $59.99/yr + 5 gens/day cap + 60 gens/month cap
@@ -63,7 +65,19 @@ from api.core.database import supabase_admin, supabase
 # V1 policy constants — grep-able for any future tuning.
 # ─────────────────────────────────────────────────────────────────────
 
-TRIAL_DURATION_DAYS = 3
+# V1 trial cap (re-locked 2026-05-07):
+#   - 10 generations, no calendar window (TRIAL_DURATION_DAYS set far
+#     out so the day gate never bites in practice; the gen-count gate
+#     is the real ceiling).
+#   - Earlier same day we tried 5; reverted because 5 leaves no room
+#     for the user to bounce around different looks before paywall,
+#     which is exactly the binge behavior trial is supposed to enable.
+#   - The "X free tries left" reminder fires when the user is about to
+#     consume one of the last two generations (trial_gens_remaining
+#     in {1, 2}). Banner copy varies by count. Surfaced on
+#     TryOnSelfieScreen, not onboarding (no paywall talk until the
+#     user has tried the product).
+TRIAL_DURATION_DAYS = 365
 TRIAL_GEN_CAP = 10
 
 # Daily cap — smooths the burn rate so binge users don't hit period

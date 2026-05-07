@@ -105,6 +105,24 @@ class LookBundleRepository extends ChangeNotifier {
       final fetched = await remote.fetch();
       if (fetched == null || fetched.isEmpty) return;
       for (final b in fetched) {
+        final existing = _byId[b.id];
+        if (existing != null) {
+          // Seeded V1 looks already ship known-good bundled PNGs in this
+          // IPA. Remote template rows may carry empty / stale image_url
+          // values; never let that turn a working seeded look into a
+          // cream fallback tile. Other curation fields still refresh.
+          _byId[b.id] = b.copyWith(imageAsset: existing.imageAsset);
+          continue;
+        }
+
+        // Remote rows that are not in the bundled seed need a real
+        // network image. A derived `assets/looks/<id>.png` fallback only
+        // works for the IPA-shipped looks; adding a new DB-only row with
+        // that local path produces a cream blank tile because the asset
+        // does not exist in this build.
+        if (!_isRemoteImage(b.imageAsset)) {
+          continue;
+        }
         _byId[b.id] = b;
       }
       _all = List.unmodifiable(_byId.values);
@@ -120,6 +138,9 @@ class LookBundleRepository extends ChangeNotifier {
       ..addEntries(bundles.map((b) => MapEntry(b.id, b)));
     _all = List.unmodifiable(bundles);
   }
+
+  bool _isRemoteImage(String path) =>
+      path.startsWith('http://') || path.startsWith('https://');
 }
 
 /// InheritedNotifier wrapper so any widget under [MainShell] can
@@ -132,8 +153,7 @@ class LookBundleScope extends InheritedNotifier<LookBundleRepository> {
   }) : super(notifier: repository);
 
   static LookBundleRepository of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<LookBundleScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<LookBundleScope>();
     assert(scope != null, 'LookBundleScope missing above this context');
     return scope!.notifier!;
   }

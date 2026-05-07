@@ -41,7 +41,13 @@ def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload
     res = db.table("users").select("id").eq("id", user.id).execute()
     if not res.data:
         try:
-            new_row = {"id": user.id, "free_credits": 3}  # 3 free generations on signup
+            # Entitlement state lives in entitlement_manager via the
+            # trial_started_at / trial_generations_used columns — set
+            # lazily on the user's first /api/generate call, not at
+            # row creation. The legacy `free_credits` column is no
+            # longer read by the gate; leave its default to whatever
+            # the schema sets.
+            new_row = {"id": user.id}
             try:
                 if supabase_admin:
                     auth_user = supabase_admin.auth.admin.get_user_by_id(user.id)

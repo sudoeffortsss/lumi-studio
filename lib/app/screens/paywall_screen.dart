@@ -277,41 +277,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Mascot hero — Lumi with the canonical
-                        // stardust orbit, scaled up for paywall
-                        // presence without competing with the rows.
-                        const Center(
-                          child: Lumi(
-                            size: 118,
-                            mascotSize: 96,
-                            dotStride: 2,
-                            lockGaze: true,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpace.sm),
-                        // Brand wordmark: crown + "LUMI QUEEN".
-                        // Sits between mascot and big headline as
-                        // the explicit subscription identity. Crown
-                        // is a CustomPaint vector (no emoji).
-                        Center(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CrownIcon(size: 18, color: brand.accent),
-                              const SizedBox(width: AppSpace.xs),
-                              Text(
-                                'LUMI QUEEN',
-                                style: GoogleFonts.urbanist(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: brand.accent,
-                                  letterSpacing: 2.4,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        const _QueenMascotHero(),
                         const SizedBox(height: AppSpace.md),
                         // Hero headline mirrors Home's big headline:
                         // brand display type with a soft lead and
@@ -351,8 +317,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
                           _TierStack(
                             cards: resolution,
                             selected: _selectedTier,
-                            onSelect: (t) =>
-                                setState(() => _selectedTier = t),
+                            onSelect: (t) => setState(() => _selectedTier = t),
                           ),
                       ],
                     ),
@@ -406,27 +371,27 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 
   Map<SubscriptionPeriod, _PlanCardData> _mockCards() => {
-        SubscriptionPeriod.yearly: const _PlanCardData(
-          name: 'Annual',
-          price: r'$59.99',
-          cadenceSuffix: '/year',
-          billedCopy: r'Just $5.00/month, billed annually',
-          saveBadge: 'SAVE 50%',
-          isFeatured: true,
-        ),
-        SubscriptionPeriod.monthly: const _PlanCardData(
-          name: 'Monthly',
-          price: r'$9.99',
-          cadenceSuffix: '/month',
-          billedCopy: 'Billed monthly · cancel anytime',
-        ),
-        SubscriptionPeriod.weekly: const _PlanCardData(
-          name: 'Weekly',
-          price: r'$6.99',
-          cadenceSuffix: '/week',
-          billedCopy: 'Billed weekly · cancel anytime',
-        ),
-      };
+    SubscriptionPeriod.yearly: const _PlanCardData(
+      name: 'Annual',
+      price: r'$59.99',
+      cadenceSuffix: '/year',
+      billedCopy: r'Just $5.00/month, billed annually',
+      saveBadge: 'SAVE 50%',
+      isFeatured: true,
+    ),
+    SubscriptionPeriod.monthly: const _PlanCardData(
+      name: 'Monthly',
+      price: r'$9.99',
+      cadenceSuffix: '/month',
+      billedCopy: 'Billed monthly · cancel anytime',
+    ),
+    SubscriptionPeriod.weekly: const _PlanCardData(
+      name: 'Weekly',
+      price: r'$6.99',
+      cadenceSuffix: '/week',
+      billedCopy: 'Billed weekly · cancel anytime',
+    ),
+  };
 
   Map<SubscriptionPeriod, _PlanCardData> _resolveFromOfferings(
     Offerings offerings,
@@ -465,7 +430,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       if (yearly == null || monthly == null) return null;
       final saved =
           (1 - yearly.storeProduct.price / (monthly.storeProduct.price * 12)) *
-              100;
+          100;
       if (saved <= 0) return null;
       return 'SAVE ${saved.round()}%';
     }
@@ -474,7 +439,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
       if (yearly == null) return null;
       final m = yearly.storeProduct.price / 12;
       final priceStr = yearly.storeProduct.priceString;
-      final symbol = RegExp(r'^[^\d\-\s]+').firstMatch(priceStr)?.group(0) ?? '';
+      final symbol =
+          RegExp(r'^[^\d\-\s]+').firstMatch(priceStr)?.group(0) ?? '';
       return 'Just $symbol${m.toStringAsFixed(2)}/month, billed annually';
     }
 
@@ -515,6 +481,58 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 }
 
+class _QueenMascotHero extends StatelessWidget {
+  const _QueenMascotHero();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 132,
+            height: 126,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                const Lumi(
+                  size: 118,
+                  mascotSize: 96,
+                  tilt: 0,
+                  dotStride: 2,
+                  lockGaze: true,
+                  blinkSpeed: 1.0,
+                ),
+                Positioned(
+                  left: 28,
+                  top: 15,
+                  child: Transform.rotate(
+                    angle: -0.52,
+                    child: CrownIcon(size: 18, color: brand.accent),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            'LUMI QUEEN',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.urbanist(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: brand.accent,
+              letterSpacing: 2.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────
 // Top bar — close (X) on the left, then Restore + Terms + Privacy
 // as compact text links on the right. All chrome lives here so the
@@ -552,10 +570,7 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          FrostedIconButton(
-            icon: Icons.close_rounded,
-            onTap: onClose,
-          ),
+          FrostedIconButton(icon: Icons.close_rounded, onTap: onClose),
           const Spacer(),
           // Compact link cluster: Restore · Terms · Privacy.
           if (onRestore != null) ...[
@@ -706,8 +721,9 @@ class _TierStack extends StatelessWidget {
       SubscriptionPeriod.monthly,
       SubscriptionPeriod.weekly,
     ];
-    final visible =
-        order.where((t) => cards.containsKey(t)).toList(growable: false);
+    final visible = order
+        .where((t) => cards.containsKey(t))
+        .toList(growable: false);
 
     if (visible.isEmpty) {
       return _ErrorState(
@@ -819,8 +835,9 @@ class _TierRow extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: brand.accentHi,
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
                             ),
                             child: Text(
                               data.saveBadge!,
@@ -912,9 +929,7 @@ class _ContinueButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = cards[selected];
-    final label = card == null
-        ? 'Continue'
-        : 'Continue with ${card.name}';
+    final label = card == null ? 'Continue' : 'Continue with ${card.name}';
     // PillButton is the existing brand-gradient primary CTA. onPressed
     // is the card's own purchase callback (set by _resolveFromOfferings)
     // — null in mock mode or while purchasing, which puts the button
@@ -941,10 +956,7 @@ class _BillingDisclaimer extends StatelessWidget {
   final SubscriptionPeriod selected;
   final Map<SubscriptionPeriod, _PlanCardData> cards;
 
-  const _BillingDisclaimer({
-    required this.selected,
-    required this.cards,
-  });
+  const _BillingDisclaimer({required this.selected, required this.cards});
 
   @override
   Widget build(BuildContext context) {
@@ -996,7 +1008,6 @@ class _LoadingState extends StatelessWidget {
 // Loading + error states.
 // ────────────────────────────────────────────────────────────────────
 
-
 class _ErrorState extends StatelessWidget {
   final String message;
   final VoidCallback? onRetry;
@@ -1012,11 +1023,7 @@ class _ErrorState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: AppText.bodySoft(),
-          ),
+          Text(message, textAlign: TextAlign.center, style: AppText.bodySoft()),
           if (onRetry != null) ...[
             const SizedBox(height: AppSpace.md),
             GhostButton(label: 'Try again', onPressed: onRetry),
@@ -1041,5 +1048,3 @@ class _ErrorState extends StatelessWidget {
 // they get split out and tinted; otherwise the whole headline renders
 // in solid ink. All-caps Urbanist w800 for the "billboard" feel.
 // ────────────────────────────────────────────────────────────────────
-
-

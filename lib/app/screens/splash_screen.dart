@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../state/profile_store.dart';
@@ -24,8 +25,10 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
       // Route based on onboarding completeness: fresh users go through
       // name + selfie first; returning users land on MainShell directly.
+      // In dev builds, always restart at the name step so hot restart
+      // replays onboarding from the beginning without clearing stored data.
       final profile = ProfileScope.of(context).profile;
-      final next = profile.isOnboarded
+      final next = profile.isOnboarded && kReleaseMode
           ? const MainShell()
           : const OnboardingNameScreen();
       Navigator.of(context).pushReplacement(
@@ -78,7 +81,7 @@ class _SplashScreenState extends State<SplashScreen> {
               child: Text.rich(
                 TextSpan(
                   style: GoogleFonts.urbanist(
-                    fontSize: 30,
+                    fontSize: 34,
                     fontWeight: FontWeight.w300,
                     color: brand.ink,
                     height: 1.1,

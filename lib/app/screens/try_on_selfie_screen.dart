@@ -54,8 +54,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     WidgetsBinding.instance.addObserver(this);
     _initCamera();
     // Pull a fresh entitlement snapshot when the user lands on this
-    // screen — used to drive the "1 free try left" banner. Deferred
-    // to post-frame because EntitlementScope.of needs context.
+    // screen, used to drive the trial-credit banner (fires when
+    // remaining ∈ {1, 2}). Deferred to post-frame because
+    // EntitlementScope.of needs context.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       EntitlementScope.of(context).refresh();
@@ -362,7 +363,6 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                                   letterSpacing: -0.4,
                                 ),
                               ),
-                            const _LastTrialCreditBanner(),
                           ],
                         ),
                       ),
@@ -436,6 +436,21 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                     ),
                   ],
                 ),
+              ),
+            ),
+
+            // Top-of-screen trial-credit banner. Mirrors GenerationBanner's
+            // placement (status-bar inset + 8pt) and visual language so the
+            // user reads it as a system-level notification, not part of the
+            // try-on flow chrome. Renders nothing when remaining > 2 — see
+            // _TrialCreditBanner for the state machine.
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 12,
+              right: 12,
+              child: const SafeArea(
+                bottom: false,
+                child: _TrialCreditBanner(),
               ),
             ),
           ],
@@ -539,21 +554,30 @@ class _MirroredCameraPreview extends StatelessWidget {
   }
 }
 
-/// Subtle "1 free try left" banner. Renders only when the user is
-/// inside their trial window AND about to consume the last allowed
-/// generation (`trialGensRemaining == 1`). Pro users and exhausted
-/// users see nothing here — the paywall takes over for them.
+/// Top-of-screen trial-credit banner. Renders when the user is inside
+/// their trial window AND about to consume one of the last two
+/// allowed generations (`trialGensRemaining` ∈ {1, 2}). Pro users and
+/// exhausted users see nothing here. Paywall takes over for the
+/// latter. The former never has a count to show.
+///
+/// Visual language is intentionally identical to [GenerationBanner]'s
+/// _JobChip (solid `brand.accentHi` + white text + soft drop shadow)
+/// so the user reads this as a system-level notification rather than
+/// part of the try-on chrome. Positioning is mirrored too: status-bar
+/// inset + 8pt, edge-to-edge minus 12pt gutters. The Positioned
+/// wrapper lives on the parent Stack in build(); this widget is just
+/// the pill itself.
 ///
 /// Surfaced on TryOnSelfieScreen because that is the user's last
-/// commit point before /api/generate fires; warning earlier (gallery
+/// commit point before /api/generate fires. Warning earlier (gallery
 /// tile, onboarding) would either nag or break the "no paywall talk
-/// during onboarding" rule. Non-blocking by design — the user has
-/// already pressed Try this look; an extra dialog here would feel
+/// during onboarding" rule. Non-blocking by design. The user has
+/// already pressed Try this look; an extra modal here would feel
 /// paternalistic. Banner observes EntitlementScope and rebuilds
 /// automatically when the count changes (e.g. between two retries
 /// in the same session).
-class _LastTrialCreditBanner extends StatelessWidget {
-  const _LastTrialCreditBanner();
+class _TrialCreditBanner extends StatelessWidget {
+  const _TrialCreditBanner();
 
   @override
   Widget build(BuildContext context) {
@@ -563,39 +587,52 @@ class _LastTrialCreditBanner extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final remaining = entitlement.trialGensRemaining;
-    if (remaining != 1) return const SizedBox.shrink();
+    if (remaining == null || remaining > 2 || remaining <= 0) {
+      return const SizedBox.shrink();
+    }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.sm,
-          vertical: 8,
-        ),
-        decoration: BoxDecoration(
-          color: brand.accentHi.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          border: Border.all(
-            color: brand.accentHi.withValues(alpha: 0.55),
-            width: 1,
+    // Singular vs. plural + the "make it count" tail only on the very
+    // last try.
+    final label = remaining == 1
+        ? '1 free try left, make it count'
+        : '$remaining free tries left';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: AppSpace.sm,
+      ),
+      decoration: BoxDecoration(
+        color: brand.accentHi,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.auto_awesome_rounded, size: 14, color: brand.deepAccent),
-            const SizedBox(width: 6),
-            Text(
-              '1 free try left — make it count',
-              style: GoogleFonts.urbanist(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.2,
-                color: brand.deepAccent,
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.auto_awesome_rounded,
+            color: Colors.white,
+            size: 18,
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Flexible(
+            child: Text(
+              label,
+              style: AppText.labelStrong().copyWith(
+                color: Colors.white,
+                fontSize: 13,
               ),
+              overflow: TextOverflow.ellipsis,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

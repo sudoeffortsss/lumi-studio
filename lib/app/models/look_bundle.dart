@@ -60,24 +60,47 @@ class LookBundle {
     required this.aiPrompt,
   });
 
+  LookBundle copyWith({
+    String? archetypeId,
+    bool? isPrimary,
+    String? title,
+    String? tagline,
+    String? imageAsset,
+    List<PaletteSwatch>? palette,
+    List<FocusRow>? focus,
+    List<ProductPick>? picks,
+    String? aiPrompt,
+  }) => LookBundle(
+    id: id,
+    archetypeId: archetypeId ?? this.archetypeId,
+    isPrimary: isPrimary ?? this.isPrimary,
+    title: title ?? this.title,
+    tagline: tagline ?? this.tagline,
+    imageAsset: imageAsset ?? this.imageAsset,
+    palette: palette ?? this.palette,
+    focus: focus ?? this.focus,
+    picks: picks ?? this.picks,
+    aiPrompt: aiPrompt ?? this.aiPrompt,
+  );
+
   factory LookBundle.fromJson(Map<String, dynamic> json) => LookBundle(
-        id: json['id'] as String,
-        archetypeId: json['archetype_id'] as String?,
-        isPrimary: json['is_primary'] as bool? ?? false,
-        title: json['title'] as String? ?? '',
-        tagline: json['tagline'] as String? ?? '',
-        imageAsset: json['image_asset'] as String? ?? '',
-        palette: (json['palette'] as List? ?? const [])
-            .map((e) => PaletteSwatch.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        focus: (json['focus'] as List? ?? const [])
-            .map((e) => FocusRow.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        picks: (json['picks'] as List? ?? const [])
-            .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        aiPrompt: json['ai_prompt'] as String? ?? '',
-      );
+    id: json['id'] as String,
+    archetypeId: json['archetype_id'] as String?,
+    isPrimary: json['is_primary'] as bool? ?? false,
+    title: json['title'] as String? ?? '',
+    tagline: json['tagline'] as String? ?? '',
+    imageAsset: json['image_asset'] as String? ?? '',
+    palette: (json['palette'] as List? ?? const [])
+        .map((e) => PaletteSwatch.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    focus: (json['focus'] as List? ?? const [])
+        .map((e) => FocusRow.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    picks: (json['picks'] as List? ?? const [])
+        .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    aiPrompt: json['ai_prompt'] as String? ?? '',
+  );
 }
 
 class PaletteSwatch {
@@ -114,10 +137,10 @@ class FocusRow {
   });
 
   factory FocusRow.fromJson(Map<String, dynamic> json) => FocusRow(
-        iconSlug: json['icon'] as String? ?? '',
-        label: json['label'] as String? ?? '',
-        detail: json['detail'] as String? ?? '',
-      );
+    iconSlug: json['icon'] as String? ?? '',
+    label: json['label'] as String? ?? '',
+    detail: json['detail'] as String? ?? '',
+  );
 
   /// Resolves the slug to a Material IconData. Falls back to
   /// `Icons.brush_rounded` for unknown / empty slugs so layout is

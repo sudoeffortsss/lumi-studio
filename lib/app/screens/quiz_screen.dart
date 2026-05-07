@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../data/archetype_repository.dart';
 import '../models/persona_result.dart';
 import '../models/quiz.dart';
 import '../state/results_store.dart';
@@ -74,86 +75,125 @@ class _QuizScreenState extends State<QuizScreen> {
       },
       child: Scaffold(
         body: Stack(
-        fit: StackFit.expand,
-        children: [
-          const GlowBackdrop(),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: AppSpace.md),
-                  _TopBar(
-                    index: _index,
-                    total: _total,
-                    onBack: _back,
-                  ),
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        // Reactive mascot — reads the current slider
-                        // value and mirrors the user's gesture: left
-                        // slide (not me at all) shakes "no", right
-                        // slide (exactly me) nods "yes". Amplitude +
-                        // frequency scale with distance from neutral,
-                        // so mild answers get subtle motion and strong
-                        // answers get emphatic ones. Neutral (2) = still.
-                        Align(
-                          alignment: const Alignment(0, -0.7),
-                          child: _ReactiveMascot(value: _value),
-                        ),
-                        // Question pulled down to near-center for
-                        // visual balance — −0.45 left a heavy
-                        // "title at top / slider at bottom" feel with
-                        // an empty middle band. Tiny upper bias
-                        // (−0.05) keeps the question reading as "above
-                        // the slider" without sitting on the dead-
-                        // center axis line.
-                        Align(
-                          alignment: const Alignment(0, -0.05),
-                          child: _QuestionHeader(q: _q, keyIndex: _index),
-                        ),
-                        // Slider: tuned independently of the question.
-                        Align(
-                          alignment: const Alignment(0, 0.78),
-                          child: KeyedSubtree(
-                            key: ValueKey('slider-$_index'),
-                            child: _SliderCard(
-                              value: _value,
-                              onChanged: _setValue,
-                            )
-                                .animate()
-                                .fadeIn(duration: 320.ms)
-                                .slideY(
-                                    begin: 0.08,
-                                    end: 0,
-                                    duration: 320.ms,
-                                    curve: Curves.easeOut),
-                          ),
-                        ),
-                      ],
+          fit: StackFit.expand,
+          children: [
+            const GlowBackdrop(),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: AppSpace.md),
+                    _TopBar(
+                      index: _index,
+                      total: _total,
+                      onBack: _back,
+                      onDevPersonas: () => _showDevPersonas(context),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpace.xl),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: GlassChip(
-                        size: 60,
-                        iconSize: 28,
-                        icon: Icons.arrow_forward_rounded,
-                        onTap: _advance,
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          // Reactive mascot — reads the current slider
+                          // value and mirrors the user's gesture: left
+                          // slide (not me at all) shakes "no", right
+                          // slide (exactly me) nods "yes". Amplitude +
+                          // frequency scale with distance from neutral,
+                          // so mild answers get subtle motion and strong
+                          // answers get emphatic ones. Neutral (2) = still.
+                          Align(
+                            alignment: const Alignment(0, -0.7),
+                            child: _ReactiveMascot(value: _value),
+                          ),
+                          // Question pulled down to near-center for
+                          // visual balance — −0.45 left a heavy
+                          // "title at top / slider at bottom" feel with
+                          // an empty middle band. Tiny upper bias
+                          // (−0.05) keeps the question reading as "above
+                          // the slider" without sitting on the dead-
+                          // center axis line.
+                          Align(
+                            alignment: const Alignment(0, -0.05),
+                            child: _QuestionHeader(q: _q, keyIndex: _index),
+                          ),
+                          // Slider: tuned independently of the question.
+                          Align(
+                            alignment: const Alignment(0, 0.78),
+                            child: KeyedSubtree(
+                              key: ValueKey('slider-$_index'),
+                              child:
+                                  _SliderCard(
+                                        value: _value,
+                                        onChanged: _setValue,
+                                      )
+                                      .animate()
+                                      .fadeIn(duration: 320.ms)
+                                      .slideY(
+                                        begin: 0.08,
+                                        end: 0,
+                                        duration: 320.ms,
+                                        curve: Curves.easeOut,
+                                      ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpace.xl),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: GlassChip(
+                          size: 60,
+                          iconSize: 28,
+                          icon: Icons.arrow_forward_rounded,
+                          onTap: _advance,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+    );
+  }
+
+  void _showDevPersonas(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.18),
+      builder: (_) => _DevPersonaSheet(
+        onSelect: (archetypeId) {
+          Navigator.of(context).pop();
+          final result = _devResultFor(archetypeId);
+          ResultsScope.of(context).add(result);
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => ResultScreen(result: result, isFreshResult: true),
+            ),
+          );
+        },
       ),
+    );
+  }
+
+  PersonaResult _devResultFor(String archetypeId) {
+    double scoreFor(int index) =>
+        archetypeId.substring(4)[index] == 'h' ? 0.88 : 0.12;
+
+    final now = DateTime.now();
+    return PersonaResult(
+      id: 'dev-$archetypeId-${now.microsecondsSinceEpoch}',
+      takenAt: now,
+      archetypeId: archetypeId,
+      presence: scoreFor(0),
+      softness: scoreFor(1),
+      refinement: scoreFor(2),
     );
   }
 }
@@ -162,8 +202,13 @@ class _TopBar extends StatelessWidget {
   final int index;
   final int total;
   final VoidCallback onBack;
-  const _TopBar(
-      {required this.index, required this.total, required this.onBack});
+  final VoidCallback onDevPersonas;
+  const _TopBar({
+    required this.index,
+    required this.total,
+    required this.onBack,
+    required this.onDevPersonas,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -202,7 +247,199 @@ class _TopBar extends StatelessWidget {
             letterSpacing: 0.3,
           ),
         ),
+        DevOnly(
+          child: Row(
+            children: [
+              const SizedBox(width: AppSpace.sm),
+              _DevPersonaButton(onTap: onDevPersonas),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _DevPersonaButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _DevPersonaButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.5),
+                width: 0.5,
+              ),
+            ),
+            child: Text(
+              'DEV',
+              style: AppText.labelStrong().copyWith(
+                color: brand.ink,
+                fontSize: 12,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DevPersonaSheet extends StatelessWidget {
+  final ValueChanged<String> onSelect;
+  const _DevPersonaSheet({required this.onSelect});
+
+  static const _archetypeIds = [
+    'psr_hhh',
+    'psr_hhl',
+    'psr_hlh',
+    'psr_hll',
+    'psr_lhh',
+    'psr_lhl',
+    'psr_llh',
+    'psr_lll',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final archetypes = ArchetypeScope.of(context);
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.md,
+          0,
+          AppSpace.md,
+          AppSpace.md,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.lg,
+                AppSpace.lg,
+                AppSpace.lg,
+                AppSpace.md,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.5),
+                  width: 0.5,
+                ),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('DEV PERSONAS', style: AppText.eyebrow()),
+                    const SizedBox(height: AppSpace.md),
+                    for (final id in _archetypeIds)
+                      _DevPersonaRow(
+                        id: id,
+                        title: archetypes.bundle(id)?.title ?? id,
+                        subtitle: _dimensionLabel(id),
+                        onTap: () => onSelect(id),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _dimensionLabel(String id) {
+    final bits = id.substring(4);
+    String word(String high, String low, int index) =>
+        bits[index] == 'h' ? high : low;
+    return [
+      word('High Presence', 'Low Presence', 0),
+      word('High Softness', 'Low Softness', 1),
+      word('High Refinement', 'Low Refinement', 2),
+    ].join(' · ');
+  }
+}
+
+class _DevPersonaRow extends StatelessWidget {
+  final String id;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _DevPersonaRow({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.sm,
+          vertical: AppSpace.sm,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppText.labelStrong().copyWith(
+                      color: brand.ink,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: AppText.label().copyWith(
+                      color: brand.inkSoft,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              id,
+              style: AppText.label().copyWith(
+                color: brand.inkSoft,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -236,8 +473,7 @@ class _BackButton extends StatelessWidget {
                 width: 0.5,
               ),
             ),
-            child: Icon(Icons.chevron_left_rounded,
-                color: brand.ink, size: 26),
+            child: Icon(Icons.chevron_left_rounded, color: brand.ink, size: 26),
           ),
         ),
       ),
@@ -290,12 +526,14 @@ class _QuestionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      q.prompt,
-      key: ValueKey('q-$keyIndex'),
-      style: AppText.title(),
-      textAlign: TextAlign.center,
-    ).animate().fadeIn(duration: 260.ms).slideY(
-        begin: 0.06, end: 0, duration: 260.ms, curve: Curves.easeOut);
+          q.prompt,
+          key: ValueKey('q-$keyIndex'),
+          style: AppText.title(),
+          textAlign: TextAlign.center,
+        )
+        .animate()
+        .fadeIn(duration: 260.ms)
+        .slideY(begin: 0.06, end: 0, duration: 260.ms, curve: Curves.easeOut);
   }
 }
 
@@ -366,8 +604,7 @@ class _DotScale extends StatelessWidget {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => onChanged(slotAt(d.localPosition.dx)),
-          onHorizontalDragUpdate: (d) =>
-              onChanged(slotAt(d.localPosition.dx)),
+          onHorizontalDragUpdate: (d) => onChanged(slotAt(d.localPosition.dx)),
           child: SizedBox(
             height: 44,
             width: double.infinity,
@@ -397,8 +634,9 @@ class _DotScale extends StatelessWidget {
                               boxShadow: value == i
                                   ? [
                                       BoxShadow(
-                                        color: brand.accentHi
-                                            .withValues(alpha: 0.4),
+                                        color: brand.accentHi.withValues(
+                                          alpha: 0.4,
+                                        ),
                                         blurRadius: 14,
                                         offset: const Offset(0, 4),
                                       ),

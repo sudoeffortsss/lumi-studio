@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -186,152 +185,87 @@ class ResultScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Three-card layout where the middle card (rings) is
-                  // pinned to the screen's vertical center; Hero hugs
-                  // the gap above with AppSpace.xl spacing, AboutYou
-                  // hugs the gap below with the same spacing. Two
-                  // equal-flex Expanded sections do the centering math
-                  // for us: top-half pulls Hero down to its bottom,
-                  // bottom-half pulls AboutYou up to its top, with the
-                  // rings sandwiched between two AppSpace.xl spacers.
-                  // Top half: Column with stretch + mainAxisAlignment.end
-                  // pushes Hero to the bottom of its flex zone while
-                  // keeping it full-width (matching the rings + About
-                  // card widths). Align would have used loose width
-                  // constraints and shrunk the card.
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        _Hero(result: result)
-                            .animate()
-                            .fadeIn(duration: 420.ms)
-                            .slideY(
-                                begin: 0.08,
-                                end: 0,
-                                duration: 420.ms,
-                                curve: Curves.easeOut),
-                      ],
-                    ),
-                  ),
+                  // Content cards (Hero / Rings / About You) stack
+                  // tight with fixed AppSpace.md gaps. Two Spacers —
+                  // one above Hero, one below About You — center the
+                  // 3-card group vertically in the space above the
+                  // CTA pair, while CTA stays pinned to the bottom
+                  // of the SafeArea. Try-this-look + Maybe later sit
+                  // as a tight pair (one decision, two options).
+                  const Spacer(),
+                  _Hero(result: result)
+                      .animate()
+                      .fadeIn(duration: 420.ms)
+                      .slideY(
+                          begin: 0.08,
+                          end: 0,
+                          duration: 420.ms,
+                          curve: Curves.easeOut),
                   const SizedBox(height: AppSpace.md),
                   DimensionRings(result: result)
                       .animate()
                       .fadeIn(delay: 140.ms, duration: 460.ms),
                   const SizedBox(height: AppSpace.md),
-                  // Bottom half: same trick with mainAxisAlignment.start
-                  // — About You hugs the top of the flex zone, full
-                  // width. The empty space below sits naturally between
-                  // it and the forward chip.
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      children: [
-                        Builder(
-                          builder: (context) {
-                            final aboutYou = ArchetypeScope.of(context)
-                                    .bundle(result.archetypeId)
-                                    ?.aboutYou ??
-                                '';
-                            return FrostedCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('ABOUT YOU', style: AppText.eyebrow()),
-                                  const SizedBox(height: AppSpace.sm),
-                                  Text(
-                                    aboutYou,
-                                    style: GoogleFonts.lora(
-                                      color: brand.ink,
-                                      fontSize: 14,
-                                      fontStyle: FontStyle.italic,
-                                      height: 1.55,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ).animate().fadeIn(delay: 240.ms, duration: 460.ms),
-                      ],
-                    ),
-                  ),
-                  // CTA — diverges by flow:
-                  //   • Fresh result (post-quiz, first-launch flow):
-                  //     a celebratory "Try this look on me"
-                  //     PillButton inviting the user into the selfie
-                  //     capture, with a quiet "Maybe later" escape
-                  //     into MainShell. The italic copy above frames
-                  //     the moment ("we picked a look for you")
-                  //     instead of demanding the camera ask cold.
-                  //   • Past result (history view from Profile):
-                  //     compact "Get your full look" + arrow chip on
-                  //     the right edge — the user knows what they're
-                  //     here for and the persona reveal already
-                  //     happened on a previous run.
-                  if (isFreshResult)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpace.sm),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Prompt copy: full-strength `ink` carries
-                          // the visibility (the 13pt inkSoft variant
-                          // earlier read as flavor text and was
-                          // skimmed past), but stay at a sub-body
-                          // size so the line doesn't shout over the
-                          // PillButton or upset the screen's quiet
-                          // editorial cadence. 14pt Urbanist medium
-                          // in `ink` is the calibrated middle —
-                          // visible without being loud.
-                          Text(
-                            'Ready to see your persona on your face?',
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.urbanist(
-                              color: brand.ink,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              height: 1.35,
-                              letterSpacing: -0.1,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpace.md),
-                          PillButton(
-                            label: 'Try this look on me',
-                            onPressed: () => _onPrimaryCta(context),
-                            trailingIcon: Icons.arrow_forward_rounded,
-                          ),
-                          const SizedBox(height: AppSpace.xs),
-                          Center(
-                            child: TextButton(
-                              onPressed: () => _skipToHome(context),
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpace.lg,
-                                  vertical: AppSpace.xs,
-                                ),
-                                minimumSize: Size.zero,
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Text(
-                                'Maybe later',
-                                style: GoogleFonts.urbanist(
-                                  color: brand.inkSoft,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: 0.2,
-                                ),
+                  Builder(
+                    builder: (context) {
+                      final aboutYou = ArchetypeScope.of(context)
+                              .bundle(result.archetypeId)
+                              ?.aboutYou ??
+                          '';
+                      return FrostedCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('ABOUT YOU', style: AppText.eyebrow()),
+                            const SizedBox(height: AppSpace.xs),
+                            Text(
+                              aboutYou,
+                              maxLines: 6,
+                              overflow: TextOverflow.fade,
+                              style: GoogleFonts.lora(
+                                color: brand.ink,
+                                fontSize: 14,
+                                fontStyle: FontStyle.italic,
+                                height: 1.55,
                               ),
                             ),
+                          ],
+                        ),
+                      );
+                    },
+                  ).animate().fadeIn(delay: 240.ms, duration: 460.ms),
+                  const Spacer(),
+                  if (isFreshResult) ...[
+                    PillButton(
+                      label: 'Try this look on me',
+                      onPressed: () => _onPrimaryCta(context),
+                      trailingIcon: Icons.arrow_forward_rounded,
+                    ).animate().fadeIn(delay: 360.ms, duration: 420.ms),
+                    const SizedBox(height: AppSpace.sm),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => _skipToHome(context),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.lg,
+                            vertical: AppSpace.xs,
                           ),
-                        ],
-                      ).animate().fadeIn(delay: 360.ms, duration: 420.ms),
-                    )
-                  else
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Maybe later',
+                          style: GoogleFonts.urbanist(
+                            color: brand.inkSoft,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ),
+                    ).animate().fadeIn(delay: 440.ms, duration: 420.ms),
+                  ] else
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppSpace.sm),
                       child: GestureDetector(

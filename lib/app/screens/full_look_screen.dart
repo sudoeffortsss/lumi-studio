@@ -115,10 +115,12 @@ class FullLookScreen extends StatelessWidget {
 class _FullLookLayout extends StatefulWidget {
   final LookBundle look;
   final bool fromFreshFlow;
+
   /// True when the onboarding flow should end with a single narrative
   /// CTA ("Go to home"). Hidden for Wardrobe/history viewing so the
   /// bottom panel stays purely about the look content.
   final bool showGoHome;
+
   /// See [FullLookScreen.historicalItem]. Threaded through unchanged
   /// so the layout state can branch hero / Compare / Save / Share onto
   /// the durable past generation when it's set.
@@ -228,7 +230,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // many-to-one, so multiple looks under one archetype would have
     // collided on the old archetypeId comparison).
     final isThisLook = job != null && job.templateId == widget.look.id;
-    final selfiePath = (isThisLook ? job.storagePath : null) ??
+    final selfiePath =
+        (isThisLook ? job.storagePath : null) ??
         ProfileScope.of(context).profile.onboardingSelfiePath;
 
     // Re-pin AFTER (live job's signedUrl, when complete) regardless
@@ -374,8 +377,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     final isHistorical = widget.historicalItem != null;
     final path = _signedForPath;
     debugPrint(
-        '[FullLook] BEFORE photo load failed — retry $_beforeRetryCount '
-        '(historical=$isHistorical)');
+      '[FullLook] BEFORE photo load failed — retry $_beforeRetryCount '
+      '(historical=$isHistorical)',
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (isHistorical) {
@@ -396,8 +400,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     if (!mounted) return;
     _histRetryCount++;
     debugPrint(
-        '[FullLook] historical AFTER photo load failed — retry '
-        '$_histRetryCount');
+      '[FullLook] historical AFTER photo load failed — retry '
+      '$_histRetryCount',
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       GenerationsScope.of(context).loadHistory();
@@ -417,7 +422,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     if (!mounted) return;
     _heroRetryCount++;
     debugPrint(
-        '[FullLook] live AFTER photo load failed — retry $_heroRetryCount');
+      '[FullLook] live AFTER photo load failed — retry $_heroRetryCount',
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final store = GenerationsScope.of(context);
@@ -441,9 +447,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Save failed — try again.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
     }
   }
 
@@ -467,6 +473,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       await Share.shareXFiles(
         [XFile(file.path)],
         text: 'My Lumi Studio look · $lookTitle',
+        sharePositionOrigin: _sharePositionOrigin(),
       );
     } catch (e) {
       debugPrint('share failed: $e');
@@ -475,6 +482,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         const SnackBar(content: Text('Share failed — try again.')),
       );
     }
+  }
+
+  Rect _sharePositionOrigin() {
+    final renderObject = context.findRenderObject();
+    if (renderObject is RenderBox && renderObject.hasSize) {
+      return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    }
+    final size = MediaQuery.sizeOf(context);
+    return Rect.fromLTWH(0, 0, size.width, size.height);
   }
 
   /// "Go to home" routing diverges by flow:
@@ -486,9 +502,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   void _goHome() {
     if (widget.fromFreshFlow) {
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => const MainShell(initialTab: 1),
-        ),
+        MaterialPageRoute(builder: (_) => const MainShell(initialTab: 1)),
         (_) => false,
       );
     } else {
@@ -516,7 +530,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     final histSnapshot = widget.historicalItem;
     GenerationItem? liveHist;
     if (histSnapshot != null) {
-      liveHist = store.history.cast<GenerationItem?>().firstWhere(
+      liveHist =
+          store.history.cast<GenerationItem?>().firstWhere(
             (g) => g?.id == histSnapshot.id,
             orElse: () => null,
           ) ??
@@ -638,7 +653,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           onShare: () {
             // Prefer the historical signed url (always present when
             // liveHist != null); otherwise fall back to the live job.
-            final url = liveHist?.imageUrl ??
+            final url =
+                liveHist?.imageUrl ??
                 ((isThisLook && job!.isComplete) ? job.signedUrl : null);
             if (url == null) return;
             _share(url, widget.look.title);
@@ -665,7 +681,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(
-                AppSpace.lg, AppSpace.sm, AppSpace.lg, 0),
+              AppSpace.lg,
+              AppSpace.sm,
+              AppSpace.lg,
+              0,
+            ),
             child: Align(
               alignment: widget.fromFreshFlow
                   ? Alignment.topRight
@@ -706,6 +726,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 /// wrong face when the user taps Compare.
 class _BeforePhoto extends StatelessWidget {
   final String? signedUrl;
+
   /// Called via post-frame from `errorBuilder` so the parent state
   /// can re-mint the signed URL. See [_FullLookLayoutState._onBeforeLoadFailed].
   final VoidCallback? onLoadFailed;
@@ -715,9 +736,7 @@ class _BeforePhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = signedUrl;
     if (url == null) {
-      return const SizedBox.expand(
-        child: ColoredBox(color: Color(0xFFEFE9E0)),
-      );
+      return const SizedBox.expand(child: ColoredBox(color: Color(0xFFEFE9E0)));
     }
     return SizedBox.expand(
       child: Image.network(
@@ -757,7 +776,9 @@ class _BeforeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md, vertical: AppSpace.xs),
+        horizontal: AppSpace.md,
+        vertical: AppSpace.xs,
+      ),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -788,12 +809,14 @@ class _BeforeBadge extends StatelessWidget {
 /// before either resolves to a real signed URL, never to a model.
 class _HistoricalHeroPhoto extends StatelessWidget {
   final String imageUrl;
+
   /// Kept on the API for symmetry with [_HeroPhoto] and so the call
   /// site doesn't have to branch the prop list, even though we no
   /// longer paint it. Useful if a future variant wants to opt back
   /// into the V1 model fallback for some reason — keep it threaded.
   // ignore: unused_element_parameter
   final String fallbackAsset;
+
   /// Called via post-frame from `errorBuilder` so the parent state
   /// can re-mint history-derived URLs. See
   /// [_FullLookLayoutState._onHistLoadFailed].
@@ -859,15 +882,12 @@ class _HeroPhoto extends StatelessWidget {
   /// Cream (`#EFE9E0`) holds the surface tone for the half-frame the
   /// reload takes, then the user's signed-URL re-resolves on top.
   final String fallbackAsset;
+
   /// Called via post-frame from `errorBuilder` so the parent state
   /// can re-mint the live-job signed URL via the history fallback.
   /// See [_FullLookLayoutState._onHeroLoadFailed].
   final VoidCallback? onLoadFailed;
-  const _HeroPhoto({
-    this.job,
-    required this.fallbackAsset,
-    this.onLoadFailed,
-  });
+  const _HeroPhoto({this.job, required this.fallbackAsset, this.onLoadFailed});
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
@@ -876,10 +896,10 @@ class _HeroPhoto extends StatelessWidget {
   // pipeline) — the daily-content overlay can ship templates whose
   // image lives in Supabase storage, not the IPA.
   Widget _assetImage() => SmartLookImage(
-        fallbackAsset,
-        fit: BoxFit.cover,
-        alignment: const Alignment(0, -0.75),
-      );
+    fallbackAsset,
+    fit: BoxFit.cover,
+    alignment: const Alignment(0, -0.75),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -954,10 +974,7 @@ class _ShimmerPlaceholder extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            brand.bg1,
-            brand.bg2,
-          ],
+          colors: [brand.bg1, brand.bg2],
         ),
       ),
       child: Center(
@@ -974,8 +991,7 @@ class _ShimmerPlaceholder extends StatelessWidget {
                 ),
               )
             else
-              Icon(Icons.error_outline_rounded,
-                  color: brand.accent, size: 44),
+              Icon(Icons.error_outline_rounded, color: brand.accent, size: 44),
             const SizedBox(height: AppSpace.md),
             Text(
               message,
@@ -1106,11 +1122,13 @@ class _BottomPanel extends StatelessWidget {
   final double initSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
+
   /// True when there's *something* personalised to save or share —
   /// either a completed in-flight job for this look or a durable past
   /// generation handed in via [FullLookScreen.historicalItem]. False →
   /// Save and Share chips render visually disabled.
   final bool canAct;
+
   /// Whether the bookmark/Save chip should render filled. Read from
   /// the live source (job.isFavorite for in-flight, or the
   /// just-resolved store.history row for historical).
@@ -1129,6 +1147,16 @@ class _BottomPanel extends StatelessWidget {
     required this.onToggleFavorite,
     required this.onShare,
   });
+
+  void _expandPanel() {
+    if (!controller.isAttached) return;
+    if ((controller.size - maxSize).abs() < 0.001) return;
+    controller.animateTo(
+      maxSize,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1181,25 +1209,29 @@ class _BottomPanel extends StatelessWidget {
                       onShare: onShare,
                     ),
                     Expanded(
-                      // ClampingScrollPhysics: no bounce on the inner
-                      // list. Panel itself snaps between two ends —
-                      // never parks in between, never overshoots.
-                      child: ListView(
-                        controller: scrollController,
-                        physics: const ClampingScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpace.lg,
-                          AppSpace.xs,
-                          AppSpace.lg,
-                          safeBottom + AppSpace.xl,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: _expandPanel,
+                        // ClampingScrollPhysics: no bounce on the inner
+                        // list. Panel itself snaps between two ends —
+                        // never parks in between, never overshoots.
+                        child: ListView(
+                          controller: scrollController,
+                          physics: const ClampingScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            AppSpace.lg,
+                            AppSpace.xs,
+                            AppSpace.lg,
+                            safeBottom + AppSpace.xl,
+                          ),
+                          children: [
+                            _PaletteSection(palette: look.palette),
+                            const SizedBox(height: AppSpace.xl),
+                            _FocusSection(focus: look.focus),
+                            const SizedBox(height: AppSpace.xl),
+                            _ShopSection(look: look),
+                          ],
                         ),
-                        children: [
-                          _PaletteSection(palette: look.palette),
-                          const SizedBox(height: AppSpace.xl),
-                          _FocusSection(focus: look.focus),
-                          const SizedBox(height: AppSpace.xl),
-                          _ShopSection(look: look),
-                        ],
                       ),
                     ),
                   ],
@@ -1225,6 +1257,7 @@ class _PanelHeader extends StatelessWidget {
   final double minSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
+
   /// Save / Share enabled when something personalised exists. Compare
   /// is independent — it always works against whatever Before photo
   /// is available.
@@ -1345,8 +1378,8 @@ class _PanelHeader extends StatelessWidget {
                     const SizedBox(width: AppSpace.xs),
                     GlassChip(
                       icon: isFavorite
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
                       size: _chipSize,
                       iconSize: 18,
                       fillAlpha: 0.22,
@@ -1372,8 +1405,6 @@ class _PanelHeader extends StatelessWidget {
     );
   }
 }
-
-
 
 class _SectionLabel extends StatelessWidget {
   final String text;
@@ -1451,11 +1482,7 @@ class _FocusSection extends StatelessWidget {
     for (var i = 0; i < focus.length; i++) {
       final row = focus[i];
       if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
-      rows.add(_FocusRow(
-        icon: row.icon,
-        label: row.label,
-        detail: row.detail,
-      ));
+      rows.add(_FocusRow(icon: row.icon, label: row.label, detail: row.detail));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1652,18 +1679,20 @@ class _ProductGrid extends StatelessWidget {
       if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
       final left = items[i];
       final right = (i + 1 < items.length) ? items[i + 1] : null;
-      rows.add(Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: _RemoteProductCard(item: left)),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(
-            child: right == null
-                ? const SizedBox.shrink()
-                : _RemoteProductCard(item: right),
-          ),
-        ],
-      ));
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _RemoteProductCard(item: left)),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: right == null
+                  ? const SizedBox.shrink()
+                  : _RemoteProductCard(item: right),
+            ),
+          ],
+        ),
+      );
     }
     return Column(children: rows);
   }
@@ -1680,7 +1709,11 @@ class _ProductGrid extends StatelessWidget {
 /// when the product strip scrolls back into view inside the bottom
 /// panel after the LRU cache evicts the bitmap.
 Widget _fadeInProductFrame(
-    BuildContext _, Widget child, int? frame, bool wasSync) {
+  BuildContext _,
+  Widget child,
+  int? frame,
+  bool wasSync,
+) {
   if (wasSync) return child;
   return AnimatedOpacity(
     opacity: frame == null ? 0 : 1,
@@ -1795,9 +1828,11 @@ class _MockPicksRow extends StatelessWidget {
     for (var i = 0; i < picks.length; i++) {
       final p = picks[i];
       if (i > 0) cards.add(const SizedBox(width: AppSpace.sm));
-      cards.add(Expanded(
-        child: _MockPickCard(brand: p.brand, name: p.name, accent: p.accent),
-      ));
+      cards.add(
+        Expanded(
+          child: _MockPickCard(brand: p.brand, name: p.name, accent: p.accent),
+        ),
+      );
     }
     return Row(children: cards);
   }
@@ -1902,4 +1937,3 @@ class _ShopSkeleton extends StatelessWidget {
     );
   }
 }
-
