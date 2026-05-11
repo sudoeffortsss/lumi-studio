@@ -160,7 +160,6 @@ class EntitlementStore extends ChangeNotifier {
 
   bool _allowed = true; // start optimistic; backend gates the actual call
   EntitlementReason _reason = EntitlementReason.trial;
-  int? _trialDaysRemaining;
   int? _trialGensRemaining;
   int? _dailyGensRemaining;
   int? _periodGensRemaining;
@@ -210,7 +209,6 @@ class EntitlementStore extends ChangeNotifier {
     return p.upgradeLadderTargets();
   }
 
-  int? get trialDaysRemaining => _trialDaysRemaining;
   int? get trialGensRemaining => _trialGensRemaining;
   int? get dailyGensRemaining => _dailyGensRemaining;
   int? get periodGensRemaining => _periodGensRemaining;
@@ -236,7 +234,6 @@ class EntitlementStore extends ChangeNotifier {
       final body = await _api.getJson('/api/entitlement');
       _allowed = body['allowed'] as bool? ?? false;
       _reason = EntitlementReason.fromString(body['reason'] as String?);
-      _trialDaysRemaining = body['trial_days_remaining'] as int?;
       _trialGensRemaining = body['trial_gens_remaining'] as int?;
       _dailyGensRemaining = body['daily_gens_remaining'] as int?;
       _periodGensRemaining = body['period_gens_remaining'] as int?;
@@ -258,7 +255,6 @@ class EntitlementStore extends ChangeNotifier {
   /// round-trip.
   void recordBackendBlock({
     required String reason,
-    int? trialDaysRemaining,
     int? trialGensRemaining,
     int? dailyGensRemaining,
     int? periodGensRemaining,
@@ -266,7 +262,6 @@ class EntitlementStore extends ChangeNotifier {
   }) {
     _allowed = false;
     _reason = EntitlementReason.fromString(reason);
-    _trialDaysRemaining = trialDaysRemaining ?? _trialDaysRemaining;
     _trialGensRemaining = trialGensRemaining ?? _trialGensRemaining;
     _dailyGensRemaining = dailyGensRemaining ?? _dailyGensRemaining;
     _periodGensRemaining = periodGensRemaining ?? _periodGensRemaining;

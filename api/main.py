@@ -187,7 +187,6 @@ async def generate_image(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail={
                     "reason": check.reason,
-                    "trial_days_remaining": check.trial_days_remaining,
                     "trial_gens_remaining": check.trial_gens_remaining,
                     "period_gens_remaining": check.period_gens_remaining,
                 },

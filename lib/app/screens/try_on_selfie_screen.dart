@@ -254,10 +254,12 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       setState(() => _busy = false);
       final reason = entitlement.reason;
       final period = entitlement.subscriptionPeriod;
+      // Only override the headline for upgrade-ladder cases (weekly
+      // / monthly cap-hit) where context-specific copy is genuinely
+      // useful. trial_exhausted uses the default "Become your most
+      // radiant" headline — same as the Profile preview paywall.
       String? headline;
-      if (reason == EntitlementReason.trialExhausted) {
-        headline = "You've used your free trial. Continue with Lumi Queen";
-      } else if (reason == EntitlementReason.periodCapHit) {
+      if (reason == EntitlementReason.periodCapHit) {
         if (period == SubscriptionPeriod.weekly) {
           headline = "Loving Lumi? Get more with Monthly or Yearly";
         } else if (period == SubscriptionPeriod.monthly) {

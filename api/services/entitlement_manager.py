@@ -16,8 +16,9 @@ State sources:
 
 V1 rules (trial cap reverted to 10 on 2026-05-07 after 5 was tried for
 half a day and judged too tight):
-    Trial:    10 generations, no calendar window in practice
-              (TRIAL_DURATION_DAYS=365 — gen-count is the real ceiling)
+    Trial:    10 generations, lifetime (no calendar window — gen-count
+              is the only ceiling). trial_started_at is still recorded
+              for analytics but never gates.
     Weekly:   $6.99/wk + 10 gens/day cap + 35 gens/week cap
     Monthly:  $9.99/mo + 7 gens/day cap + 80 gens/month cap
     Yearly:   $59.99/yr + 5 gens/day cap + 60 gens/month cap
@@ -66,9 +67,10 @@ from api.core.database import supabase_admin, supabase
 # ─────────────────────────────────────────────────────────────────────
 
 # V1 trial cap (re-locked 2026-05-07):
-#   - 10 generations, no calendar window (TRIAL_DURATION_DAYS set far
-#     out so the day gate never bites in practice; the gen-count gate
-#     is the real ceiling).
+#   - 10 generations, lifetime (no day window). The gen-count is the
+#     only gate. trial_started_at is still recorded on the first
+#     generate call for analytics but never feeds the can_generate
+#     decision.
 #   - Earlier same day we tried 5; reverted because 5 leaves no room
 #     for the user to bounce around different looks before paywall,
 #     which is exactly the binge behavior trial is supposed to enable.
@@ -77,7 +79,6 @@ from api.core.database import supabase_admin, supabase
 #     in {1, 2}). Banner copy varies by count. Surfaced on
 #     TryOnSelfieScreen, not onboarding (no paywall talk until the
 #     user has tried the product).
-TRIAL_DURATION_DAYS = 365
 TRIAL_GEN_CAP = 10
 
 # Daily cap — smooths the burn rate so binge users don't hit period
@@ -139,7 +140,6 @@ class EntitlementCheck:
     allowed: bool
     reason: EntitlementReason
     # Helpful context for client UI (paywall messaging, "X gens left")
-    trial_days_remaining: Optional[int] = None
     trial_gens_remaining: Optional[int] = None
     daily_gens_remaining: Optional[int] = None
     period_gens_remaining: Optional[int] = None
@@ -203,31 +203,27 @@ def can_generate(user_id: str) -> EntitlementCheck:
             subscription_period=period,
         )
 
-    # 2. Trial path — start lazily on first /api/generate.
+    # 2. Trial path — lifetime 10 gens, no day window.
     trial_started = _parse_ts(user.get("trial_started_at"))
     trial_used = int(user.get("trial_generations_used") or 0)
 
     if trial_started is None:
-        # First-ever generate call — open the trial window. We don't
-        # increment the counter here; record_generation does that
+        # First-ever generate call — stamp trial_started_at for
+        # analytics. The counter is bumped by record_generation
         # after the AI call succeeds.
         _start_trial(user_id)
         return EntitlementCheck(
             allowed=True,
             reason="trial",
-            trial_days_remaining=TRIAL_DURATION_DAYS,
             trial_gens_remaining=TRIAL_GEN_CAP,
         )
 
-    days_elapsed = (datetime.now(timezone.utc) - trial_started).days
-    days_remaining = max(0, TRIAL_DURATION_DAYS - days_elapsed)
     gens_remaining = max(0, TRIAL_GEN_CAP - trial_used)
 
-    if days_remaining > 0 and gens_remaining > 0:
+    if gens_remaining > 0:
         return EntitlementCheck(
             allowed=True,
             reason="trial",
-            trial_days_remaining=days_remaining,
             trial_gens_remaining=gens_remaining,
         )
 
@@ -235,8 +231,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
     return EntitlementCheck(
         allowed=False,
         reason="trial_exhausted",
-        trial_days_remaining=days_remaining,
-        trial_gens_remaining=gens_remaining,
+        trial_gens_remaining=0,
     )
 
 
@@ -337,7 +332,6 @@ def get_state(user_id: str) -> dict:
     return {
         "allowed": check.allowed,
         "reason": check.reason,
-        "trial_days_remaining": check.trial_days_remaining,
         "trial_gens_remaining": check.trial_gens_remaining,
         "daily_gens_remaining": check.daily_gens_remaining,
         "period_gens_remaining": check.period_gens_remaining,

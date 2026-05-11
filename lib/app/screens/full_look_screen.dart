@@ -12,7 +12,6 @@ import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
 import '../models/look_bundle.dart';
-import '../models/product_recommendation.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
@@ -284,10 +283,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       } else if (reason.shouldShowPaywallFor(period)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
+          // Only override the headline for upgrade-ladder cases —
+          // trial_exhausted falls through to the default headline,
+          // matching the Profile-preview paywall.
           String? headline;
-          if (reason == EntitlementReason.trialExhausted) {
-            headline = "You've used your free trial. Continue with Lumi Queen";
-          } else if (reason == EntitlementReason.periodCapHit) {
+          if (reason == EntitlementReason.periodCapHit) {
             if (period == SubscriptionPeriod.weekly) {
               headline = "Loving Lumi? Get more with Monthly or Yearly";
             } else if (period == SubscriptionPeriod.monthly) {
@@ -1666,210 +1666,30 @@ class _FocusRow extends StatelessWidget {
   }
 }
 
-/// Maps Sephora's raw `category_tag` (sync_sephora.py SHOPPING_LIST
-/// keys) to the four anatomy buckets the panel renders. Source of
-/// truth is `ANATOMY_TO_CATEGORIES` in
-/// `tools/archetypes/palette_sample.py`; this Dart copy is the
-/// inverted lookup. Keep them in sync when adding new tags.
-const Map<String, String> _kCategoryToAnatomy = {
-  // Lips
-  'red_lipstick': 'Lips',
-  'nude_lipstick': 'Lips',
-  'dark_lipstick': 'Lips',
-  'blurred_lip': 'Lips',
-  'lip_tint': 'Lips',
-  'lip_oil': 'Lips',
-  'nude_gloss': 'Lips',
-  'pink_gloss': 'Lips',
-  'tinted_balm': 'Lips',
-  'lip_liner': 'Lips',
-  'nude_lip_liner': 'Lips',
-  // Eyes
-  'brown_eyeshadow': 'Eyes',
-  'dark_shadow': 'Eyes',
-  'smokey_eye_shadow': 'Eyes',
-  'glitter_shadow': 'Eyes',
-  'black_liner': 'Eyes',
-  'liquid_liner': 'Eyes',
-  'eyeliner_black': 'Eyes',
-  'mascara': 'Eyes',
-  'mascara_volume': 'Eyes',
-  'false_lashes': 'Eyes',
-  // Cheeks
-  'berry_blush': 'Cheeks',
-  'pastel_pink_blush': 'Cheeks',
-  'cream_blush': 'Cheeks',
-  'highlighter': 'Cheeks',
-  'face_gloss': 'Cheeks',
-  'bronzer': 'Cheeks',
-  'contour_stick': 'Cheeks',
-  'cool_contour': 'Cheeks',
-  // Brows
-  'brow_gel': 'Brows',
-  'brow_pencil': 'Brows',
-  'brow_pomade': 'Brows',
-  'brow_powder': 'Brows',
-  'tinted_brow_gel': 'Brows',
-};
-
 /// Top-down anatomy order — drives both the Palette row and the four
 /// Shop sub-sections so all visual ordering reads "forehead → mouth".
 const List<String> _kAnatomyOrder = ['Brows', 'Eyes', 'Cheeks', 'Lips'];
 
-/// §3 — Shop the Vibe. Real Sephora products, grouped by anatomy so
-/// the section reads as four ordered sub-sections (Brows → Eyes →
-/// Cheeks → Lips) instead of a shuffled pile. Each sub-section starts
-/// with a "Best match" spotlight card built from the ΔE-matched
-/// product on `look.palette[i]`, followed by 2-col rows of product_finder
-/// recommendations filtered to the same anatomy.
+/// §3 — Shop the Vibe. Walks the look's palette in Brows → Eyes →
+/// Cheeks → Lips order; for every anatomy whose swatch carries
+/// shade-precise [ShadeAlternative]s (top-2 ΔE matches from the offline
+/// `refresh_alternatives.py` pipeline) renders the anatomy header
+/// plus a 2-column row of product cards.
 ///
 /// Palette dots tap-scroll into these sub-sections via [anatomyAnchors];
 /// each anatomy's header carries its anchor's GlobalKey.
 ///
-/// Product rendering is deliberately decoupled from Gemini image
-/// completion. While the after-photo is still generating, this section
-/// asks `/api/products?template_id=…` for real Sephora products and
-/// never shows the local mock-pick cards in that waiting state.
-class _ShopSection extends StatefulWidget {
+/// Static data — the alternatives ride along on the LookBundle, so no
+/// async fetch / skeleton state is needed. If an anatomy has no
+/// alternatives (no shade passed the ΔE threshold) the row is skipped;
+/// if every anatomy is empty the whole section collapses.
+class _ShopSection extends StatelessWidget {
   final LookBundle look;
   final Map<String, GlobalKey>? anatomyAnchors;
   const _ShopSection({required this.look, this.anatomyAnchors});
 
   @override
-  State<_ShopSection> createState() => _ShopSectionState();
-}
-
-class _ShopSectionState extends State<_ShopSection> {
-  List<ProductRecommendation>? _remote;
-  bool _loading = true;
-  bool _fetchStarted = false;
-
-  @override
-  void didUpdateWidget(covariant _ShopSection oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.look.id == widget.look.id) return;
-    _remote = null;
-    _loading = true;
-    _fetchStarted = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _resolveProducts();
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    // Kick off the fetch after the first frame so we can read the
-    // GenerationsScope (InheritedNotifier needs a built context).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _resolveProducts();
-    });
-  }
-
-  Future<void> _resolveProducts() async {
-    if (_fetchStarted) return;
-    _fetchStarted = true;
-    final store = GenerationsScope.of(context);
-    if (_adoptLiveRecommendations(store)) {
-      return;
-    }
-    // Tier 2: ask the backend for this template's products.
-    setState(() => _loading = true);
-    final fetched = await store.fetchProductsForTemplate(widget.look.id);
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _remote = fetched.isEmpty ? null : fetched;
-    });
-  }
-
-  bool _adoptLiveRecommendations(GenerationsStore store) {
-    final job = store.current;
-    // Live job for THIS look completed → reuse its picks. This can
-    // arrive after the first build while Gemini is still generating,
-    // so build() also calls this path when the store notifies.
-    if (job == null ||
-        !job.isComplete ||
-        job.templateId != widget.look.id ||
-        job.recommendations.isEmpty) {
-      return false;
-    }
-    final current = _remote;
-    if (current == job.recommendations) return true;
-    setState(() => _remote = job.recommendations);
-    return true;
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final store = GenerationsScope.of(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _adoptLiveRecommendations(store);
-    });
-    final remote = _remote;
-    final hasRemote = remote != null && remote.isNotEmpty;
-    final waitingOnThisGeneration = _isWaitingOnThisGeneration(store);
-    final picks = widget.look.picks;
-    if (!hasRemote && picks.isEmpty && !_loading && !waitingOnThisGeneration) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _SectionLabel('Shop the Vibe'),
-        const SizedBox(height: AppSpace.md),
-        if (hasRemote)
-          _GroupedShop(
-            look: widget.look,
-            items: remote,
-            anatomyAnchors: widget.anatomyAnchors,
-          )
-        else if (_loading || waitingOnThisGeneration)
-          const _ShopSkeleton()
-        else
-          _MockPicksRow(picks: picks),
-      ],
-    );
-  }
-
-  bool _isWaitingOnThisGeneration(GenerationsStore store) {
-    final job = store.current;
-    return job != null &&
-        job.templateId == widget.look.id &&
-        !job.isComplete &&
-        !job.isFailed;
-  }
-}
-
-/// Anatomy-grouped Shop the Vibe layout. Iterates Brows → Eyes →
-/// Cheeks → Lips; each non-empty anatomy renders:
-///   1. Sub-header with the anchor key from [anatomyAnchors] attached
-///      (palette dot taps scroll the header to the top of the panel).
-///   2. "Best match" spotlight card if the look's palette swatch for
-///      this anatomy carries Sephora attribution (brand + shade_name
-///      + purchase_link from the ΔE pipeline).
-///   3. Up to 3 regular product cards in a 2-col grid, filtered to
-///      recommendations whose category_tag maps to this anatomy.
-/// De-dupes by product id so the Best match isn't shown twice when
-/// product_finder happens to return the same product.
-class _GroupedShop extends StatelessWidget {
-  final LookBundle look;
-  final List<ProductRecommendation> items;
-  final Map<String, GlobalKey>? anatomyAnchors;
-  const _GroupedShop({
-    required this.look,
-    required this.items,
-    this.anatomyAnchors,
-  });
-
-  static const int _kMaxPerAnatomy = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    // Index palette by anatomy name once.
     final paletteByAnatomy = <String, PaletteSwatch>{
       for (final s in look.palette) s.name: s,
     };
@@ -1877,78 +1697,49 @@ class _GroupedShop extends StatelessWidget {
     final groups = <Widget>[];
     for (final anatomy in _kAnatomyOrder) {
       final swatch = paletteByAnatomy[anatomy];
-      final hasBestMatch =
-          swatch != null &&
-          swatch.brand != null && swatch.brand!.isNotEmpty &&
-          swatch.shadeName != null && swatch.shadeName!.isNotEmpty;
-
-      // Filter recommendations to this anatomy and dedupe against
-      // the Best match's product (Sephora product id encoded in the
-      // skuId path of the purchase_link, but we have no client-side
-      // SKU index — dedupe on shade name match as a heuristic, since
-      // the Best match's shade name is also Sephora's variationValue).
-      final filtered = items
-          .where((r) => _kCategoryToAnatomy[r.categoryTag ?? ''] == anatomy)
-          .where((r) => !(hasBestMatch && _looksLikeBestMatch(r, swatch)))
-          .take(_kMaxPerAnatomy)
-          .toList();
-
-      if (!hasBestMatch && filtered.isEmpty) continue;
-
+      final alts = swatch?.alternatives ?? const <ShadeAlternative>[];
+      if (alts.isEmpty) continue;
       if (groups.isNotEmpty) {
         groups.add(const SizedBox(height: AppSpace.lg));
       }
-      groups.add(_AnatomyGroup(
+      groups.add(_AnatomyAlternativesGroup(
         anatomy: anatomy,
         anchorKey: anatomyAnchors?[anatomy],
-        bestMatch: hasBestMatch ? swatch : null,
-        items: filtered,
+        alternatives: alts.take(2).toList(),
       ));
     }
 
-    if (groups.isEmpty) {
-      // Remote returned products but none mapped to any anatomy (all
-      // had null / unknown category_tag). Fall back to the flat grid
-      // so the user still sees something.
-      return _FlatProductGrid(items: items);
-    }
+    if (groups.isEmpty) return const SizedBox.shrink();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: groups,
+      children: [
+        const _SectionLabel('Shop the Vibe'),
+        const SizedBox(height: AppSpace.md),
+        ...groups,
+      ],
     );
-  }
-
-  /// True when a recommendation looks like the same product as the
-  /// Best-match swatch. We don't have the SKU on the swatch, so this
-  /// is a soft match — compares the shade name appearing as a
-  /// substring of the recommendation's name (Sephora's product names
-  /// almost always include the shade name when it's a single-shade
-  /// row, and our shade_name is the canonical Sephora variationValue).
-  static bool _looksLikeBestMatch(ProductRecommendation r, PaletteSwatch s) {
-    final shade = s.shadeName;
-    if (shade == null || shade.isEmpty) return false;
-    return r.name.toLowerCase().contains(shade.toLowerCase());
   }
 }
 
-/// One anatomy sub-section. The [anchorKey] (when supplied) is
-/// attached to the header so palette dot taps can
-/// `Scrollable.ensureVisible` it.
-class _AnatomyGroup extends StatelessWidget {
+/// One anatomy sub-section: header + up to 2 product cards. Header
+/// carries the [anchorKey] so palette-dot taps can
+/// `Scrollable.ensureVisible` this group.
+class _AnatomyAlternativesGroup extends StatelessWidget {
   final String anatomy;
   final GlobalKey? anchorKey;
-  final PaletteSwatch? bestMatch;
-  final List<ProductRecommendation> items;
+  final List<ShadeAlternative> alternatives;
 
-  const _AnatomyGroup({
+  const _AnatomyAlternativesGroup({
     required this.anatomy,
     this.anchorKey,
-    this.bestMatch,
-    required this.items,
+    required this.alternatives,
   });
 
   @override
   Widget build(BuildContext context) {
+    final left = alternatives[0];
+    final right = alternatives.length > 1 ? alternatives[1] : null;
     return Column(
       key: anchorKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1963,160 +1754,28 @@ class _AnatomyGroup extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpace.sm),
-        if (bestMatch != null) ...[
-          _BestMatchCard(swatch: bestMatch!),
-          if (items.isNotEmpty) const SizedBox(height: AppSpace.sm),
-        ],
-        if (items.isNotEmpty) _FlatProductGrid(items: items),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _AlternativeCard(item: left)),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: right == null
+                  ? const SizedBox.shrink()
+                  : _AlternativeCard(item: right),
+            ),
+          ],
+        ),
       ],
     );
   }
 }
 
-/// Plain 2-column grid (no anatomy grouping). Used inside each
-/// _AnatomyGroup and as the catch-all fallback when no remote
-/// recommendation carries a category_tag.
-class _FlatProductGrid extends StatelessWidget {
-  final List<ProductRecommendation> items;
-  const _FlatProductGrid({required this.items});
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (var i = 0; i < items.length; i += 2) {
-      if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
-      final left = items[i];
-      final right = (i + 1 < items.length) ? items[i + 1] : null;
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: _RemoteProductCard(item: left)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: right == null
-                  ? const SizedBox.shrink()
-                  : _RemoteProductCard(item: right),
-            ),
-          ],
-        ),
-      );
-    }
-    return Column(children: rows);
-  }
-}
-
-/// Horizontal spotlight card for the ΔE-matched product. Renders the
-/// color swatch on the left + brand / shade name / "Best match" badge
-/// on the right. Visually distinct from [_RemoteProductCard] so it
-/// reads as the "spotlight pick" of its anatomy. Tap launches Sephora.
-class _BestMatchCard extends StatelessWidget {
-  final PaletteSwatch swatch;
-  const _BestMatchCard({required this.swatch});
-
-  // Same gold rim as PaletteDot — the visual through-line tying the
-  // color story (palette) to the buyable product (Shop).
-  static const Color _gold = Color(0xFFD4AF37);
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        final link = swatch.purchaseLink;
-        if (link == null || link.isEmpty) return;
-        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-      },
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.sm),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: Border.all(color: _gold.withValues(alpha: 0.7), width: 1.0),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: swatch.color,
-                border: Border.all(color: _gold, width: 1),
-              ),
-            ),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'BEST MATCH',
-                        style: GoogleFonts.urbanist(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.4,
-                          color: _gold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  if (swatch.brand != null && swatch.brand!.isNotEmpty)
-                    Text(
-                      swatch.brand!.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.urbanist(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 1.4,
-                        color: Colors.white.withValues(alpha: 0.72),
-                      ),
-                    ),
-                  const SizedBox(height: 1),
-                  if (swatch.shadeName != null && swatch.shadeName!.isNotEmpty)
-                    Text(
-                      swatch.shadeName!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.urbanist(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        height: 1.15,
-                        color: Colors.white,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpace.sm),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: Colors.white.withValues(alpha: 0.72),
-              size: 22,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Real-product card on the frosted dark panel: product photo on
-/// white tile (so the photo doesn't fight the dark backdrop) + brand
-/// + name. Whole card opens the Sephora purchase link.
 /// `Image.network` frameBuilder that fades a freshly-decoded frame in
 /// over 220ms instead of letting it pop. Synchronous frames (already
 /// in the LRU cache) bypass the animation. Pairs with
-/// `gaplessPlayback: true` so re-displays (URL unchanged) keep the
-/// previous bitmap on screen during reload — fixes the white-flash
-/// when the product strip scrolls back into view inside the bottom
-/// panel after the LRU cache evicts the bitmap.
+/// `gaplessPlayback: true` so re-displays keep the previous bitmap on
+/// screen during reload.
 Widget _fadeInProductFrame(
   BuildContext _,
   Widget child,
@@ -2132,18 +1791,31 @@ Widget _fadeInProductFrame(
   );
 }
 
-class _RemoteProductCard extends StatelessWidget {
-  final ProductRecommendation item;
-  const _RemoteProductCard({required this.item});
+/// One shade-precise alternative card: product photo on a white tile +
+/// brand + shade name. Tapping opens Sephora inside the app via the
+/// platform's in-app browser (SFSafariViewController on iOS, Custom
+/// Tabs on Android) — the user can dismiss back to Lumi without ever
+/// leaving the app.
+class _AlternativeCard extends StatelessWidget {
+  final ShadeAlternative item;
+  const _AlternativeCard({required this.item});
+
+  Future<void> _openInApp() async {
+    final link = item.purchaseLink;
+    if (link.isEmpty) return;
+    final uri = Uri.tryParse(link);
+    if (uri == null) return;
+    // `inAppBrowserView` on iOS routes through SFSafariViewController
+    // (cookies sandboxed, native chrome, "Done" dismiss); on Android it
+    // uses Custom Tabs. If neither is available the launcher falls back
+    // to the system default — never silently no-ops.
+    await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+  }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () {
-        final link = item.purchaseLink;
-        if (link == null || link.isEmpty) return;
-        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-      },
+      onTap: _openInApp,
       behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.all(AppSpace.sm),
@@ -2180,9 +1852,9 @@ class _RemoteProductCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpace.sm),
-            if (item.brand != null && item.brand!.isNotEmpty)
+            if (item.brand.isNotEmpty)
               Text(
-                item.brand!.toUpperCase(),
+                item.brand.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.urbanist(
@@ -2194,7 +1866,7 @@ class _RemoteProductCard extends StatelessWidget {
               ),
             const SizedBox(height: 2),
             Text(
-              item.name,
+              item.shadeName,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.urbanist(
@@ -2204,143 +1876,17 @@ class _RemoteProductCard extends StatelessWidget {
                 color: Colors.white,
               ),
             ),
-            if (item.purchaseLink != null && item.purchaseLink!.isNotEmpty) ...[
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                'Shop →',
-                style: GoogleFonts.urbanist(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: brand.accentHi,
-                  letterSpacing: 0.4,
-                ),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'Shop →',
+              style: GoogleFonts.urbanist(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: brand.accentHi,
+                letterSpacing: 0.4,
               ),
-            ],
+            ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Tier-3 fallback: render the old accent-circle mock picks at 4-up.
-/// Kept for offline / pre-product-sync states; reads as "preview"
-/// (no photos, no Shop link, just colour swatches + names).
-class _MockPicksRow extends StatelessWidget {
-  final List<ProductPick> picks;
-  const _MockPicksRow({required this.picks});
-
-  @override
-  Widget build(BuildContext context) {
-    if (picks.isEmpty) return const SizedBox.shrink();
-    final cards = <Widget>[];
-    for (var i = 0; i < picks.length; i++) {
-      final p = picks[i];
-      if (i > 0) cards.add(const SizedBox(width: AppSpace.sm));
-      cards.add(
-        Expanded(
-          child: _MockPickCard(brand: p.brand, name: p.name, accent: p.accent),
-        ),
-      );
-    }
-    return Row(children: cards);
-  }
-}
-
-class _MockPickCard extends StatelessWidget {
-  final String brand;
-  final String name;
-  final Color accent;
-  const _MockPickCard({
-    required this.brand,
-    required this.name,
-    required this.accent,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.sm),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 0.5,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            alignment: Alignment.topRight,
-            child: Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: accent,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.50),
-                  width: 0.8,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpace.sm),
-          Text(
-            brand,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.urbanist(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.4,
-              color: Colors.white.withValues(alpha: 0.68),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.urbanist(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              height: 1.15,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Skeleton placeholder while the API fetch is in flight. Two empty
-/// translucent tiles so the section reserves space and doesn't pop in.
-class _ShopSkeleton extends StatelessWidget {
-  const _ShopSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(child: _skeletonTile()),
-        const SizedBox(width: AppSpace.sm),
-        Expanded(child: _skeletonTile()),
-      ],
-    );
-  }
-
-  Widget _skeletonTile() {
-    return AspectRatio(
-      aspectRatio: 0.78,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
       ),
     );

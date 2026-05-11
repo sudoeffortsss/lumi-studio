@@ -155,16 +155,24 @@ class _PaywallScreenState extends State<PaywallScreen> {
       _loadingOfferings = true;
       _errorMessage = null;
     });
-    final offerings = await manager.loadOfferings();
+    // 4s timeout — RC's getOfferings normally returns in < 1s when
+    // products are approved on App Store Connect. Pre-approval (dev)
+    // it can hang indefinitely; without the timeout the loader would
+    // never resolve. On timeout we render the hardcoded V1 cards via
+    // _resolveCards's null-offerings fallback, matching the Profile-
+    // preview paywall the user sees in dev.
+    Offerings? offerings;
+    try {
+      offerings = await manager
+          .loadOfferings()
+          .timeout(const Duration(seconds: 4), onTimeout: () => null);
+    } catch (_) {
+      offerings = null;
+    }
     if (!mounted) return;
     setState(() {
       _loadingOfferings = false;
       _offerings = offerings;
-      if (offerings == null) {
-        _errorMessage =
-            'Could not load subscription options. Please check your '
-            'connection and try again.';
-      }
     });
   }
 
@@ -359,15 +367,22 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 
   /// Build the tier-card list for the current state. In mock mode
-  /// we return hardcoded V1 prices; otherwise we map RC packages
-  /// to _PlanCardData.
+  /// we return hardcoded V1 prices; otherwise we map RC packages to
+  /// _PlanCardData. When RC has no offerings to show (pre-approval
+  /// dev state, fetch failure, or timeout) we fall back to the same
+  /// hardcoded mock cards so the paywall always renders something —
+  /// matching what the user sees from Profile's preview entry.
+  /// Subscribe taps on mock-fallback cards are no-ops; this is the
+  /// accepted degraded UX vs. a stuck loader or error state.
   Map<SubscriptionPeriod, _PlanCardData> _resolveCards() {
     if (widget.mockMode) {
       return _mockCards();
     }
     final offerings = _offerings;
-    if (offerings == null) return const {};
-    return _resolveFromOfferings(offerings);
+    if (offerings == null) return _mockCards();
+    final resolved = _resolveFromOfferings(offerings);
+    if (resolved.isEmpty) return _mockCards();
+    return resolved;
   }
 
   Map<SubscriptionPeriod, _PlanCardData> _mockCards() => {

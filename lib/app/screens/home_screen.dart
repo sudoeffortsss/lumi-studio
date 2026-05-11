@@ -723,13 +723,13 @@ class _ProductPicksStrip extends StatelessWidget {
   }
 }
 
-/// Home strip card. Mirrors FullLookScreen's `_RemoteProductCard`
-/// chrome (translucent fill + hairline border + white-plate image
-/// inset) so the two surfaces read as one product-card family. Color
-/// tokens are flipped for the light home backdrop: the FullLook lives
-/// over the dark frosted bottom panel and uses white text on
-/// white@0.14 fill; here we keep the same fill alpha but swap text +
-/// border to ink-toned so it reads against the cream GlowBackdrop.
+/// Home strip card. Mirrors FullLookScreen's `_AlternativeCard` chrome
+/// (translucent fill + hairline border + white-plate image inset) so
+/// the two surfaces read as one product-card family. Color tokens are
+/// flipped for the light home backdrop: the FullLook card lives over
+/// the dark frosted bottom panel and uses white text on white@0.14
+/// fill; here we keep the same fill alpha but swap text + border to
+/// ink-toned so it reads against the cream GlowBackdrop.
 class _ProductCard extends StatelessWidget {
   final ProductRecommendation item;
   const _ProductCard({required this.item});

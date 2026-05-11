@@ -149,12 +149,12 @@ class LookBundleRepository extends ChangeNotifier {
       path.startsWith('http://') || path.startsWith('https://');
 
   /// Per-anatomy palette merge: remote wins on hex/name (sampled
-  /// values are the canonical truth), but the optional brand /
-  /// shadeName / purchaseLink fields fall back to the seed when
-  /// remote has nulls. Lets a backend that lags behind the client
-  /// schema (e.g. the Cloud Run revision pre-2026-05-11 that doesn't
-  /// yet serialize the Sephora-attribution fields) stop nuking
-  /// freshly-published shade data.
+  /// values are the canonical truth), but optional Sephora-attribution
+  /// fields (brand / shadeName / purchaseLink / alternatives) fall back
+  /// to the seed when remote has nulls or empty lists. Lets a backend
+  /// that lags behind the client schema (e.g. a Cloud Run revision that
+  /// doesn't yet serialize a new field) stop nuking freshly-published
+  /// shade data.
   ///
   /// Matching is by `name` (anatomy label) since palette order may
   /// diverge between sources; falls back to index-pairing when names
@@ -175,6 +175,9 @@ class LookBundleRepository extends ChangeNotifier {
         brand: r.brand ?? l?.brand,
         shadeName: r.shadeName ?? l?.shadeName,
         purchaseLink: r.purchaseLink ?? l?.purchaseLink,
+        alternatives: r.alternatives.isNotEmpty
+            ? r.alternatives
+            : (l?.alternatives ?? const []),
       ));
     }
     return merged;

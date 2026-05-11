@@ -167,24 +167,57 @@ def find_closest_shade(
 ) -> Optional[Match]:
     """Find the single Sephora shade nearest (in CIEDE2000) to `target_hex`.
 
+    Thin wrapper over `find_closest_shades` that returns just the top-1
+    (or None). Kept for callers that only need the spotlight pick.
+    """
+    top = find_closest_shades(target_hex, candidates, top_n=1)
+    return top[0] if top else None
+
+
+def find_closest_shades(
+    target_hex: str,
+    candidates: list[tuple[dict, list]],
+    top_n: int = 2,
+) -> list[Match]:
+    """Find the top-N nearest (in CIEDE2000) Sephora shades to `target_hex`.
+
     `candidates` is a list of (product_row, shades) pairs, where:
       - product_row is a Supabase `products` row dict (brand/name/etc.)
       - shades     is the [Shade] list returned by
                    the product catalogue
-    Returns the best match across ALL shades of ALL products, or None
-    if no candidate has a usable swatch_hex.
+
+    Returns up to `top_n` Match instances sorted by score ascending
+    (best first). Empty list if no candidate has a usable swatch_hex.
+    No threshold is applied here — caller filters by `score` against
+    `DEFAULT_DELTA_E_THRESHOLD` (or its own).
+
+    Dedupes within the same product+shade name so two SKU rows pointing
+    at the same physical shade don't both occupy alternative slots.
     """
-    best: Optional[Match] = None
+    matches: list[Match] = []
     for product, shades in candidates:
         for shade in shades:
             if not shade.swatch_hex:
                 continue
             score = delta_e_2000(target_hex, shade.swatch_hex)
-            if best is None or score < best.score:
-                best = Match(
-                    target_hex=target_hex,
-                    shade=shade,
-                    product=product,
-                    score=score,
-                )
-    return best
+            matches.append(Match(
+                target_hex=target_hex,
+                shade=shade,
+                product=product,
+                score=score,
+            ))
+    matches.sort(key=lambda m: m.score)
+    # Dedupe by (product_id, shade_name) — same physical product+shade
+    # appearing twice (e.g. listed under two category_tags) shouldn't
+    # consume two alternative slots.
+    seen: set[tuple[str, str]] = set()
+    deduped: list[Match] = []
+    for m in matches:
+        key = (m.product.get("id", ""), m.shade.shade_name)
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(m)
+        if len(deduped) >= top_n:
+            break
+    return deduped
