@@ -9,12 +9,20 @@ class ProductRecommendation {
   final String? imageUrl;
   final String? purchaseLink;
 
+  /// Raw Sephora `category_tag` ("red_lipstick", "brow_pencil", etc.).
+  /// FullLookScreen's Shop the Vibe section uses this to bucket
+  /// recommendations into Brows / Eyes / Cheeks / Lips sub-sections so
+  /// the palette → product mapping reads cleanly. Null on legacy /
+  /// mock rows where the backend didn't populate it.
+  final String? categoryTag;
+
   const ProductRecommendation({
     required this.id,
     required this.name,
     this.brand,
     this.imageUrl,
     this.purchaseLink,
+    this.categoryTag,
   });
 
   factory ProductRecommendation.fromJson(Map<String, dynamic> json) =>
@@ -24,6 +32,7 @@ class ProductRecommendation {
         brand: json['brand'] as String?,
         imageUrl: json['image_url'] as String?,
         purchaseLink: json['purchase_link'] as String?,
+        categoryTag: json['category_tag'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -32,5 +41,6 @@ class ProductRecommendation {
         if (brand != null) 'brand': brand,
         if (imageUrl != null) 'image_url': imageUrl,
         if (purchaseLink != null) 'purchase_link': purchaseLink,
+        if (categoryTag != null) 'category_tag': categoryTag,
       };
 }

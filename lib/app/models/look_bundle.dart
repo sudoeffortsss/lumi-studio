@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 /// archetypes have 1 look, some have 2).
 ///
 /// The look bundles the *user-facing* metadata (title, tagline,
-/// image, palette, focus, product picks) and the *engine input*
-/// (`aiPrompt` for Gemini, `imageAsset` as the pre-rendered template
-/// fallback when generation hasn't finished or fails). Decoupled
-/// from `ArchetypeBundle` (which lives in `archetype_bundles.json`
-/// and represents the 8 quiz-result identities).
+/// image, palette, application steps, product picks) and the *engine
+/// input* (`aiPrompt` for Gemini, `imageAsset` as the pre-rendered
+/// template fallback when generation hasn't finished or fails).
+/// Decoupled from `ArchetypeBundle` (which lives in
+/// `archetype_bundles.json` and represents the 8 quiz-result identities).
 class LookBundle {
   final String id;
 
@@ -40,7 +40,7 @@ class LookBundle {
   /// `templates` bucket as `<id>.png`. Public; runtime fetch path
   /// for P2 once we want to update content without app releases.
   final List<PaletteSwatch> palette;
-  final List<FocusRow> focus;
+  final List<ApplicationStep> applicationSteps;
   final List<ProductPick> picks;
 
   /// The Gemini prompt that drives the AI on-face render. Pulled
@@ -55,7 +55,7 @@ class LookBundle {
     required this.tagline,
     required this.imageAsset,
     required this.palette,
-    required this.focus,
+    this.applicationSteps = const [],
     required this.picks,
     required this.aiPrompt,
   });
@@ -67,7 +67,7 @@ class LookBundle {
     String? tagline,
     String? imageAsset,
     List<PaletteSwatch>? palette,
-    List<FocusRow>? focus,
+    List<ApplicationStep>? applicationSteps,
     List<ProductPick>? picks,
     String? aiPrompt,
   }) => LookBundle(
@@ -78,7 +78,7 @@ class LookBundle {
     tagline: tagline ?? this.tagline,
     imageAsset: imageAsset ?? this.imageAsset,
     palette: palette ?? this.palette,
-    focus: focus ?? this.focus,
+    applicationSteps: applicationSteps ?? this.applicationSteps,
     picks: picks ?? this.picks,
     aiPrompt: aiPrompt ?? this.aiPrompt,
   );
@@ -93,8 +93,8 @@ class LookBundle {
     palette: (json['palette'] as List? ?? const [])
         .map((e) => PaletteSwatch.fromJson(e as Map<String, dynamic>))
         .toList(),
-    focus: (json['focus'] as List? ?? const [])
-        .map((e) => FocusRow.fromJson(e as Map<String, dynamic>))
+    applicationSteps: (json['application_steps'] as List? ?? const [])
+        .map((e) => ApplicationStep.fromJson(e as Map<String, dynamic>))
         .toList(),
     picks: (json['picks'] as List? ?? const [])
         .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
@@ -105,9 +105,30 @@ class LookBundle {
 
 class PaletteSwatch {
   final Color color;
+
+  /// The anatomy label — "Brows" / "Eyes" / "Cheeks" / "Lips". Drives
+  /// the sort order in `_PaletteSection` (top-down anatomy).
   final String name;
 
-  const PaletteSwatch({required this.color, required this.name});
+  /// Sephora brand of the matched product. Null when the palette
+  /// sampling pipeline couldn't find a close-enough shade (ΔE 2000
+  /// above threshold) — UI hides the shade line in that case.
+  final String? brand;
+
+  /// Full shade label, e.g. "Pillow Talk Original – 005".
+  final String? shadeName;
+
+  /// Direct deep link to the Sephora product page for the specific SKU.
+  /// Tapping the palette dot opens this in the system browser.
+  final String? purchaseLink;
+
+  const PaletteSwatch({
+    required this.color,
+    required this.name,
+    this.brand,
+    this.shadeName,
+    this.purchaseLink,
+  });
 
   factory PaletteSwatch.fromJson(Map<String, dynamic> json) {
     final hex = (json['hex'] as String).replaceFirst('#', '');
@@ -116,35 +137,31 @@ class PaletteSwatch {
     return PaletteSwatch(
       color: Color(argb),
       name: json['name'] as String? ?? '',
+      brand: json['brand'] as String?,
+      shadeName: json['shade_name'] as String?,
+      purchaseLink: json['purchase_link'] as String?,
     );
   }
 }
 
-class FocusRow {
-  /// Semantic icon slug — same vocabulary as ArchetypeBundle.FocusRow
-  /// (e.g. 'brush', 'palette', 'heart', 'sparkle'). Resolved to a
-  /// Material IconData by [icon] via [_focusIconForSlug]. Empty
-  /// string → fallback icon (no layout shift while curators fill
-  /// rows in).
+class ApplicationStep {
   final String iconSlug;
   final String label;
-  final String detail;
+  final String instruction;
 
-  const FocusRow({
+  const ApplicationStep({
     this.iconSlug = '',
     required this.label,
-    required this.detail,
+    required this.instruction,
   });
 
-  factory FocusRow.fromJson(Map<String, dynamic> json) => FocusRow(
-    iconSlug: json['icon'] as String? ?? '',
-    label: json['label'] as String? ?? '',
-    detail: json['detail'] as String? ?? '',
-  );
+  factory ApplicationStep.fromJson(Map<String, dynamic> json) =>
+      ApplicationStep(
+        iconSlug: json['icon'] as String? ?? '',
+        label: json['label'] as String? ?? '',
+        instruction: json['instruction'] as String? ?? '',
+      );
 
-  /// Resolves the slug to a Material IconData. Falls back to
-  /// `Icons.brush_rounded` for unknown / empty slugs so layout is
-  /// stable while content evolves.
   IconData get icon => _focusIconForSlug(iconSlug);
 }
 
@@ -183,8 +200,8 @@ IconData _focusIconForSlug(String slug) {
 }
 
 class ProductPick {
-  /// Which focus slot this pick fills — Lips / Eyes / Cheeks / Brows.
-  /// Picks are 1:1 with the look's focus rows, in the same order.
+  /// Which anatomy slot this pick fills — Lips / Eyes / Cheeks / Brows.
+  /// Picks are 1:1 with the look's application steps, in the same order.
   /// Empty string allowed for back-compat / draft picks.
   final String slot;
   final String brand;

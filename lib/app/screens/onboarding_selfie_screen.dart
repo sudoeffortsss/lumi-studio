@@ -64,8 +64,7 @@ class OnboardingSelfieScreen extends StatefulWidget {
   const OnboardingSelfieScreen({super.key, this.freshResult});
 
   @override
-  State<OnboardingSelfieScreen> createState() =>
-      _OnboardingSelfieScreenState();
+  State<OnboardingSelfieScreen> createState() => _OnboardingSelfieScreenState();
 }
 
 class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
@@ -85,6 +84,16 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initCamera();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final fresh = widget.freshResult;
+      if (fresh == null) return;
+      final primary = LookBundleScope.of(
+        context,
+      ).primaryBundleFor(fresh.archetypeId);
+      if (primary == null) return;
+      GenerationsScope.of(context).prefetchProductsForTemplate(primary.id);
+    });
   }
 
   /// One-shot front-camera bring-up. Falls back to whatever's first
@@ -129,7 +138,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         // Some platforms throw if the lens has no flash hardware. Log
         // so we can tell whether off-by-default-because-no-hardware vs
         // off-because-we-set-it.
-        debugPrint('[selfie] setFlashMode(off) threw — assuming off by default. err=$e');
+        debugPrint(
+          '[selfie] setFlashMode(off) threw — assuming off by default. err=$e',
+        );
       }
       // Belt-and-braces: also disable exposure / focus / white-balance
       // auto-modes from changing mid-capture. Locking to auto on init,
@@ -212,8 +223,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     } on PlatformException catch (e) {
       debugPrint('gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
-      setState(() => _errorMessage =
-          'Photo access denied — check Settings.');
+      setState(() => _errorMessage = 'Photo access denied — check Settings.');
     } catch (e) {
       debugPrint('gallery pick failed: $e');
       if (!mounted) return;
@@ -286,12 +296,15 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         // Library wasn't seeded / refreshed in time. Surface the
         // failure here and bail to MainShell so the user isn't stuck
         // on the captured-state screen with no forward path.
-        debugPrint('[onboarding-selfie] no primary bundle for '
-            '${fresh.archetypeId} — bundles loaded: ${repo.all.length}');
+        debugPrint(
+          '[onboarding-selfie] no primary bundle for '
+          '${fresh.archetypeId} — bundles loaded: ${repo.all.length}',
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-                "Look library isn't ready yet — try again from the Gallery."),
+              "Look library isn't ready yet — try again from the Gallery.",
+            ),
             duration: Duration(seconds: 3),
           ),
         );
@@ -313,10 +326,8 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => FullLookScreen(
-            lookBundleId: primary.id,
-            fromFreshFlow: true,
-          ),
+          builder: (_) =>
+              FullLookScreen(lookBundleId: primary.id, fromFreshFlow: true),
         ),
         (_) => false,
       );
@@ -352,197 +363,204 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     final canContinue = hasImage && !_uploading;
 
     return Scaffold(
-      body: EdgeFadeMask(child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Glow disabled — the radial apricot bloom landed exactly
-          // behind the viewfinder and haloed the bracket frame.
-          const GlowBackdrop(glow: false),
+      body: EdgeFadeMask(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Glow disabled — the radial apricot bloom landed exactly
+            // behind the viewfinder and haloed the bracket frame.
+            const GlowBackdrop(glow: false),
 
-          // Mascot tucked into the top-right corner as decoration, not
-          // hero — this screen's focus is the viewfinder. In debug
-          // builds the mascot also doubles as the hidden DEV escape
-          // hatch: double-tap → bail out of onboarding straight to
-          // MainShell. `kReleaseMode` const-gates the GestureDetector
-          // so release builds tree-shake it entirely.
-          Positioned(
-            top: 40,
-            right: -20,
-            child: kReleaseMode
-                ? const Lumi()
-                : GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onDoubleTap: () => _devSkipToHome(context),
-                    child: const Lumi(),
-                  ),
-          ),
-
-          // Back chip — same GlassChip pebble as the bottom action
-          // row, mirrored into the top-left corner. Re-added 2026-05-
-          // 03 as part of the onboarding restructure: this screen now
-          // sits AFTER the persona reveal (was: before the quiz with
-          // no meaningful "back" target), so a back affordance is
-          // genuinely useful — "let me re-read the persona before I
-          // commit to the camera." Disabled while an upload is in
-          // flight so a mid-network tap can't strand the session.
-          Positioned(
-            top: 40,
-            left: AppSpace.xl,
-            child: GlassChip(
-              icon: Icons.arrow_back_rounded,
-              enabled: !_uploading,
-              onTap: () => Navigator.of(context).maybePop(),
+            // Mascot tucked into the top-right corner as decoration, not
+            // hero — this screen's focus is the viewfinder. In debug
+            // builds the mascot also doubles as the hidden DEV escape
+            // hatch: double-tap → bail out of onboarding straight to
+            // MainShell. `kReleaseMode` const-gates the GestureDetector
+            // so release builds tree-shake it entirely.
+            Positioned(
+              top: 40,
+              right: -20,
+              child: kReleaseMode
+                  ? const Lumi()
+                  : GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: () => _devSkipToHome(context),
+                      child: const Lumi(),
+                    ),
             ),
-          ),
 
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl, AppSpace.lg, AppSpace.xl, AppSpace.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 64),
-                  // Title constrained to the same max-width box as the
-                  // bracket frame below, left-aligned inside that box —
-                  // so title's left edge sits directly above the
-                  // frame's left edge on any screen width.
-                  //
-                  // Copy follows the Lumi-greeter voice from
-                  // OnboardingNameScreen ("Hi, I'm Lumi"). After the
-                  // persona reveal on ResultScreen, the camera moment
-                  // is framed as Lumi taking over the brush — short,
-                  // playful, first-person. Replaces the older "How do
-                  // you / look today?" line, which was written when
-                  // this screen sat BEFORE the quiz and had no persona
-                  // context to lean on.
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 280),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Plain comma between the two lines — no em
-                          // dash. The comma reads as
-                          // natural conversational pacing instead.
-                          Text(
-                            'Now smile,',
-                            style: GoogleFonts.urbanist(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w300,
-                              color: brand.ink,
-                              height: 1.1,
-                              letterSpacing: -0.4,
+            // Back chip — same GlassChip pebble as the bottom action
+            // row, mirrored into the top-left corner. Re-added 2026-05-
+            // 03 as part of the onboarding restructure: this screen now
+            // sits AFTER the persona reveal (was: before the quiz with
+            // no meaningful "back" target), so a back affordance is
+            // genuinely useful — "let me re-read the persona before I
+            // commit to the camera." Disabled while an upload is in
+            // flight so a mid-network tap can't strand the session.
+            Positioned(
+              top: 40,
+              left: AppSpace.xl,
+              child: GlassChip(
+                icon: Icons.arrow_back_rounded,
+                enabled: !_uploading,
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            ),
+
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpace.xl,
+                  AppSpace.lg,
+                  AppSpace.xl,
+                  AppSpace.lg,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const SizedBox(height: 64),
+                    // Title constrained to the same max-width box as the
+                    // bracket frame below, left-aligned inside that box —
+                    // so title's left edge sits directly above the
+                    // frame's left edge on any screen width.
+                    //
+                    // Copy follows the Lumi-greeter voice from
+                    // OnboardingNameScreen ("Hi, I'm Lumi"). After the
+                    // persona reveal on ResultScreen, the camera moment
+                    // is framed as Lumi taking over the brush — short,
+                    // playful, first-person. Replaces the older "How do
+                    // you / look today?" line, which was written when
+                    // this screen sat BEFORE the quiz and had no persona
+                    // context to lean on.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Plain comma between the two lines — no em
+                            // dash. The comma reads as
+                            // natural conversational pacing instead.
+                            Text(
+                              'Now smile,',
+                              style: GoogleFonts.urbanist(
+                                fontSize: 30,
+                                fontWeight: FontWeight.w300,
+                                color: brand.ink,
+                                height: 1.1,
+                                letterSpacing: -0.4,
+                              ),
                             ),
-                          ),
-                          Text(
-                            "I'll paint you.",
-                            style: GoogleFonts.urbanist(
-                              fontSize: 30,
-                              fontWeight: FontWeight.w300,
-                              color: brand.ink,
-                              height: 1.15,
-                              letterSpacing: -0.4,
+                            Text(
+                              "I'll paint you.",
+                              style: GoogleFonts.urbanist(
+                                fontSize: 30,
+                                fontWeight: FontWeight.w300,
+                                color: brand.ink,
+                                height: 1.15,
+                                letterSpacing: -0.4,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpace.xl),
-                  Expanded(
-                    child: Center(
-                      // BracketFrame is `AspectRatio(3/4)` portrait.
-                      // Wrapping it in `ConstrainedBox(maxWidth: 280)`
-                      // alone gave the AspectRatio a bounded width but
-                      // an unbounded-feeling height path through the
-                      // intermediate `Column(mainAxisSize.min)` — on
-                      // shorter screens the frame demanded the full
-                      // 280 × 373 height and overflowed the Expanded.
-                      // Letting AspectRatio see Center's bounded
-                      // box directly (no Column wrapper) lets it fall
-                      // back to height-preferred sizing when width-
-                      // preferred would overflow: width=280,h=373 if
-                      // it fits, otherwise h=available, w=h*3/4.
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 280),
-                        child: AspectRatio(
-                          aspectRatio: 3 / 4,
-                          child: _SelfiePreview(
-                            camera: _camera,
-                            initializing: _initializing,
-                            captured: _picked,
-                            uploading: _uploading,
-                            onTapWhenIdle: _capture,
+                    const SizedBox(height: AppSpace.xl),
+                    Expanded(
+                      child: Center(
+                        // BracketFrame is `AspectRatio(3/4)` portrait.
+                        // Wrapping it in `ConstrainedBox(maxWidth: 280)`
+                        // alone gave the AspectRatio a bounded width but
+                        // an unbounded-feeling height path through the
+                        // intermediate `Column(mainAxisSize.min)` — on
+                        // shorter screens the frame demanded the full
+                        // 280 × 373 height and overflowed the Expanded.
+                        // Letting AspectRatio see Center's bounded
+                        // box directly (no Column wrapper) lets it fall
+                        // back to height-preferred sizing when width-
+                        // preferred would overflow: width=280,h=373 if
+                        // it fits, otherwise h=available, w=h*3/4.
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 280),
+                          child: AspectRatio(
+                            aspectRatio: 3 / 4,
+                            child: _SelfiePreview(
+                              camera: _camera,
+                              initializing: _initializing,
+                              captured: _picked,
+                              uploading: _uploading,
+                              onTapWhenIdle: _capture,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (_errorMessage != null) ...[
-                    const SizedBox(height: AppSpace.sm),
-                    Center(
-                      child: Text(
-                        _errorMessage!,
-                        textAlign: TextAlign.center,
-                        style: AppText.label().copyWith(color: brand.error),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: AppSpace.sm),
+                      Center(
+                        child: Text(
+                          _errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: AppText.label().copyWith(color: brand.error),
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: AppSpace.xl),
+                    // State-dependent action row.
+                    //   live preview → [album] + [camera]
+                    //   captured     → [retake] + [continue]
+                    Center(
+                      child: hasImage
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GlassChip(
+                                  icon: Icons.refresh_rounded,
+                                  enabled: !_uploading,
+                                  onTap: _retake,
+                                ),
+                                const SizedBox(width: AppSpace.lg),
+                                GlassChip(
+                                  icon: Icons.arrow_forward_rounded,
+                                  enabled: canContinue,
+                                  onTap: _continue,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Album — works even when the camera
+                                // can't initialise (simulator, denied
+                                // permission), so it's the accessible
+                                // fallback path to a selfie.
+                                GlassChip(
+                                  icon: Icons.photo_library_rounded,
+                                  enabled: !_uploading,
+                                  onTap: _pickFromGallery,
+                                ),
+                                const SizedBox(width: AppSpace.lg),
+                                // Camera — instant viewfinder capture.
+                                GlassChip(
+                                  icon: Icons.photo_camera_rounded,
+                                  enabled:
+                                      _camera != null &&
+                                      !_initializing &&
+                                      !_uploading,
+                                  onTap: _capture,
+                                ),
+                              ],
+                            ),
                     ),
                   ],
-                  const SizedBox(height: AppSpace.xl),
-                  // State-dependent action row.
-                  //   live preview → [album] + [camera]
-                  //   captured     → [retake] + [continue]
-                  Center(
-                    child: hasImage
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GlassChip(
-                                icon: Icons.refresh_rounded,
-                                enabled: !_uploading,
-                                onTap: _retake,
-                              ),
-                              const SizedBox(width: AppSpace.lg),
-                              GlassChip(
-                                icon: Icons.arrow_forward_rounded,
-                                enabled: canContinue,
-                                onTap: _continue,
-                              ),
-                            ],
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Album — works even when the camera
-                              // can't initialise (simulator, denied
-                              // permission), so it's the accessible
-                              // fallback path to a selfie.
-                              GlassChip(
-                                icon: Icons.photo_library_rounded,
-                                enabled: !_uploading,
-                                onTap: _pickFromGallery,
-                              ),
-                              const SizedBox(width: AppSpace.lg),
-                              // Camera — instant viewfinder capture.
-                              GlassChip(
-                                icon: Icons.photo_camera_rounded,
-                                enabled: _camera != null &&
-                                    !_initializing &&
-                                    !_uploading,
-                                onTap: _capture,
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ],
-      )),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -603,8 +621,7 @@ class _SelfiePreview extends StatelessWidget {
                   height: 28,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.0,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(brand.accent),
+                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
                 ),
               ),
@@ -617,8 +634,7 @@ class _SelfiePreview extends StatelessWidget {
                   height: 34,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.4,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(brand.accent),
+                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
                 ),
               ),
@@ -659,4 +675,3 @@ class _MirroredCameraPreview extends StatelessWidget {
     );
   }
 }
-

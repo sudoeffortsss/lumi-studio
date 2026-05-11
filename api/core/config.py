@@ -37,8 +37,7 @@ class Settings(BaseSettings):
     # 测试模式：跳过 Gemini 生图，返回假图
     MOCK_AI: bool = False
 
-    # 暂时关掉 free_credits / VIP 计费门：所有 /api/generate 请求都放行，
-    # 不扣 credit、不需要 VIP。在定价策略最终化之前先走这条路。
+    # Dev/staging: skip entitlement_manager gate on /api/generate (all allowed).
     BYPASS_CREDITS: bool = False
 
     class Config:

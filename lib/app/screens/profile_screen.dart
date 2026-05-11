@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -416,7 +417,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
   String? _signedUrl;
   String? _signedForPath;
 
-  /// Bounded retry counter for `Image.network` failures after a sign
+  /// Bounded retry counter for [CachedNetworkImage] failures after a sign
   /// — guards against an infinite re-sign loop when the underlying
   /// storage object is genuinely missing (Lumi fallback wins after
   /// the cap). Reset whenever the source path changes.
@@ -435,8 +436,8 @@ class _IdentityBlockState extends State<_IdentityBlock> {
 
   /// Long-lived signed URL TTL — 24h. The original 3600s was the
   /// silent root cause of "avatar disappeared after a while": once an
-  /// hour rolled over, the URL stopped resolving and `Image.network`
-  /// fell to errorBuilder; with no `didChangeDependencies` change to
+  /// hour rolled over, the URL stopped resolving and [CachedNetworkImage]
+  /// fell to `errorWidget`; with no `didChangeDependencies` change to
   /// trigger a re-sign, the failure stuck. Cold launches always re-
   /// sign anyway, so 24h is comfortably inside the safe window.
   static const int _signTtlSeconds = 60 * 60 * 24;
@@ -482,12 +483,12 @@ class _IdentityBlockState extends State<_IdentityBlock> {
     super.dispose();
   }
 
-  /// Called from `_Avatar`'s errorBuilder when the signed URL fails to
+  /// Called from `_Avatar`'s `errorWidget` when the signed URL fails to
   /// resolve (transient network blip, cached failure from a previously
   /// expired URL). Issues a fresh sign so the next paint hits a new
-  /// URL — `Image.network` keys its cache by URL, so a re-signed token
-  /// is what gets us past the cached-failure entry. Capped at
-  /// [_maxRetries] so a missing storage object can't ping-pong forever.
+  /// URL — a re-signed token is what gets us past the cached-failure
+  /// entry. Capped at [_maxRetries] so a missing storage object can't
+  /// ping-pong forever.
   void _onAvatarLoadFailed() {
     final path = widget.selfiePath;
     if (path == null || path.isEmpty) return;
@@ -584,15 +585,14 @@ class _Avatar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: signedUrl == null
           ? _fallback
-          : Image.network(
-              signedUrl!,
+          : CachedNetworkImage(
+              imageUrl: signedUrl!,
               fit: BoxFit.cover,
-              // Old bitmap stays painted while a re-sign is in flight,
-              // so the avatar doesn't blink to Lumi between URL swaps.
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) {
+              fadeInDuration: Duration.zero,
+              placeholder: (_, _) => const SizedBox.expand(),
+              errorWidget: (_, _, _) {
                 // Defer past the build phase — calling back into the
-                // parent's setState directly inside errorBuilder would
+                // parent's setState directly inside errorWidget would
                 // schedule a rebuild during build. The post-frame
                 // callback fires after this paint settles.
                 final cb = onLoadFailed;

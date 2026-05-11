@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../models/look_bundle.dart';
 import 'sources/remote_look_bundle_source.dart';
@@ -107,19 +108,24 @@ class LookBundleRepository extends ChangeNotifier {
       for (final b in fetched) {
         final existing = _byId[b.id];
         if (existing != null) {
-          // Seeded V1 looks already ship known-good bundled PNGs in this
-          // IPA. Remote template rows may carry empty / stale image_url
-          // values; never let that turn a working seeded look into a
-          // cream fallback tile. Other curation fields still refresh.
-          _byId[b.id] = b.copyWith(imageAsset: existing.imageAsset);
+          // Overlay remote curation in-place. Defensive merges per
+          // field — if the remote row is missing data the local seed
+          // has, keep the seed value (covers half-published drafts +
+          // backend deployments that lag behind a client schema bump).
+          _byId[b.id] = b.copyWith(
+            imageAsset: _isRemoteImage(b.imageAsset)
+                ? b.imageAsset
+                : existing.imageAsset,
+            applicationSteps: b.applicationSteps.isEmpty
+                ? existing.applicationSteps
+                : b.applicationSteps,
+            palette: _mergePalette(existing.palette, b.palette),
+          );
           continue;
         }
 
-        // Remote rows that are not in the bundled seed need a real
-        // network image. A derived `assets/looks/<id>.png` fallback only
-        // works for the IPA-shipped looks; adding a new DB-only row with
-        // that local path produces a cream blank tile because the asset
-        // does not exist in this build.
+        // New remote-only rows must carry a real URL — no asset fallback
+        // path exists in the IPA anymore.
         if (!_isRemoteImage(b.imageAsset)) {
           continue;
         }
@@ -141,6 +147,70 @@ class LookBundleRepository extends ChangeNotifier {
 
   bool _isRemoteImage(String path) =>
       path.startsWith('http://') || path.startsWith('https://');
+
+  /// Per-anatomy palette merge: remote wins on hex/name (sampled
+  /// values are the canonical truth), but the optional brand /
+  /// shadeName / purchaseLink fields fall back to the seed when
+  /// remote has nulls. Lets a backend that lags behind the client
+  /// schema (e.g. the Cloud Run revision pre-2026-05-11 that doesn't
+  /// yet serialize the Sephora-attribution fields) stop nuking
+  /// freshly-published shade data.
+  ///
+  /// Matching is by `name` (anatomy label) since palette order may
+  /// diverge between sources; falls back to index-pairing when names
+  /// don't line up.
+  List<PaletteSwatch> _mergePalette(
+    List<PaletteSwatch> local,
+    List<PaletteSwatch> remote,
+  ) {
+    if (remote.isEmpty) return local;
+    final localByName = {for (final s in local) s.name: s};
+    final merged = <PaletteSwatch>[];
+    for (var i = 0; i < remote.length; i++) {
+      final r = remote[i];
+      final l = localByName[r.name] ?? (i < local.length ? local[i] : null);
+      merged.add(PaletteSwatch(
+        color: r.color,
+        name: r.name,
+        brand: r.brand ?? l?.brand,
+        shadeName: r.shadeName ?? l?.shadeName,
+        purchaseLink: r.purchaseLink ?? l?.purchaseLink,
+      ));
+    }
+    return merged;
+  }
+
+  /// Eagerly warm the disk image cache for every loaded look image.
+  ///
+  /// Onboarding (Name → Quiz → Persona reveal → Selfie → FullLookScreen)
+  /// runs entirely without showing a template image, so the user is busy
+  /// elsewhere while this fires. By the time they enter MainShell and
+  /// Today's Edit or Gallery surfaces template imagery, the bytes are
+  /// already on disk — no shimmer, no spinner.
+  ///
+  /// Idempotent: [DefaultCacheManager] hits its own cache and returns
+  /// immediately for URLs it already holds, so running this on every
+  /// cold start is safe (and intentional — it auto-refreshes any image
+  /// whose remote bytes changed since the last download).
+  ///
+  /// Best-effort: individual failures are swallowed so a single bad URL
+  /// can't tank the whole warm-up.
+  Future<void> prefetchImages() async {
+    final urls = _all
+        .map((b) => b.imageAsset)
+        .where(_isRemoteImage)
+        .toSet();
+    if (urls.isEmpty) return;
+    final manager = DefaultCacheManager();
+    await Future.wait(urls.map((url) async {
+      try {
+        await manager.downloadFile(url);
+      } catch (_) {
+        // Per-URL failure is non-fatal; render path retries via
+        // CachedNetworkImage on first display.
+      }
+    }));
+  }
 }
 
 /// InheritedNotifier wrapper so any widget under [MainShell] can

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/painting.dart';
 
 /// Holds an [ImageStreamListener] on a single network URL so its
@@ -9,7 +10,7 @@ import 'package:flutter/painting.dart';
 /// Two motivating cases in this app:
 ///   - FullLookScreen Compare toggle: the obscured-side bitmap can be
 ///     evicted under cache pressure, so toggling back triggers a
-///     re-decode and a loadingBuilder fallback flash.
+///     re-decode and a placeholder flash.
 ///   - ProfileScreen avatar: the Wardrobe tab's grid pushes many
 ///     thumbnails into the LRU; swiping back to Profile finds the
 ///     avatar evicted and shows the Lumi fallback for a beat.
@@ -23,8 +24,12 @@ import 'package:flutter/painting.dart';
 ///
 /// The listener itself is a no-op — we don't need image data, only
 /// the reference count that holding a listener provides. Errors are
-/// swallowed silently; the consuming `Image.network` widget surfaces
-/// its own error via `errorBuilder` where it actually paints.
+/// swallowed silently; the consuming [CachedNetworkImage] surfaces
+/// its own error via `errorWidget` where it actually paints.
+///
+/// Uses [CachedNetworkImageProvider] so the pin matches the provider
+/// [CachedNetworkImage] resolves — same as [DefaultCacheManager] disk
+/// keys for share / prefetch flows.
 class PinnedImage {
   String? _url;
   ImageStream? _stream;
@@ -34,7 +39,7 @@ class PinnedImage {
     if (url == _url) return;
     _detach();
     if (url == null || url.isEmpty) return;
-    final provider = NetworkImage(url);
+    final provider = CachedNetworkImageProvider(url);
     final stream = provider.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
       (_, _) {},

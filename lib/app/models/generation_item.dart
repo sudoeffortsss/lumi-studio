@@ -44,14 +44,23 @@ class GenerationItem {
     this.archetypeId,
   });
 
-  factory GenerationItem.fromJson(Map<String, dynamic> json) =>
-      GenerationItem(
-        id: json['id'] as String,
-        imageUrl: json['image_url'] as String,
-        originalImageUrl: json['original_image_url'] as String?,
-        isFavorite: json['is_favorite'] as bool? ?? false,
-        createdAt: DateTime.parse(json['created_at'] as String),
-        templateId: json['template_id'] as String?,
-        archetypeId: json['archetype_id'] as String?,
-      );
+  factory GenerationItem.fromJson(Map<String, dynamic> json) => GenerationItem(
+    id: json['id'] as String,
+    imageUrl: json['image_url'] as String,
+    originalImageUrl: json['original_image_url'] as String?,
+    isFavorite: json['is_favorite'] as bool? ?? false,
+    createdAt: DateTime.parse(json['created_at'] as String),
+    templateId: json['template_id'] as String?,
+    archetypeId: json['archetype_id'] as String?,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'image_url': imageUrl,
+    'original_image_url': originalImageUrl,
+    'is_favorite': isFavorite,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'template_id': templateId,
+    'archetype_id': archetypeId,
+  };
 }

@@ -22,10 +22,10 @@ Usage:
 empty so the row is renderable but visually plain):
 
   {
-    "palette": [{"hex": "#5E1A26", "name": "Velvet Burgundy"}, ...],
-    "focus":   [{"icon": "brush", "label": "Lips",
-                 "detail": "Deep Velvet Burgundy"}, ...],
-    "picks":   [{"product_id": "...", "shade": "..."}, ...]
+    "palette":            [{"hex": "#5E1A26", "name": "Velvet Burgundy"}, ...],
+    "application_steps":  [{"icon": "brush", "label": "Lips",
+                            "instruction": "Line the natural shape ..."}, ...],
+    "picks":              [{"product_id": "...", "shade": "..."}, ...]
   }
 
 Refuses to overwrite an existing template id unless `--update` is
@@ -63,13 +63,13 @@ def _die(msg: str, code: int = 1) -> None:
 
 def _load_curation(path: Path | None) -> dict:
     if path is None:
-        return {"palette": [], "focus": [], "picks": []}
+        return {"palette": [], "application_steps": [], "picks": []}
     if not path.exists():
         _die(f"curation file not found: {path}")
     data = json.loads(path.read_text())
     return {
         "palette": data.get("palette") or [],
-        "focus": data.get("focus") or [],
+        "application_steps": data.get("application_steps") or [],
         "picks": data.get("picks") or [],
     }
 
@@ -174,7 +174,7 @@ def publish(
         "title": title,
         "tagline": tagline,
         "palette": curation["palette"],
-        "focus": curation["focus"],
+        "application_steps": curation["application_steps"],
         "picks": curation["picks"],
     }
     db.table("templates").upsert(row, on_conflict="id").execute()
@@ -210,7 +210,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--prompt-file", type=Path,
                    help="Gemini prompt as a path to a .txt file")
     p.add_argument("--curation", type=Path,
-                   help="path to JSON with palette/focus/picks "
+                   help="path to JSON with palette/application_steps/picks "
                         "(optional; defaults to empty arrays)")
     p.add_argument("--primary", action="store_true",
                    help="set as archetype's canonical template "

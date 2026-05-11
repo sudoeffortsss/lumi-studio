@@ -4,8 +4,16 @@ import 'package:google_fonts/google_fonts.dart';
 import 'tokens.dart';
 
 /// Single shared palette swatch — colored circle with a thin gold rim
-/// and a soft drop shadow. Optional label sits below in a 72pt-wide
-/// column so multi-line names stay vertically stable across siblings.
+/// and a soft drop shadow. Optional [name] label sits below in a
+/// 72pt-wide column so multi-line names stay vertically stable across
+/// siblings.
+///
+/// Post-2026-05-11: this dot renders only color + anatomy label
+/// ("Brows" / "Eyes" / "Cheeks" / "Lips"). Brand / shade / Sephora
+/// link were intentionally moved to the Shop the Vibe section's
+/// per-anatomy product cards so the palette reads as a pure "vibe
+/// map" and tapping a dot stays in-app (the [onTap] callback scrolls
+/// the user to that anatomy's Shop sub-section).
 ///
 /// The gold rim ([_kPaletteRim]) is the unifying token: every palette
 /// dot in the product (Home Today's-Edit / FullLook bottom panel /
@@ -20,11 +28,17 @@ import 'tokens.dart';
 /// affordance and doesn't visually merge into the apricot ambient
 /// glow on either backdrop.
 const Color _kPaletteRim = Color(0xFFD4AF37);
+
 class PaletteDot extends StatelessWidget {
   final Color color;
   final double size;
   final String? name;
   final bool onDarkBackdrop;
+
+  /// Tapping this dot fires [onTap]. FullLookScreen wires it to a
+  /// scroll-to-anatomy handler in the parent panel; Home / Wardrobe
+  /// previews leave it null (decorative).
+  final VoidCallback? onTap;
 
   const PaletteDot({
     super.key,
@@ -32,6 +46,7 @@ class PaletteDot extends StatelessWidget {
     this.size = 56,
     this.name,
     this.onDarkBackdrop = false,
+    this.onTap,
   });
 
   @override
@@ -55,11 +70,20 @@ class PaletteDot extends StatelessWidget {
       ),
     );
 
-    if (name == null) return dot;
+    if (name == null) {
+      // No label → dot-only mode (Home preview). Still respect onTap.
+      if (onTap == null) return dot;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: dot,
+      );
+    }
 
-    return SizedBox(
+    final column = SizedBox(
       width: 72,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           dot,
           const SizedBox(height: AppSpace.xs),
@@ -77,6 +101,13 @@ class PaletteDot extends StatelessWidget {
           ),
         ],
       ),
+    );
+
+    if (onTap == null) return column;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: column,
     );
   }
 }

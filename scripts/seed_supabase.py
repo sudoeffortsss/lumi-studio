@@ -1,8 +1,7 @@
 """Seed a fresh beauty_persona Supabase project.
 
 Reads:
-  - tools/pipeline/cache/lumi_templates.json  (10 Lumi templates)
-  - tools/pipeline/cache/*_v1.txt             (custom overrides)
+  - tools/archetypes/cache/lumi_templates.json (10 Lumi templates)
   - assets/archetype_bundles.json             (8 archetype bundles)
   - assets/look_bundles.json                  (10 curated looks —
                                                source of truth for
@@ -11,7 +10,7 @@ Reads:
 
 Writes:
   - templates           — Gemini prompts + curation (title, tagline,
-                          palette, focus, picks) + archetype_id FK.
+                          palette, application_steps, picks) + archetype_id FK.
                           Curation columns expect the migration
                           20260427000001_template_curation.sql to be
                           applied; older schemas silently no-op those
@@ -52,10 +51,10 @@ TEMPLATE_MAP = {
     "psr_hlh": "luxe_rouge_v1",
     "psr_llh": "luxe_bare_v1",
     "psr_lhh": "editorial_rose_v1",
-    "psr_hhh": "radiant_heiress_v1",
-    "psr_lhl": "soft_ingenue_v1",
+    "psr_hhh": "editorial_champagne_v1",
+    "psr_lhl": "effortless_petal_v1",
     "psr_lll": "effortless_pure_v1",
-    "psr_hll": "graphic_rebel_v1",
+    "psr_hll": "luxe_noir_v1",
     "psr_hhl": "effortless_flush_v1",
 }
 
@@ -64,7 +63,7 @@ def load_look_curation() -> dict[str, dict]:
     """Index assets/look_bundles.json by id (== template id).
 
     Each entry carries the template-level curation (title, tagline,
-    palette, focus, picks) plus the γ binding (archetype_id,
+    palette, application_steps, picks) plus the γ binding (archetype_id,
     is_primary). Returns dict id → row so the templates loader can
     overlay curation on top of the V1 prompt-only data.
     """
@@ -78,21 +77,21 @@ def load_look_curation() -> dict[str, dict]:
 def load_all_templates() -> list[dict]:
     """Collect every Gemini prompt + per-template curation overlay.
 
-    Source priority for prompt: Lumi cache JSON (10 V1 prompts) →
-    custom *_v1.txt overrides. Source priority for curation:
+    Prompt source: Lumi cache JSON (10 V1 prompts). Curation source:
     look_bundles.json (the JSON that the Flutter client and the
     pipeline both treat as canonical for title / tagline / palette /
-    focus / picks / γ binding).
+    application_steps / picks / γ binding).
 
     Output rows match the templates table shape after migration
-    20260427000001_template_curation.sql: legacy columns
+    20260427000001_template_curation.sql plus
+    20260511000002_add_template_application_steps.sql: legacy columns
     (display_name, category, image_url, product_tags) plus curation
-    columns (archetype_id, title, tagline, palette, focus, picks).
+    columns (archetype_id, title, tagline, palette, application_steps,
+    picks).
     """
     out: list[dict] = []
     look_curation = load_look_curation()
 
-    # 1. Lumi pack (10 templates).
     lumi_json = ROOT / "tools" / "archetypes" / "cache" / "lumi_templates.json"
     if lumi_json.exists():
         for t in json.loads(lumi_json.read_text()):
@@ -112,35 +111,9 @@ def load_all_templates() -> list[dict]:
                 "title": cur.get("title"),
                 "tagline": cur.get("tagline"),
                 "palette": cur.get("palette") or [],
-                "focus": cur.get("focus") or [],
+                "application_steps": cur.get("application_steps") or [],
                 "picks": cur.get("picks") or [],
             })
-
-    # 2. Custom overrides (graphic_rebel_v1 / radiant_heiress_v1 /
-    #    soft_ingenue_v1 etc) — covers archetypes whose Gemini prompt
-    #    isn't in the Lumi pack. No look_bundles entry expected
-    #    (these are archetype-prompt-only); leave curation empty.
-    cache_dir = ROOT / "tools" / "archetypes" / "cache"
-    existing_ids = {t["id"] for t in out}
-    for txt in sorted(cache_dir.glob("*_v1.txt")):
-        tid = txt.stem
-        if tid in existing_ids:
-            continue
-        cur = look_curation.get(tid, {})
-        out.append({
-            "id": tid,
-            "ai_prompt": txt.read_text(),
-            "display_name": tid.replace("_v1", "").replace("_", " ").title(),
-            "category": "Custom",
-            "image_url": None,
-            "product_tags": [],
-            "archetype_id": cur.get("archetype_id"),
-            "title": cur.get("title"),
-            "tagline": cur.get("tagline"),
-            "palette": cur.get("palette") or [],
-            "focus": cur.get("focus") or [],
-            "picks": cur.get("picks") or [],
-        })
 
     return out
 

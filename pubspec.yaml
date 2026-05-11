@@ -27,6 +27,16 @@ dependencies:
   # docs/REVENUECAT_SETUP.md (TODO) for API key / product ID
   # configuration steps.
   purchases_flutter: ^8.0.0
+  # cached_network_image — disk-persistent HTTP image cache. Required for
+  # the IPA-slimming work (template PNGs moved to Supabase Storage, fetched
+  # at runtime). Without disk caching the in-memory ImageCache evicts on
+  # app kill and every cold start re-downloads ~24MB.
+  cached_network_image: ^3.4.0
+  # flutter_cache_manager — the underlying cache backend
+  # `cached_network_image` builds on. Explicitly declared because
+  # `LookBundleRepository.prefetchImages()` calls `DefaultCacheManager()`
+  # directly to warm the cache at boot.
+  flutter_cache_manager: ^3.4.0
 
 dev_dependencies:
   flutter_test:
@@ -37,7 +47,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    - assets/looks/
     - assets/legal/
     - assets/archetype_bundles.json
     - assets/look_bundles.json

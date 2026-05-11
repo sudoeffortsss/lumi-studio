@@ -1,24 +1,19 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-/// Renders a LookBundle.imageAsset that may be either a bundled
-/// Flutter asset (pre-2026-05-03 V1 looks shipped in the IPA) OR a
-/// remote URL (post-2026-05-03 templates published live to DB via
-/// the daily content pipeline).
+/// Renders a LookBundle.imageAsset. Post-2026-05-11 every template image
+/// is a Supabase Storage public URL; the `assets/looks/` bundled-PNG
+/// path is retired and not in the IPA anymore.
 ///
-/// Detection: paths starting with `http://` or `https://` are treated
-/// as network images; everything else as a bundled asset.
+/// Disk caching via [CachedNetworkImage] is non-negotiable: without it,
+/// every cold start would re-download ~24MB of template PNGs from
+/// Supabase Storage, eating bandwidth and showing the placeholder
+/// on every launch. The package keeps decoded bytes in a SQLite-backed
+/// on-disk cache that survives app kill and OS memory pressure.
 ///
-/// Why this widget exists: until 2026-05-03 every look was an
-/// `Image.asset`. Once `/api/templates` started overlaying remote
-/// content, new templates carried Supabase storage URLs in their
-/// `image_url` column, which `Image.asset` can't render. Switching the
-/// 4 existing call sites (Gallery cell, Profile recent strip,
-/// FullLook hero × 2) to this widget makes both content sources
-/// render uniformly with the same fit / alignment.
-///
-/// Error fallback is a flat cream surface (#EFE9E0) — same neutral the
-/// FullLook hero already uses while reload happens — to avoid a
-/// jarring red box in production.
+/// The remaining `Image.asset` fallback is dead-defensive for any stray
+/// callers passing a non-URL string; will short-circuit to the cream
+/// fallback at runtime since `assets/looks/` is no longer registered.
 class SmartLookImage extends StatelessWidget {
   const SmartLookImage(
     this.path, {
@@ -30,7 +25,7 @@ class SmartLookImage extends StatelessWidget {
 
   final String path;
   final BoxFit fit;
-  final AlignmentGeometry alignment;
+  final Alignment alignment;
   final Duration fadeInDuration;
 
   static const Color _fallbackCream = Color(0xFFEFE9E0);
@@ -44,24 +39,20 @@ class SmartLookImage extends StatelessWidget {
       return const ColoredBox(color: _fallbackCream);
     }
     if (_isRemote) {
-      return Image.network(
-        path,
+      return CachedNetworkImage(
+        imageUrl: path,
         fit: fit,
         alignment: alignment,
-        loadingBuilder: (context, child, progress) {
-          if (progress == null) return child;
-          return const ColoredBox(color: _fallbackCream);
-        },
-        errorBuilder: (_, __, ___) =>
-            const ColoredBox(color: _fallbackCream),
+        fadeInDuration: fadeInDuration,
+        placeholder: (_, _) => const ColoredBox(color: _fallbackCream),
+        errorWidget: (_, _, _) => const ColoredBox(color: _fallbackCream),
       );
     }
     return Image.asset(
       path,
       fit: fit,
       alignment: alignment,
-      errorBuilder: (_, __, ___) =>
-          const ColoredBox(color: _fallbackCream),
+      errorBuilder: (_, _, _) => const ColoredBox(color: _fallbackCream),
     );
   }
 }

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
@@ -142,7 +143,7 @@ class _CreationCellState extends State<_CreationCell> {
 
   /// Bounded retry counter — same negative-cache fix as
   /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
-  /// Image.network keys its cache by URL; a failed load sticks the
+  /// [CachedNetworkImage] never auto-retries; a failed load sticks the
   /// failure forever. Calling `loadHistory()` re-mints the signed
   /// URL, so the next paint hits a different key and forces a fresh
   /// download. Capped at 1 retry to avoid API spamming when the URL
@@ -304,14 +305,13 @@ class _CreationCellState extends State<_CreationCell> {
                   // Cream placeholder — same colour as Before fallback so
                   // a slow / failed network fetch doesn't read as broken.
                   const ColoredBox(color: Color(0xFFEFE9E0)),
-                  Image.network(
-                    widget.item.imageUrl,
+                  CachedNetworkImage(
+                    imageUrl: widget.item.imageUrl,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0, -0.4),
-                    gaplessPlayback: true,
-                    loadingBuilder: (_, child, progress) =>
-                        progress == null ? child : const SizedBox.expand(),
-                    errorBuilder: (_, err, _) {
+                    fadeInDuration: Duration.zero,
+                    placeholder: (_, _) => const SizedBox.expand(),
+                    errorWidget: (_, url, err) {
                       debugPrint(
                         '[_CreationCell] image load failed for '
                         '${widget.item.id}: $err — refreshing history',

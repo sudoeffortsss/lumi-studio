@@ -60,6 +60,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       EntitlementScope.of(context).refresh();
+      GenerationsScope.of(
+        context,
+      ).prefetchProductsForTemplate(widget.templateId);
     });
   }
 
@@ -253,7 +256,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       final period = entitlement.subscriptionPeriod;
       String? headline;
       if (reason == EntitlementReason.trialExhausted) {
-        headline = "You've used your free trial — continue with Lumi Queen";
+        headline = "You've used your free trial. Continue with Lumi Queen";
       } else if (reason == EntitlementReason.periodCapHit) {
         if (period == SubscriptionPeriod.weekly) {
           headline = "Loving Lumi? Get more with Monthly or Yearly";
@@ -448,10 +451,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
               top: MediaQuery.of(context).padding.top + 8,
               left: 12,
               right: 12,
-              child: const SafeArea(
-                bottom: false,
-                child: _TrialCreditBanner(),
-              ),
+              child: const SafeArea(bottom: false, child: _TrialCreditBanner()),
             ),
           ],
         ),
@@ -554,11 +554,12 @@ class _MirroredCameraPreview extends StatelessWidget {
   }
 }
 
-/// Top-of-screen trial-credit banner. Renders when the user is inside
-/// their trial window AND about to consume one of the last two
-/// allowed generations (`trialGensRemaining` ∈ {1, 2}). Pro users and
-/// exhausted users see nothing here. Paywall takes over for the
-/// latter. The former never has a count to show.
+/// Top-of-screen trial-credit banner. Renders when the user is about
+/// to consume the 9th or 10th gen of their 10-gen trial
+/// (`trialGensRemaining` ∈ {1, 2}). Pro users and exhausted users see
+/// nothing. After the 10th gen completes the user enters
+/// `trialExhausted` and the paywall takes over on the next attempt
+/// (the 11th).
 ///
 /// Visual language is intentionally identical to [GenerationBanner]'s
 /// _JobChip (solid `brand.accentHi` + white text + soft drop shadow)
@@ -587,12 +588,16 @@ class _TrialCreditBanner extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final remaining = entitlement.trialGensRemaining;
+    // Show only on the 9th and 10th attempts of the 10-gen trial
+    // (remaining ∈ {1, 2}). After the 10th gen completes the user
+    // hits trialExhausted and is routed to paywall on the 11th
+    // attempt.
     if (remaining == null || remaining > 2 || remaining <= 0) {
       return const SizedBox.shrink();
     }
 
     // Singular vs. plural + the "make it count" tail only on the very
-    // last try.
+    // last free try.
     final label = remaining == 1
         ? '1 free try left, make it count'
         : '$remaining free tries left';
@@ -616,11 +621,7 @@ class _TrialCreditBanner extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.auto_awesome_rounded,
-            color: Colors.white,
-            size: 18,
-          ),
+          const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 18),
           const SizedBox(width: AppSpace.sm),
           Flexible(
             child: Text(

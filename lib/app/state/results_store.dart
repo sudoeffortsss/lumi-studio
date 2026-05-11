@@ -24,13 +24,16 @@ class ResultsStore extends ChangeNotifier {
     _results.insert(0, r);
     notifyListeners();
     try {
-      await _api.postJson('/api/quiz-results', body: {
-        'archetype_id': r.archetypeId,
-        'presence': r.presence,
-        'softness': r.softness,
-        'refinement': r.refinement,
-        'taken_at': r.takenAt.toUtc().toIso8601String(),
-      });
+      await _api.postJson(
+        '/api/quiz-results',
+        body: {
+          'archetype_id': r.archetypeId,
+          'presence': r.presence,
+          'softness': r.softness,
+          'refinement': r.refinement,
+          'taken_at': r.takenAt.toUtc().toIso8601String(),
+        },
+      );
     } catch (e) {
       debugPrint('quiz-results POST failed: $e');
     }
@@ -41,17 +44,22 @@ class ResultsStore extends ChangeNotifier {
   Future<void> load() async {
     try {
       final body = await _api.getJson('/api/quiz-results');
-      final list = (body['results'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      final list =
+          (body['results'] as List?)?.cast<Map<String, dynamic>>() ?? [];
       _results
         ..clear()
-        ..addAll(list.map((row) => PersonaResult(
+        ..addAll(
+          list.map(
+            (row) => PersonaResult(
               id: row['id'] as String,
               takenAt: DateTime.parse(row['taken_at'] as String),
               archetypeId: row['archetype_id'] as String,
               presence: (row['presence'] as num).toDouble(),
               softness: (row['softness'] as num).toDouble(),
               refinement: (row['refinement'] as num).toDouble(),
-            )));
+            ),
+          ),
+        );
       notifyListeners();
     } catch (e) {
       debugPrint('quiz-results GET failed: $e — keeping in-memory mocks');
@@ -89,6 +97,7 @@ class ResultsStore extends ChangeNotifier {
         refinement: 0.71,
       ),
     ]);
+    notifyListeners();
   }
 }
 
@@ -100,8 +109,7 @@ class ResultsScope extends InheritedNotifier<ResultsStore> {
   }) : super(notifier: store);
 
   static ResultsStore of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<ResultsScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<ResultsScope>();
     assert(scope != null, 'ResultsScope missing above this context');
     return scope!.notifier!;
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,18 +14,22 @@ class ApiClient {
   ApiClient({required this.baseUrl});
 
   final String baseUrl;
+  static const Duration _readTimeout = Duration(seconds: 10);
 
-  String? get _token => Supabase.instance.client.auth.currentSession?.accessToken;
+  String? get _token =>
+      Supabase.instance.client.auth.currentSession?.accessToken;
 
   Map<String, String> _headers({bool json = false}) => {
-        if (_token != null) 'Authorization': 'Bearer $_token',
-        if (json) 'Content-Type': 'application/json',
-      };
+    if (_token != null) 'Authorization': 'Bearer $_token',
+    if (json) 'Content-Type': 'application/json',
+  };
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
   Future<Map<String, dynamic>> getJson(String path) async {
-    final resp = await http.get(_uri(path), headers: _headers());
+    final resp = await http
+        .get(_uri(path), headers: _headers())
+        .timeout(_readTimeout);
     return _decode(resp);
   }
 
@@ -38,7 +43,9 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> deleteJson(String path) async {
-    final resp = await http.delete(_uri(path), headers: _headers());
+    final resp = await http
+        .delete(_uri(path), headers: _headers())
+        .timeout(_readTimeout);
     return _decode(resp);
   }
 
@@ -47,7 +54,8 @@ class ApiClient {
   /// "See in full" or Gallery preview). Returns the same shape as the
   /// `recommendations[]` field on `/api/generate`.
   Future<List<Map<String, dynamic>>> getProductsForTemplate(
-      String templateId) async {
+    String templateId,
+  ) async {
     final body = await getJson('/api/products?template_id=$templateId');
     return (body['_list'] as List?)?.cast<Map<String, dynamic>>() ??
         const <Map<String, dynamic>>[];

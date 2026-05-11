@@ -1,28 +1,37 @@
 steps:
   # Build Docker image
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$COMMIT_SHA', '.']
+    # $BUILD_ID is always set (local `gcloud builds submit` has no $COMMIT_SHA).
+    args: ['build', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID', '.']
 
   # Push to Artifact Registry
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$COMMIT_SHA']
+    args: ['push', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID']
 
   # Deploy to Cloud Run
+  #
+  # `--allow-unauthenticated`: iOS/Android/simulator must reach HTTPS
+  # without a Google *identity* token (the app only sends Supabase JWT).
+  # Security boundary: FastAPI `verify_token` / `ensure_user_exists` on
+  # writes, RLS-backed Supabase, and `BYPASS_CREDITS=false` so
+  # entitlement_manager gates /api/generate. For abuse beyond that,
+  # add Cloud Armor / App Check later — not Cloud Run IAM alone.
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: gcloud
     args:
       - 'run'
       - 'deploy'
       - 'beauty-persona-api'
-      - '--image=us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$COMMIT_SHA'
+      - '--image=us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID'
       - '--region=us-east1'
       - '--allow-unauthenticated'
-      - '--set-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT,MOCK_AI=false,BYPASS_CREDITS=true'
+      - '--min-instances=1'
+      - '--set-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT,MOCK_AI=false,BYPASS_CREDITS=false'
       - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest'
       - '--quiet'
 
 images:
-  - 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$COMMIT_SHA'
+  - 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID'
 
 options:
   logging: CLOUD_LOGGING_ONLY

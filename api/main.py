@@ -41,12 +41,8 @@ def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload
     res = db.table("users").select("id").eq("id", user.id).execute()
     if not res.data:
         try:
-            # Entitlement state lives in entitlement_manager via the
-            # trial_started_at / trial_generations_used columns — set
-            # lazily on the user's first /api/generate call, not at
-            # row creation. The legacy `free_credits` column is no
-            # longer read by the gate; leave its default to whatever
-            # the schema sets.
+            # Trial counters (trial_started_at / trial_generations_used) are
+            # set lazily on first /api/generate, not here.
             new_row = {"id": user.id}
             try:
                 if supabase_admin:
@@ -178,13 +174,8 @@ async def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
-    # Entitlement gate (post-2026-05-03 V1 model). Replaces the old
-    # free_credits + is_subscribed binary with the trial / subscribed
-    # / usage-cap state machine in entitlement_manager.
-    # BYPASS_CREDITS=true short-circuits ALL gating — kept as an
-    # explicit dev/staging escape hatch while paywall + ASC products
-    # are still being wired.
-    deducted_credit = False  # legacy referral path — unused under new gate
+    # Entitlement gate: trial + subscribed + usage-cap (entitlement_manager).
+    # BYPASS_CREDITS=true short-circuits ALL gating (dev/staging).
     if not settings.BYPASS_CREDITS:
         check = entitlement_manager.can_generate(user_id)
         if not check.allowed:
@@ -226,6 +217,7 @@ async def generate_image(
                 brand=p.get("brand"),
                 image_url=p.get("image_url"),
                 purchase_link=p.get("purchase_link"),
+                category_tag=p.get("category_tag"),
             )
             for p in finder_rows
         ]
@@ -288,13 +280,9 @@ async def generate_image(
         raise
     except Exception as e:
         print(f"🔥 Generation failed: {e}")
-        detail = "AI generation failed. Please try again."
-        if deducted_credit:
-            referral_manager.refund_credit(user_id, 1)
-            detail = "AI generation failed. Credits have been refunded."
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=detail,
+            detail="AI generation failed. Please try again.",
         )
 
 
@@ -588,9 +576,9 @@ def get_templates(user: UserPayload = Depends(verify_token)):
                         res_models.LookPaletteSwatch(**p)
                         for p in (row.get("palette") or [])
                     ],
-                    focus=[
-                        res_models.LookFocusRow(**f)
-                        for f in (row.get("focus") or [])
+                    application_steps=[
+                        res_models.LookApplicationStep(**s)
+                        for s in (row.get("application_steps") or [])
                     ],
                     picks=[
                         res_models.LookProductPick(**pk)

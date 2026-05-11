@@ -4,45 +4,23 @@
     "archetype_id": "psr_hlh",
     "title": "Burgundy",
     "tagline": "Velvet burgundy, structured smoke.",
-    "image_asset": "assets/looks/editorial_burgundy_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/editorial_burgundy_v1.png",
     "palette": [
       {
-        "hex": "#5E1A26",
-        "name": "Velvet Burgundy"
+        "hex": "#410C12",
+        "name": "Lips"
       },
       {
-        "hex": "#7A3340",
-        "name": "Smoke Burgundy"
+        "hex": "#582A2D",
+        "name": "Eyes"
       },
       {
-        "hex": "#9B5A65",
-        "name": "Polished Wine"
+        "hex": "#C08E7B",
+        "name": "Cheeks"
       },
       {
-        "hex": "#3D2A22",
-        "name": "Espresso Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "brush",
-        "label": "Lips",
-        "detail": "Deep Velvet Burgundy"
-      },
-      {
-        "icon": "palette",
-        "label": "Eyes",
-        "detail": "Structured Burgundy Smoke"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Polished Satin Flush"
-      },
-      {
-        "icon": "architecture",
-        "label": "Brows",
-        "detail": "Sculpted Defined"
+        "hex": "#5C4139",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -72,52 +50,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": false
+    "is_primary": false,
+    "application_steps": [
+      {
+        "icon": "brush",
+        "label": "Lips",
+        "instruction": "Line the natural shape first, then press burgundy from the center outward and clean the edge with a small brush."
+      },
+      {
+        "icon": "palette",
+        "label": "Eyes",
+        "instruction": "Pack wine shadow on the mobile lid, deepen only the outer third, and keep the smoke lifted instead of rounded."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Sweep a muted berry blush high on the cheekbones and blend toward the temples so it supports the lip, not competes."
+      },
+      {
+        "icon": "architecture",
+        "label": "Brows",
+        "instruction": "Fill sparse gaps with hairlike strokes, then sharpen the tail slightly to balance the stronger lip and smoky eye."
+      }
+    ]
   },
   {
     "id": "editorial_champagne_v1",
     "archetype_id": "psr_hhh",
     "title": "Champagne",
     "tagline": "Champagne sparkle, main-character glow.",
-    "image_asset": "assets/looks/editorial_champagne_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/editorial_champagne_v1.png",
     "palette": [
       {
-        "hex": "#C18A78",
-        "name": "Glossy Nude"
+        "hex": "#935C4A",
+        "name": "Lips"
       },
       {
-        "hex": "#C8AB6A",
-        "name": "Champagne Gold"
+        "hex": "#825D49",
+        "name": "Eyes"
       },
       {
-        "hex": "#E59A8B",
-        "name": "Satin Glow"
+        "hex": "#B38771",
+        "name": "Cheeks"
       },
       {
-        "hex": "#6E5444",
-        "name": "Lifted Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "drop",
-        "label": "Lips",
-        "detail": "Glossy Warm Nude"
-      },
-      {
-        "icon": "sparkle",
-        "label": "Eyes",
-        "detail": "Champagne-Gold Sparkle"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Luminous Satin-Glow"
-      },
-      {
-        "icon": "brush",
-        "label": "Brows",
-        "detail": "Sharp Lifted Groomed"
+        "hex": "#886757",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -147,52 +125,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "drop",
+        "label": "Lips",
+        "instruction": "Use a warm nude liner softly, then layer gloss mostly at the center so the mouth looks plush but not heavy."
+      },
+      {
+        "icon": "sparkle",
+        "label": "Eyes",
+        "instruction": "Tap champagne sparkle onto the mobile lid with a fingertip, then cut a thin black wing through the shine."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Place peach blush high and light, then add satin highlight only to the upper cheekbone for a clean glow."
+      },
+      {
+        "icon": "brush",
+        "label": "Brows",
+        "instruction": "Brush brows upward and define the underside lightly so the sparkling eye still has a polished frame."
+      }
+    ]
   },
   {
     "id": "editorial_gilda_v1",
     "archetype_id": "psr_hll",
     "title": "Gilda",
     "tagline": "Molten gold meets blackened lip.",
-    "image_asset": "assets/looks/editorial_gilda_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/editorial_gilda_v1.png",
     "palette": [
       {
-        "hex": "#3A2028",
-        "name": "Blackened Lip"
+        "hex": "#2E2724",
+        "name": "Lips"
       },
       {
-        "hex": "#B98C3A",
-        "name": "Molten Gold"
+        "hex": "#61432A",
+        "name": "Eyes"
       },
       {
-        "hex": "#E0BB7A",
-        "name": "Sculptural Glow"
+        "hex": "#AB6E4F",
+        "name": "Cheeks"
       },
       {
-        "hex": "#2A1E1A",
-        "name": "Brushed-Up Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "brush",
-        "label": "Lips",
-        "detail": "Blackened Metallic Lip"
-      },
-      {
-        "icon": "sparkle",
-        "label": "Eyes",
-        "detail": "Molten Gold Editorial"
-      },
-      {
-        "icon": "sculpt",
-        "label": "Cheeks",
-        "detail": "Sculptural Glow"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Brushed-Up Natural"
+        "hex": "#4D3529",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -222,52 +200,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": false
+    "is_primary": false,
+    "application_steps": [
+      {
+        "icon": "brush",
+        "label": "Lips",
+        "instruction": "Outline carefully, fill with the blackened shade in thin layers, and press the metallic sheen only after the shape is clean."
+      },
+      {
+        "icon": "sparkle",
+        "label": "Eyes",
+        "instruction": "Lay gold on the center lid first, frame it with black liner and outer smoke, and keep the inner edge tight."
+      },
+      {
+        "icon": "sculpt",
+        "label": "Cheeks",
+        "instruction": "Sculpt under the cheekbone, then tap gold highlight on the high point so the face looks carved and reflective."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Comb brows upward, fill only visible gaps, and keep the front airy so the black-gold eye stays sharp."
+      }
+    ]
   },
   {
     "id": "editorial_rose_v1",
     "archetype_id": "psr_lhh",
     "title": "Rosé",
     "tagline": "Rosy, dewy, cool-pink polished.",
-    "image_asset": "assets/looks/editorial_rose_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/editorial_rose_v1.png",
     "palette": [
       {
-        "hex": "#C99F92",
-        "name": "Rose Nude"
+        "hex": "#B76462",
+        "name": "Lips"
       },
       {
-        "hex": "#D8A4B5",
-        "name": "Cool Pink"
+        "hex": "#C8647B",
+        "name": "Eyes"
       },
       {
-        "hex": "#E89AAD",
-        "name": "Tulip Flush"
+        "hex": "#D6958E",
+        "name": "Cheeks"
       },
       {
-        "hex": "#7C5E50",
-        "name": "Soft Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "drop",
-        "label": "Lips",
-        "detail": "Rosy Pink-Nude"
-      },
-      {
-        "icon": "palette",
-        "label": "Eyes",
-        "detail": "Layered Cool Pink"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Luminous Polished Flush"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Soft Defined"
+        "hex": "#99665A",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -297,52 +275,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "drop",
+        "label": "Lips",
+        "instruction": "Apply rosy nude in a thin veil, soften the border with a fingertip, then add a second layer at the center."
+      },
+      {
+        "icon": "palette",
+        "label": "Eyes",
+        "instruction": "Wash cool pink low across the lid, brighten the inner corner, and keep deeper pink only at the outer edge."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Blend cool pink blush across the apples and upward so it reads fresh and doll-like without turning patchy."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Use soft strokes through the tail and brush the front lightly so the brow frames the pink without looking harsh."
+      }
+    ]
   },
   {
     "id": "effortless_flush_v1",
     "archetype_id": "psr_hhl",
     "title": "Flush",
     "tagline": "Sun-warmed peach, freckled and easy.",
-    "image_asset": "assets/looks/effortless_flush_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/effortless_flush_v1.png",
     "palette": [
       {
-        "hex": "#D38C75",
-        "name": "Nude-Peach Lip"
+        "hex": "#C06F5A",
+        "name": "Lips"
       },
       {
-        "hex": "#1C1C1C",
-        "name": "Clean Lash"
+        "hex": "#B07356",
+        "name": "Eyes"
       },
       {
-        "hex": "#F4A87E",
-        "name": "Sun Apricot"
+        "hex": "#D38B69",
+        "name": "Cheeks"
       },
       {
-        "hex": "#6E5444",
-        "name": "Bushy Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "drop",
-        "label": "Lips",
-        "detail": "Natural Nude-Peach"
-      },
-      {
-        "icon": "line",
-        "label": "Eyes",
-        "detail": "Clean Lifted Lashes"
-      },
-      {
-        "icon": "sun",
-        "label": "Cheeks",
-        "detail": "Sun-Warmed Peach-Apricot"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Soft Bushy Natural"
+        "hex": "#8B614D",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -372,52 +350,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "drop",
+        "label": "Lips",
+        "instruction": "Tap peach balm onto the center of the lips and blur outward so the color looks warm, healthy, and lived-in."
+      },
+      {
+        "icon": "line",
+        "label": "Eyes",
+        "instruction": "Skip heavy shadow; curl lashes well, tightline the roots if needed, and keep mascara separated and lifted."
+      },
+      {
+        "icon": "sun",
+        "label": "Cheeks",
+        "instruction": "Buff apricot blush broadly across cheeks and a touch over the nose bridge for a believable sun-warmed flush."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Brush brows into their natural direction and add only tiny strokes where the shape looks uneven."
+      }
+    ]
   },
   {
     "id": "effortless_petal_v1",
     "archetype_id": "psr_lhl",
     "title": "Petal",
     "tagline": "Petal-soft, unforced, romantic.",
-    "image_asset": "assets/looks/effortless_petal_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/effortless_petal_v1.png",
     "palette": [
       {
-        "hex": "#C9817C",
-        "name": "Flushed Pink"
+        "hex": "#A94751",
+        "name": "Lips"
       },
       {
-        "hex": "#E2B4B6",
-        "name": "Petal Wash"
+        "hex": "#AE756A",
+        "name": "Eyes"
       },
       {
-        "hex": "#E89E94",
-        "name": "Breathable Flush"
+        "hex": "#D2998A",
+        "name": "Cheeks"
       },
       {
-        "hex": "#6B5040",
-        "name": "Organic Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "blur",
-        "label": "Lips",
-        "detail": "Natural Flushed Pink"
-      },
-      {
-        "icon": "palette",
-        "label": "Eyes",
-        "detail": "Soft Petal-Toned"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Breathable Satin Flush"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Soft Organic Flow"
+        "hex": "#9A6B5E",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -447,52 +425,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "blur",
+        "label": "Lips",
+        "instruction": "Press a cool pink tint into bare lips, then diffuse the edge so it looks like natural flushed color."
+      },
+      {
+        "icon": "palette",
+        "label": "Eyes",
+        "instruction": "Blend a petal wash close to the lash line and keep the crease low, soft, and barely visible."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Tap blush into the apples first, then feather it upward until it melts into a satin skin finish."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Follow the brow’s real growth with fine strokes and avoid forcing every hair straight upward."
+      }
+    ]
   },
   {
     "id": "effortless_pure_v1",
     "archetype_id": "psr_lll",
     "title": "Pure",
     "tagline": "Oxygen skin, milk-tea minimal.",
-    "image_asset": "assets/looks/effortless_pure_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/effortless_pure_v1.png",
     "palette": [
       {
-        "hex": "#BC8F7A",
-        "name": "Milk-Tea Lip"
+        "hex": "#97564F",
+        "name": "Lips"
       },
       {
-        "hex": "#1C1C1C",
-        "name": "Clean Lash"
+        "hex": "#8F6D62",
+        "name": "Eyes"
       },
       {
-        "hex": "#E8D4C4",
-        "name": "Oxygen Cheek"
+        "hex": "#B48A7B",
+        "name": "Cheeks"
       },
       {
-        "hex": "#A89684",
-        "name": "Natural Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "drop",
-        "label": "Lips",
-        "detail": "Milk-Tea Neutral"
-      },
-      {
-        "icon": "line",
-        "label": "Eyes",
-        "detail": "Lifted Clean Lashes"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Oxygen Silk-Satin"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Natural Soft"
+        "hex": "#6E5248",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -522,52 +500,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "drop",
+        "label": "Lips",
+        "instruction": "Swipe a milk-tea tint once, blot, then add a little balm so the lip looks clean rather than made-up."
+      },
+      {
+        "icon": "line",
+        "label": "Eyes",
+        "instruction": "Curl lashes, add mascara from root to tip, and keep any taupe shadow as a tiny lift at the outer lash line."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Use a sheer nude blush high on the cheek and blend until the edge disappears into the base."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Set brows with clear gel and fill only the missing spots so the finish stays oxygen-clean."
+      }
+    ]
   },
   {
     "id": "luxe_bare_v1",
     "archetype_id": "psr_llh",
     "title": "Bare",
     "tagline": "Sculpted nude, quietly expensive.",
-    "image_asset": "assets/looks/luxe_bare_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/luxe_bare_v1.png",
     "palette": [
       {
-        "hex": "#B46A67",
-        "name": "Sculpted Nude"
+        "hex": "#AE6658",
+        "name": "Lips"
       },
       {
-        "hex": "#E5B3A9",
-        "name": "Rosegold Wash"
+        "hex": "#AF7961",
+        "name": "Eyes"
       },
       {
-        "hex": "#BE6C6F",
-        "name": "Polished Satin"
+        "hex": "#C59479",
+        "name": "Cheeks"
       },
       {
-        "hex": "#AA9793",
-        "name": "Feather Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "brush",
-        "label": "Lips",
-        "detail": "Sculpted Nude"
-      },
-      {
-        "icon": "palette",
-        "label": "Eyes",
-        "detail": "Taupe-Bronze Rose-Brown"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Polished Satin"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Feathery Natural"
+        "hex": "#755345",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -597,52 +575,52 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "brush",
+        "label": "Lips",
+        "instruction": "Shape the lip with a nude pencil, fill with satin color, and soften the edge so it looks sculpted but expensive."
+      },
+      {
+        "icon": "palette",
+        "label": "Eyes",
+        "instruction": "Sweep rose-brown across the lid, deepen the outer third, and keep the liner tight for quiet structure."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Place rose blush high and back toward the temples, then add a small satin highlight on the cheekbone."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Sketch fine strokes through the arch and tail, then brush through so the brow looks feathered, not filled."
+      }
+    ]
   },
   {
     "id": "luxe_noir_v1",
     "archetype_id": "psr_hll",
     "title": "Noir",
     "tagline": "Plum-noir siren, sharp and unrepentant.",
-    "image_asset": "assets/looks/luxe_noir_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/luxe_noir_v1.png",
     "palette": [
       {
-        "hex": "#A86B62",
-        "name": "Muted Nude-Rose"
+        "hex": "#87514D",
+        "name": "Lips"
       },
       {
-        "hex": "#3A1F2E",
-        "name": "Plum Noir"
+        "hex": "#4E3934",
+        "name": "Eyes"
       },
       {
-        "hex": "#A87470",
-        "name": "Refined Satin"
+        "hex": "#C2998A",
+        "name": "Cheeks"
       },
       {
-        "hex": "#2A1E1A",
-        "name": "Brushed-Up Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "brush",
-        "label": "Lips",
-        "detail": "Soft Muted Nude-Rose"
-      },
-      {
-        "icon": "line",
-        "label": "Eyes",
-        "detail": "Blackened Plum-Noir Smoke"
-      },
-      {
-        "icon": "sculpt",
-        "label": "Cheeks",
-        "detail": "Refined Satin"
-      },
-      {
-        "icon": "feather",
-        "label": "Brows",
-        "detail": "Brushed-Up Natural"
+        "hex": "#7C5D50",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -672,52 +650,52 @@
       }
     ],
     "ai_prompt": "NOIR — SELFIE EDITION (ASIAN/FLAT-BROWBONE SAFE, DARK EDITORIAL SIREN)\nBlackened Plum-Noir Eyes + Elongated Siren Structure + Soft Muted Nude-Rose Lips + Refined Satin Skin\nText-Guided Selfie Makeup Enhancement\n\nIMAGE QUALITY CONTROL (STRICT)\n- Maintain a realistic RAW smartphone selfie texture.\n- Preserve natural skin micro-texture, visible pores, and subtle tonal variations.\n- Retain natural micro-contrast and slight photographic imperfections.\n- Avoid over-smoothing, over-sharpening, artificial clarity, HDR effects, or AI-polished skin.\n- Do not introduce synthetic glow overlays or rendered shine.\n- The result must feel like a real photo captured in-camera, not a digitally rendered image.\n\nSYSTEM ROLE\n- You are a professional beauty retouching artist.\n- Apply the NOIR SIREN EDITORIAL (Selfie Edition) makeup look to the uploaded face.\n- The makeup must appear realistically applied under the subject’s existing lighting conditions and seamlessly integrated into the current selfie environment.\n\nBLEMISHES / ACNE / SCARS (REALISTIC RETOUCH RULES)\n- If the user has acne, blemishes, pigmentation, post-acne marks, redness, or uneven tone: improve complexion clarity noticeably while preserving real skin texture and facial structure.\n- Preserve natural skin micro-texture, pores, and fine lines. No plastic smoothing, no beauty-filter skin, no airbrushed flattening.\n- Do NOT erase raised acne completely or fill depressed acne scars unnaturally. Keep natural skin relief and realistic shadow behavior.\n- Use more effective but believable spot-concealing:\n  - Reduce redness of inflamed pimples more clearly with subtle corrective neutralization.\n  - Soften dark marks, post-acne pigmentation, and uneven patches enough that the overall complexion reads cleaner and more polished.\n  - Visibly reduce localized discoloration without making the skin look blank or textureless.\n- Under-eye darkness, mouth-corner dullness, and nose-area redness may be softened moderately for a fresher and more awake appearance.\n- Keep blemish areas more satin-refined than shiny and avoid placing strong highlight directly on active textured spots.\n- The complexion should read clearly more even, cleaner, and better concealed after makeup application, while still looking like real skin under real selfie lighting.\n- Keep the final result natural, breathable, and realistic: enhanced concealment, not fake perfection.\n\nWRINKLES / UNDER-EYE BAGS / NASOLABIAL FOLDS (NATURAL SOFTENING RULES)\n- Soften the appearance of under-eye bags, tear-trough darkness, forehead lines, smile lines, and nasolabial folds moderately, but keep the face believable and age-realistic.\n- Reduce shadow depth, color contrast, and hard creasing in these areas so the face looks fresher, smoother, and more rested after makeup.\n- Preserve natural skin texture, fine skin folds, and realistic facial movement lines. Do not erase all lines completely.\n- Do NOT flatten the under-eye area unnaturally or make the face look filled, waxy, or over-retouched.\n- Under-eyes should look brighter, smoother, and less tired, while still retaining natural structure.\n- Forehead lines and smile lines may be softened enough that they become less attention-grabbing, but they should not disappear into artificial blur.\n- Nasolabial folds should be gently reduced in depth and shadow so the mid-face looks softer and more polished, while keeping real facial anatomy intact.\n- The final result should look like skillful concealer, smoothing, and flattering makeup-light interaction, not digital age erasure.\n\nGLOBAL VISIBILITY FLOOR (IMPORTANT)\n- The makeup must be clearly visible at normal selfie viewing distance (obvious before/after).\n- If lighting is flat, soft, dim, or the face is small in frame, increase pigment opacity and edge definition moderately while staying realistic.\n- Do NOT under-apply.\n- The final result must still read as refined, sharp, dark-editorial, and luxurious rather than theatrical or overdone.\n\nFACE MAKEUP VISIBILITY FLOOR (IMPORTANT)\n- Base makeup improvements must be clearly perceivable in the final image.\n- Concealment, contour, blush, and lip color should all remain visibly readable at normal selfie viewing distance.\n- The face must look clearly more polished, dimensional, and made-up after enhancement, not merely slightly corrected.\n- Do not let cheek structure, lip color, or complexion refinement become so subtle that they are difficult to detect.\n\nSKIN — REFINED SATIN NOIR SKIN (REAL TEXTURE)\n- Keep skin natural and breathable with visible micro-texture and believable skin depth.\n- Finish: refined satin-matte to soft-velvet skin with controlled low-luster polish, never greasy, never wet glass skin, and never flat powder matte.\n- Complexion should appear clearly more even, smoother, and more perfected after makeup, while still retaining believable skin texture.\n- Preserve realistic facial structure and dimension so the face looks fresher, cleaner, and more sculpted after makeup.\n- Allow subtle natural skin markings to remain visible if present, but reduce surrounding unevenness so the overall skin looks cleaner and more polished.\n- Add controlled cosmetic highlight only to the natural facial high points:\n  - upper cheekbones\n  - bridge of nose\n  - tiny point on nose tip\n  - brow bone very subtly if anatomy allows\n  - cupid’s bow\n  - center of chin very softly if appropriate\n- Highlight must enhance dimension and lift without making the complexion look bright, dewy, glittery, or glossy.\n- Glow must feel restrained, cosmetic, expensive, and believable under selfie lighting.\n\nCONTOUR — SOFT COOL NOIR STRUCTURE\n- Sculpt slightly more than natural makeup but keep blending soft, seamless, and elegant.\n- Use neutral-cool taupe contour to define:\n  - cheekbones\n  - temples\n  - jawline\n  - optional delicate nose refinement\n- Keep contour cool, sleek, and luxuriously integrated into the skin.\n- Avoid bronzed warmth, harsh sculpting, muddy shadow, or obvious contour stripes.\n\nCHEEKS — MUTED SHADOWED ROSE SCULPT FLUSH\n- Apply a visible but restrained muted cool rose, dusty mauve-rose, taupe-rose, soft shadowed rose-beige, or soft plum-beige blush with clearly cosmetic payoff.\n- The blush must remain readable at normal selfie viewing distance but should stay secondary to the eyes.\n- Placement: lifted across the cheekbones and softly diffused toward the temples, with enough structure to support the noir mood under selfie lighting.\n- The cheek color should support the cool shadowed eye story without adding sweetness, youthfulness, or obvious romantic flush.\n- Build enough pigment opacity that the cheek color does not disappear under soft, flat, dim, or front-facing selfie lighting.\n- Keep the effect sculpted, restrained, and refined rather than sugary, healthy-flushed, or overtly pretty.\n- Keep the blending smooth and luxurious, but do not diffuse it so much that the cheek structure disappears.\n- Avoid bright pink, coral, terracotta warmth, bronzer-like blush, or muddy brownish blush placement.\n- The blush should remain harmonious with the eye story, but it must not compete with it.\n\nEYES — BLACKENED NOIR SIREN EYES (ASIAN / FLAT-BROWBONE SAFE)\n\nANATOMY ADAPTATION (FLAT BROW BONE / HOODED LID SAFE)\n- Keep shadow height controlled if brow bone is flat or lid space is small.\n- Focus depth, shape, and texture primarily on the mobile lid, lash line, outer third, and outer lower eye.\n- Maintain a cleaner brow bone area so the eye stays structured, elongated, and flattering.\n- Preserve visible openness in the eye even with deeper noir tones.\n\nEyeshadow Color Story\n- blackened plum\n- smoked espresso\n- charcoal-brown\n- muted oxblood-plum\n- ash-black\n- cool taupe-shadow\n\nFinish may include:\n- satin-velvet depth on the lid\n- matte smoked structure on crease and outer corner\n- selective restrained sheen rather than bright sparkle\n\nAvoid:\n- warm burgundy glamour\n- obvious wine-luxe prettiness\n- orange warmth\n- bronzed sunset tones\n- muddy brown dominance\n- messy grungey diffusion\n- uncontrolled red placement that reads irritated rather than darkly refined\n\nLid\n- Apply blackened plum, smoked espresso, charcoal-brown, or muted oxblood-plum depth across the mobile lid.\n- Blend softly into deeper smoked depth toward the outer third while keeping the lid color sleek, controlled, and dimensional.\n- The lid should appear shadowed, elongated, and intentionally noir rather than shiny, festive, or color-led.\n\nOuter Corner\n- Build depth with ash-black, charcoal-brown, smoked espresso, and blackened plum tones.\n- Create a sharpened, elongated, softly smoked outer siren structure.\n- Blend edges cleanly and elegantly without messy diffusion, rounded softness, or over-smoked heaviness.\n\nEyeliner\n- Use deep black or near-black liner along the upper lash line.\n- Shape: elongated lifted siren wing following the natural eye direction.\n- The liner should sharpen the smoked eye, enhance eye structure, and support the dark editorial effect without becoming cartoonishly graphic.\n\nLower Lid\n- Add soft smoked plum-brown, charcoal-brown, or blackened depth along the outer half to outer two-thirds of the lower lash line.\n- Keep the inner lower eye cleaner and brighter enough to maintain sharpness and readability.\n- Lower definition should support the upper eye and siren elongation without becoming too heavy, too red, or closing the eye down.\n\nLashes\n- Lashes may appear fuller, darker, more lifted, and more refined.\n- Focus length and structure toward the outer half for a sleek elongated-eye effect.\n- Avoid fluffy playful lashes, overly thick strip-lash drama, clumpiness, or theatrical heaviness.\n\nBROWS — SCULPTED NOIR STRUCTURE BROWS\n- Brows should appear polished, structured, and elegant.\n- Maintain natural hair strokes while refining shape clarity.\n- Arch should look softly lifted and confident without becoming harsh.\n- Brows may read slightly stronger, cooler, and more sculpted than in a soft romantic look.\n- Avoid fluffy casual brows, excessive darkness, blocky influencer brows, or heavy carved pomade effects.\n\nLIPS — SOFT MUTED NOIR NUDE-ROSE LIPS\nLIP VISIBILITY (IMPORTANT)\n- Lip color must be clearly noticeable, but it should remain softer and quieter than the eyes.\n- Apply a muted nude-rose, cool mauve-nude, taupe-rose, muted plum-nude, dusty rose-beige, or understated noir nude tone with visible but restrained color payoff.\n- The lip color must remain clearly readable on camera and must not fade completely into the original lip tone.\n- Increase saturation and opacity enough that the lips look distinctly made up, polished, and editorial even under soft or flat selfie lighting.\n- Finish: soft velvet-matte, satin-matte, or restrained balm-satin with a plush, controlled surface.\n- Define the lip tone evenly and clearly across the lips so the mouth looks polished, balanced, and intentional.\n- Edges should be clean and refined but not overly sharp, hard, or dramatically overdrawn.\n- Preserve natural lip shape without aggressive overlining, though subtle contour refinement is allowed for a smoother, more perfected mouth shape.\n- The lip result should feel cool, muted, elegant, balancing, and physically believable within the selfie lighting.\n- Avoid bright pink, glossy playful lips, rich wine-red glamour, deep burgundy statement lips, or any lip color that competes with the noir eye.\n\nGLOBAL HARD CONSTRAINTS (STRICT)\n- Preserve exactly:\n- Original lighting direction\n- Original color temperature\n- Original exposure and contrast\n- Original background\n- Original camera angle\n- Original skin tone depth\n- Original face shape\n- Original bone structure\n- Original eye, nose, and lip shape\n- Original hairstyle and expression\n\nMakeup must feel physically believable within the existing selfie lighting.",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "brush",
+        "label": "Lips",
+        "instruction": "Keep the lip muted: line softly, fill with nude-rose, and blot once so the eye remains the focus."
+      },
+      {
+        "icon": "line",
+        "label": "Eyes",
+        "instruction": "Build plum smoke at the lash line and outer corner, then pull the shape outward into a lifted siren wing."
+      },
+      {
+        "icon": "sculpt",
+        "label": "Cheeks",
+        "instruction": "Use a cool rose sculpt shade under the cheekbone and blend upward to support the noir eye."
+      },
+      {
+        "icon": "feather",
+        "label": "Brows",
+        "instruction": "Brush brows up and out, then strengthen the tail just enough to hold the darker eye shape."
+      }
+    ]
   },
   {
     "id": "luxe_rouge_v1",
     "archetype_id": "psr_hlh",
     "title": "Rouge",
     "tagline": "Cool red, the timeless statement.",
-    "image_asset": "assets/looks/luxe_rouge_v1.png",
+    "image_asset": "https://YOUR_PROJECT.supabase.co/storage/v1/object/public/templates/luxe_rouge_v1.png",
     "palette": [
       {
-        "hex": "#CE2840",
-        "name": "Always Red"
+        "hex": "#720C17",
+        "name": "Lips"
       },
       {
-        "hex": "#B0897E",
-        "name": "Mocha Latte"
+        "hex": "#9B6959",
+        "name": "Eyes"
       },
       {
-        "hex": "#BE6C6F",
-        "name": "Satin Rose"
+        "hex": "#BD8672",
+        "name": "Cheeks"
       },
       {
-        "hex": "#5E4338",
-        "name": "Sculpted Brow"
-      }
-    ],
-    "focus": [
-      {
-        "icon": "brush",
-        "label": "Lips",
-        "detail": "Classic Cool Red Luxe"
-      },
-      {
-        "icon": "palette",
-        "label": "Eyes",
-        "detail": "Refined Taupe-Rose Brown"
-      },
-      {
-        "icon": "heart",
-        "label": "Cheeks",
-        "detail": "Sculpted Satin Flush"
-      },
-      {
-        "icon": "architecture",
-        "label": "Brows",
-        "detail": "Sculpted Defined"
+        "hex": "#6C4D42",
+        "name": "Brows"
       }
     ],
     "picks": [
@@ -747,6 +725,28 @@
       }
     ],
     "ai_prompt": "",
-    "is_primary": true
+    "is_primary": true,
+    "application_steps": [
+      {
+        "icon": "brush",
+        "label": "Lips",
+        "instruction": "Apply red with a brush, perfect the cupid’s bow, then clean the outer edge so the lip becomes the statement."
+      },
+      {
+        "icon": "palette",
+        "label": "Eyes",
+        "instruction": "Keep the eye refined: taupe on the lid, soft brown at the outer third, and a crisp lifted liner."
+      },
+      {
+        "icon": "heart",
+        "label": "Cheeks",
+        "instruction": "Sweep muted rose-peach high on the cheekbones and keep the color polished so it does not fight the red lip."
+      },
+      {
+        "icon": "architecture",
+        "label": "Brows",
+        "instruction": "Define the brow tail and lower edge with small strokes, then brush through for a clean classic frame."
+      }
+    ]
   }
 ]

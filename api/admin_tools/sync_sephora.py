@@ -82,6 +82,15 @@ SHOPPING_LIST = {
     "setting_spray": "setting spray matte",
     "mascara_volume": "volumizing mascara", # 有些模板可能用了带后缀的
     "eyeliner_black": "black eyeliner",
+
+    # --- Brows shade-bearing products (added 2026-05-11 for palette
+    # pipeline). brow_gel alone is mostly clear/tinted gel — no real
+    # shade variation. Pencils / pomades / powders carry the actual
+    # brown shade range users would match against template renders.
+    "brow_pencil": "eyebrow pencil",
+    "brow_pomade": "brow pomade",
+    "brow_powder": "brow powder",
+    "tinted_brow_gel": "tinted brow gel",
 }
 
 def fetch_and_sync_products():

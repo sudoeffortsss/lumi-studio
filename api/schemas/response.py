@@ -47,12 +47,18 @@ class ArchetypeBundlesResponse(BaseModel):
 class LookPaletteSwatch(BaseModel):
     hex: str
     name: str = ""
+    # Optional Sephora-shade attribution populated by the palette_sample
+    # pipeline (tools/archetypes/palette_sample.py). Absent when the
+    # CIEDE2000 nearest-shade match exceeded the perceptual threshold.
+    brand: Optional[str] = None
+    shade_name: Optional[str] = None
+    purchase_link: Optional[str] = None
 
 
-class LookFocusRow(BaseModel):
+class LookApplicationStep(BaseModel):
     icon: str = ""
     label: str
-    detail: str = ""
+    instruction: str = ""
 
 
 class LookProductPick(BaseModel):
@@ -71,7 +77,7 @@ class LookBundleItem(BaseModel):
     tagline: str = ""
     image_asset: str = ""
     palette: List[LookPaletteSwatch] = []
-    focus: List[LookFocusRow] = []
+    application_steps: List[LookApplicationStep] = []
     picks: List[LookProductPick] = []
     ai_prompt: str = ""
 
@@ -88,6 +94,11 @@ class ProductRecommendation(BaseModel):
     brand: Optional[str] = None
     image_url: Optional[str] = None
     purchase_link: Optional[str] = None
+    # Drives client-side anatomy bucketing in FullLookScreen's Shop the
+    # Vibe section (post-2026-05-11 redesign). Values are the raw
+    # category_tag strings synced from Sephora (e.g. "red_lipstick",
+    # "brow_pencil"). Nullable for back-compat with legacy mock rows.
+    category_tag: Optional[str] = None
 
 
 class GenerateResponse(BaseModel):
@@ -117,7 +128,7 @@ class GenerationItem(BaseModel):
     # template_id is the render key (post-2026-04-27 canonical) — needed
     # so the Flutter Wardrobe can reverse-lookup the LookBundle for this
     # generation and route taps into FullLookScreen with the matching
-    # palette / focus / picks. archetype_id stays for analytics + a
+    # palette / steps / picks. archetype_id stays for analytics + a
     # graceful fallback when template_id is missing on legacy rows.
     template_id: Optional[str] = None
     archetype_id: Optional[str] = None

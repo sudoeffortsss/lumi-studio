@@ -248,7 +248,7 @@ python scripts/seed_supabase.py  # 种 13 templates + 8 bundles
 
 | 文件 | 用处 | 必要性 |
 |---|---|---|
-| `seed_supabase.py` | 新 Supabase 首次 seed：读 `tools/archetypes/cache/lumi_templates.json` + `*_v1.txt` 合并 13 条 prompt 进 `templates`；读 `assets/archetype_bundles.json` 进 `archetype_bundles`（带 template_id FK） | 必备：新项目 bootstrap |
+| `seed_supabase.py` | 新 Supabase 首次 seed：读 `tools/archetypes/cache/lumi_templates.json` 写 10 条 prompt 进 `templates`（叠加 `assets/look_bundles.json` 的 curation）；读 `assets/archetype_bundles.json` 进 `archetype_bundles`（带 primary_template_id γ 绑定） | 必备：新项目 bootstrap |
 
 ---
 

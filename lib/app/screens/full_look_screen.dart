@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'dart:ui';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_symbols_icons/symbols.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,7 +44,7 @@ import 'paywall_screen.dart';
 ///
 /// All three entry points (onboarding fresh flow, Gallery → new try-on,
 /// Wardrobe → past creation) land on this exact same screen so the
-/// chrome — palette / focus / picks / Compare / Save / Share / Go-home
+/// chrome — palette / steps / picks / Compare / Save / Share / Go-home
 /// — is the canonical look-detail surface. Wardrobe-specific
 /// destructive actions (delete) live on the grid cell long-press, not
 /// in this screen, so the visual language never forks between fresh
@@ -140,7 +140,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   // Two-snap panel:
   //   - Lower (rest) = palette names visible.
   //   - Upper (expanded) = panel top sits high enough to surface the
-  //     full curation (palettes + focus + picks).
+  //     full curation (palettes + steps + picks).
   // No intermediate stops — release always snaps to one end so the
   // panel never parks mid-air. min == init so the lower snap *is*
   // the resting position.
@@ -180,13 +180,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   final PinnedImage _afterPin = PinnedImage();
   final PinnedImage _beforePin = PinnedImage();
 
-  /// Bounded retry counters for the three Image.network surfaces on
-  /// this screen — BEFORE photo, AFTER (live job) photo, AFTER
-  /// (historical) photo. Image.network keys its cache by URL string
-  /// and never auto-retries a failed entry, so a transient first-
-  /// load failure (cold-launch network blip, expired signed URL)
-  /// would otherwise stick the failure forever. Each errorBuilder
-  /// posts a retry through the matching `_on*LoadFailed` hook below;
+  /// Bounded retry counters for the three [CachedNetworkImage] surfaces
+  /// on this screen — BEFORE photo, AFTER (live job) photo, AFTER
+  /// (historical) photo. Failed loads stick until the URL changes, so a
+  /// transient first-load failure (cold-launch network blip, expired
+  /// signed URL) would otherwise stick the failure forever. Each
+  /// `errorWidget` posts a retry through the matching `_on*LoadFailed`
+  /// hook below;
   /// the hook re-mints the signed URL (changing the cache key →
   /// fresh download). Capped at 1 retry so a genuinely-broken URL
   /// can't ping-pong forever. Mirrors the pattern in
@@ -286,7 +286,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           if (!mounted) return;
           String? headline;
           if (reason == EntitlementReason.trialExhausted) {
-            headline = "You've used your free trial — continue with Lumi Queen";
+            headline = "You've used your free trial. Continue with Lumi Queen";
           } else if (reason == EntitlementReason.periodCapHit) {
             if (period == SubscriptionPeriod.weekly) {
               headline = "Loving Lumi? Get more with Monthly or Yearly";
@@ -394,7 +394,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// entered from Wardrobe). The signed URL came from
   /// `/api/generations` — refreshing history re-mints it, the
   /// `liveHist` re-resolves in build, and the new URL hits a fresh
-  /// cache key so Image.network actually retries.
+  /// cache key so [CachedNetworkImage] actually retries.
   void _onHistLoadFailed() {
     if (_histRetryCount >= _maxImageRetries) return;
     if (!mounted) return;
@@ -416,7 +416,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// also lives in `/api/generations` history. So we refresh
   /// history, then ask the store to copy the freshly-signed URL
   /// from `_history[generationId]` onto the live job — which makes
-  /// the Image.network rebuild see a different key and try again.
+  /// the [CachedNetworkImage] rebuild see a different key and try again.
   void _onHeroLoadFailed() {
     if (_heroRetryCount >= _maxImageRetries) return;
     if (!mounted) return;
@@ -453,23 +453,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
-  /// Download the after-makeup signed URL to a temp file and hand it
-  /// to the iOS / Android system share sheet. The user picks Messages
-  /// / Photos / IG / Air-drop / etc. — we don't reinvent that UI.
-  /// Files in the OS temp dir are auto-cleaned by the system; no need
-  /// to delete them ourselves.
+  /// Resolves the after-makeup image via [DefaultCacheManager] (same
+  /// disk cache family as [CachedNetworkImage]) so a tap reuses bytes
+  /// already fetched for display instead of a redundant full download.
   Future<void> _share(String url, String lookTitle) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final response = await http.get(Uri.parse(url));
-      if (response.statusCode != 200) {
-        throw Exception('http ${response.statusCode}');
-      }
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/lumi_${DateTime.now().millisecondsSinceEpoch}.jpg',
-      );
-      await file.writeAsBytes(response.bodyBytes);
+      final file = await DefaultCacheManager().getSingleFile(url);
       await Share.shareXFiles(
         [XFile(file.path)],
         text: 'My Lumi Studio look · $lookTitle',
@@ -555,10 +545,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         // the user taps Compare, then flips visible via Visibility.
         // We do NOT swap the Positioned child between two different
         // widgets the way the v1 implementation did: that rebuilt the
-        // Image.network on every Compare toggle, which re-fired the
-        // loadingBuilder and flashed the V1 model PNG fallback for a
-        // frame before the cached signed URL re-decoded. Keeping both
-        // images mounted means the ImageStream listeners never drop
+        // swapping the photo widget on every Compare toggle re-fired
+        // loading and flashed the V1 model PNG fallback for a frame
+        // before the cached signed URL re-decoded. Keeping both images
+        // mounted means the stream listeners never drop
         // → no reload, no flash, instant click-comparison.
         Positioned.fill(
           child: Stack(
@@ -739,20 +729,13 @@ class _BeforePhoto extends StatelessWidget {
       return const SizedBox.expand(child: ColoredBox(color: Color(0xFFEFE9E0)));
     }
     return SizedBox.expand(
-      child: Image.network(
-        url,
+      child: CachedNetworkImage(
+        imageUrl: url,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.4),
-        // Defense-in-depth — even though `_FullLookLayoutState` pins
-        // this URL via `_beforePin` so it can't be evicted, gapless
-        // playback keeps the previous frame visible if the underlying
-        // ImageStream ever does have to re-resolve (e.g. signed URL
-        // refresh down the line). No flash, ever.
-        gaplessPlayback: true,
-        loadingBuilder: (_, child, progress) => progress == null
-            ? child
-            : const ColoredBox(color: Color(0xFFEFE9E0)),
-        errorBuilder: (_, _, _) {
+        fadeInDuration: Duration.zero,
+        placeholder: (_, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
+        errorWidget: (_, _, _) {
           // Defer past the build phase — see profile_screen `_Avatar`
           // for the canonical writeup of why this can't be synchronous.
           final cb = onLoadFailed;
@@ -832,23 +815,17 @@ class _HistoricalHeroPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox.expand(
-      child: Image.network(
-        imageUrl,
+      child: CachedNetworkImage(
+        imageUrl: imageUrl,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
-        // _FullLookLayoutState pins this URL via `_afterPin` so the
-        // bitmap stays in PaintingBinding.imageCache for the screen's
-        // lifetime. `gaplessPlayback: true` is defense-in-depth: if a
-        // re-resolve is ever forced (URL change, unexpected eviction)
-        // the previous frame stays painted instead of flashing.
-        gaplessPlayback: true,
+        fadeInDuration: Duration.zero,
         // While the signed URL streams in for the very first time
         // (before the pin lands), hold the surface in cream — never
         // the V1 model PNG. Avoids the "rollback to someone else's
         // face" flash on first paint.
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : _creamFallback,
-        errorBuilder: (_, _, _) {
+        placeholder: (_, _) => _creamFallback,
+        errorWidget: (_, _, _) {
           final cb = onLoadFailed;
           if (cb != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) => cb());
@@ -863,8 +840,8 @@ class _HistoricalHeroPhoto extends StatelessWidget {
 class _HeroPhoto extends StatelessWidget {
   final GenerationJob? job;
 
-  /// Path to the V1 pre-rendered template image bundled in the IPA
-  /// (`assets/looks/<id>.png`). Used:
+  /// URL of the pre-rendered template image (Supabase Storage public
+  /// URL post-2026-05-11; the IPA-bundled PNG path is retired). Used:
   ///   - When there's no live job (browse mode — Today's-Edit
   ///     tap-through with no generation in flight). Showing a
   ///     reference render of the look is correct here.
@@ -913,23 +890,16 @@ class _HeroPhoto extends StatelessWidget {
       // jumping into FullLook from history or non-personalised flows.
       content = _assetImage();
     } else if (job!.isComplete && job!.signedUrl != null) {
-      content = Image.network(
-        job!.signedUrl!,
+      content = CachedNetworkImage(
+        imageUrl: job!.signedUrl!,
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
-        // _FullLookLayoutState pins this URL via `_afterPin` so the
-        // bitmap stays in PaintingBinding.imageCache for the screen's
-        // lifetime — Compare round-trips can't trigger a re-decode.
-        // `gaplessPlayback: true` is defense-in-depth: if a re-
-        // resolve is ever forced (URL change, unexpected eviction)
-        // the previous frame stays painted instead of flashing.
-        gaplessPlayback: true,
+        fadeInDuration: Duration.zero,
         // Cream during the very first decode + on error. Once pinned,
         // this branch is rarely seen; when it is, it reads as
         // "loading my photo" not "showing someone else's face."
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : _creamFallback,
-        errorBuilder: (_, _, _) {
+        placeholder: (_, _) => _creamFallback,
+        errorWidget: (_, _, _) {
           final cb = onLoadFailed;
           if (cb != null) {
             WidgetsBinding.instance.addPostFrameCallback((_) => cb());
@@ -1115,7 +1085,7 @@ class _PanelTopEdgePainter extends CustomPainter {
 /// the top handle row — pinning them to panel-bottom ate vertical
 /// real estate and read as "stuck" UI; sliding up with the panel
 /// keeps them accessible without dominating the layout.
-class _BottomPanel extends StatelessWidget {
+class _BottomPanel extends StatefulWidget {
   final LookBundle look;
   final DraggableScrollableController controller;
   final double minSize;
@@ -1148,29 +1118,80 @@ class _BottomPanel extends StatelessWidget {
     required this.onShare,
   });
 
+  @override
+  State<_BottomPanel> createState() => _BottomPanelState();
+}
+
+class _BottomPanelState extends State<_BottomPanel> {
+  /// One anchor key per anatomy in the Shop the Vibe section. Palette
+  /// dot taps look up by anatomy ("Brows" / "Eyes" / "Cheeks" / "Lips")
+  /// and pass the matching GlobalKey's context to
+  /// [Scrollable.ensureVisible].
+  late final Map<String, GlobalKey> _anatomyAnchors = {
+    'Brows': GlobalKey(),
+    'Eyes': GlobalKey(),
+    'Cheeks': GlobalKey(),
+    'Lips': GlobalKey(),
+  };
+
   void _expandPanel() {
-    if (!controller.isAttached) return;
-    if ((controller.size - maxSize).abs() < 0.001) return;
-    controller.animateTo(
-      maxSize,
+    if (!widget.controller.isAttached) return;
+    if ((widget.controller.size - widget.maxSize).abs() < 0.001) return;
+    widget.controller.animateTo(
+      widget.maxSize,
       duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
   }
 
+  /// Palette → Shop bridge. Auto-expands the panel if it's collapsed
+  /// (so the user can actually see where they land), then scrolls the
+  /// matching Shop sub-section header to the top of the panel viewport.
+  ///
+  /// Awaits the expand animation before starting the scroll so the
+  /// target widget has finished laying out at its expanded position —
+  /// firing `ensureVisible` mid-resize gives wrong offsets.
+  Future<void> _scrollToAnatomy(String anatomy) async {
+    final key = _anatomyAnchors[anatomy];
+    if (key == null) return;
+    if (widget.controller.isAttached &&
+        (widget.controller.size - widget.maxSize).abs() > 0.001) {
+      await widget.controller.animateTo(
+        widget.maxSize,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted) return;
+    }
+    // Defer the scroll to the next frame so the panel expand has
+    // fully laid out before we resolve the target context. Avoids
+    // both the `use_build_context_synchronously` lint and the rare
+    // off-by-one offset when ensureVisible fires mid-resize.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = key.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return DraggableScrollableSheet(
-      controller: controller,
-      initialChildSize: initSize,
+      controller: widget.controller,
+      initialChildSize: widget.initSize,
       // Hard clamp at the visual range — no slack. Earlier we kept a
       // 5% overshoot zone for a rubber-band feel, but the spring-back
       // animateTo dispatched a ScrollEndNotification that the
       // listener caught synchronously and re-fired animateTo from,
       // an infinite recursion that crashed the app with a stack
       // overflow after a few drags. Stability > bounce.
-      minChildSize: minSize,
-      maxChildSize: maxSize,
+      minChildSize: widget.minSize,
+      maxChildSize: widget.maxSize,
       // Two-snap behaviour: release always lands on minSize or
       // maxSize. With no intermediate snapSizes the user can't park
       // the panel mid-air. snapAnimationDuration controls the
@@ -1199,14 +1220,14 @@ class _BottomPanel extends StatelessWidget {
                 child: Column(
                   children: [
                     _PanelHeader(
-                      controller: controller,
-                      minSize: minSize,
-                      maxSize: maxSize,
-                      onTogglePeek: onTogglePeek,
-                      canAct: canAct,
-                      isFavorite: isFavorite,
-                      onToggleFavorite: onToggleFavorite,
-                      onShare: onShare,
+                      controller: widget.controller,
+                      minSize: widget.minSize,
+                      maxSize: widget.maxSize,
+                      onTogglePeek: widget.onTogglePeek,
+                      canAct: widget.canAct,
+                      isFavorite: widget.isFavorite,
+                      onToggleFavorite: widget.onToggleFavorite,
+                      onShare: widget.onShare,
                     ),
                     Expanded(
                       child: GestureDetector(
@@ -1225,11 +1246,19 @@ class _BottomPanel extends StatelessWidget {
                             safeBottom + AppSpace.xl,
                           ),
                           children: [
-                            _PaletteSection(palette: look.palette),
+                            _PaletteSection(
+                              palette: widget.look.palette,
+                              onAnatomyTap: _scrollToAnatomy,
+                            ),
                             const SizedBox(height: AppSpace.xl),
-                            _FocusSection(focus: look.focus),
+                            _FocusSection(
+                              applicationSteps: widget.look.applicationSteps,
+                            ),
                             const SizedBox(height: AppSpace.xl),
-                            _ShopSection(look: look),
+                            _ShopSection(
+                              look: widget.look,
+                              anatomyAnchors: _anatomyAnchors,
+                            ),
                           ],
                         ),
                       ),
@@ -1431,11 +1460,39 @@ class _SectionLabel extends StatelessWidget {
 /// swatches all distribute cleanly.
 class _PaletteSection extends StatelessWidget {
   final List<PaletteSwatch> palette;
-  const _PaletteSection({required this.palette});
+
+  /// Tapping a swatch should NOT exit the app. The parent panel hands
+  /// in this callback to scroll the matching Shop-the-Vibe anatomy
+  /// sub-section into view (auto-expanding the panel first if it's
+  /// collapsed). Sephora exit lives at the product card, downstream.
+  final ValueChanged<String>? onAnatomyTap;
+
+  const _PaletteSection({required this.palette, this.onAnatomyTap});
+
+  // Match _FocusSection's anatomy ordering so palette row (left→right)
+  // and How to Wear It (top→bottom) read in the same Brows → Eyes →
+  // Cheeks → Lips order. Swatches with labels outside the vocabulary
+  // keep their document position.
+  static int _anatomyRank(String label) {
+    switch (label.trim().toLowerCase()) {
+      case 'brows':
+        return 0;
+      case 'eyes':
+        return 1;
+      case 'cheeks':
+        return 2;
+      case 'lips':
+        return 3;
+      default:
+        return 99;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     if (palette.isEmpty) return const SizedBox.shrink();
+    final ordered = [...palette]
+      ..sort((a, b) => _anatomyRank(a.name).compareTo(_anatomyRank(b.name)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1444,21 +1501,21 @@ class _PaletteSection extends StatelessWidget {
         Row(
           // Top-align the swatch columns so every color circle lands
           // on the same Y baseline regardless of how many lines its
-          // label wraps to. The default (center) was vertically
-          // centering each Column, so a 2-line caption ("Oxygen
-          // Cheek") pushed its circle UP relative to the 1-line
-          // siblings — visually-uneven palette row. With `start`,
-          // circles stay locked at the top edge and the longer
-          // captions just extend further down into the gap.
+          // label wraps to. With `start`, circles stay locked at the
+          // top edge and any longer captions extend further down into
+          // the gap.
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final s in palette)
+            for (final s in ordered)
               PaletteDot(
                 color: s.color,
                 size: 64,
                 name: s.name,
                 onDarkBackdrop: true,
+                onTap: onAnatomyTap == null
+                    ? null
+                    : () => onAnatomyTap!(s.name),
               ),
           ],
         ),
@@ -1467,27 +1524,53 @@ class _PaletteSection extends StatelessWidget {
   }
 }
 
-/// §2 — Makeup Focus: the decisions that define this look. Icon +
-/// keyword pair, no sentences. Sourced from `LookBundle.focus` —
-/// canonically 4 rows (Lips / Eyes / Cheeks / Brows) but tolerant of
-/// any count.
+/// §2 — How to Wear It: the practical application guide for this look.
 class _FocusSection extends StatelessWidget {
-  final List<FocusRow> focus;
-  const _FocusSection({required this.focus});
+  final List<ApplicationStep> applicationSteps;
+  const _FocusSection({required this.applicationSteps});
+
+  // Top-down anatomy: brows frame the face, then eyes, cheeks, lips.
+  // Any label outside this vocabulary keeps its original index so curated
+  // outliers (e.g. "Finish") still render in document order.
+  static int _anatomyRank(String label) {
+    switch (label.trim().toLowerCase()) {
+      case 'brows':
+        return 0;
+      case 'eyes':
+        return 1;
+      case 'cheeks':
+        return 2;
+      case 'lips':
+        return 3;
+      default:
+        return 99;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (focus.isEmpty) return const SizedBox.shrink();
+    if (applicationSteps.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final indices = List.generate(applicationSteps.length, (i) => i)
+      ..sort((a, b) {
+        final ra = _anatomyRank(applicationSteps[a].label);
+        final rb = _anatomyRank(applicationSteps[b].label);
+        if (ra != rb) return ra.compareTo(rb);
+        return a.compareTo(b);
+      });
     final rows = <Widget>[];
-    for (var i = 0; i < focus.length; i++) {
-      final row = focus[i];
+    for (var i = 0; i < indices.length; i++) {
       if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
-      rows.add(_FocusRow(icon: row.icon, label: row.label, detail: row.detail));
+      final row = applicationSteps[indices[i]];
+      rows.add(
+        _FocusRow(icon: row.icon, label: row.label, detail: row.instruction),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('Makeup Focus'),
+        const _SectionLabel('How to Wear It'),
         const SizedBox(height: AppSpace.md),
         ...rows,
       ],
@@ -1507,7 +1590,7 @@ class _FocusRow extends StatelessWidget {
 
   IconData _anatomyIcon(String label, IconData fallback) {
     // Wardrobe / Gallery / onboarding all share this screen; keep the
-    // focus icons literal to the face area rather than abstract slugs.
+    // anatomy icons literal to the face area rather than abstract slugs.
     // Label values come from curated JSON (typically Lips/Eyes/Cheeks/Brows).
     switch (label.trim().toLowerCase()) {
       case 'lips':
@@ -1530,6 +1613,7 @@ class _FocusRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedIcon = _anatomyIcon(label, icon);
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: 36,
@@ -1567,8 +1651,9 @@ class _FocusRow extends StatelessWidget {
                 TextSpan(
                   text: detail,
                   style: GoogleFonts.urbanist(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w500,
+                    height: 1.35,
                     color: Colors.white,
                   ),
                 ),
@@ -1581,27 +1666,74 @@ class _FocusRow extends StatelessWidget {
   }
 }
 
-/// §3 — Shop the Vibe. Product cards laid out as a 2-column grid
-/// (one row per pair) so each card has room for a real product photo
-/// + brand + name + tap-to-shop, instead of squeezing 4-up.
+/// Maps Sephora's raw `category_tag` (sync_sephora.py SHOPPING_LIST
+/// keys) to the four anatomy buckets the panel renders. Source of
+/// truth is `ANATOMY_TO_CATEGORIES` in
+/// `tools/archetypes/palette_sample.py`; this Dart copy is the
+/// inverted lookup. Keep them in sync when adding new tags.
+const Map<String, String> _kCategoryToAnatomy = {
+  // Lips
+  'red_lipstick': 'Lips',
+  'nude_lipstick': 'Lips',
+  'dark_lipstick': 'Lips',
+  'blurred_lip': 'Lips',
+  'lip_tint': 'Lips',
+  'lip_oil': 'Lips',
+  'nude_gloss': 'Lips',
+  'pink_gloss': 'Lips',
+  'tinted_balm': 'Lips',
+  'lip_liner': 'Lips',
+  'nude_lip_liner': 'Lips',
+  // Eyes
+  'brown_eyeshadow': 'Eyes',
+  'dark_shadow': 'Eyes',
+  'smokey_eye_shadow': 'Eyes',
+  'glitter_shadow': 'Eyes',
+  'black_liner': 'Eyes',
+  'liquid_liner': 'Eyes',
+  'eyeliner_black': 'Eyes',
+  'mascara': 'Eyes',
+  'mascara_volume': 'Eyes',
+  'false_lashes': 'Eyes',
+  // Cheeks
+  'berry_blush': 'Cheeks',
+  'pastel_pink_blush': 'Cheeks',
+  'cream_blush': 'Cheeks',
+  'highlighter': 'Cheeks',
+  'face_gloss': 'Cheeks',
+  'bronzer': 'Cheeks',
+  'contour_stick': 'Cheeks',
+  'cool_contour': 'Cheeks',
+  // Brows
+  'brow_gel': 'Brows',
+  'brow_pencil': 'Brows',
+  'brow_pomade': 'Brows',
+  'brow_powder': 'Brows',
+  'tinted_brow_gel': 'Brows',
+};
+
+/// Top-down anatomy order — drives both the Palette row and the four
+/// Shop sub-sections so all visual ordering reads "forehead → mouth".
+const List<String> _kAnatomyOrder = ['Brows', 'Eyes', 'Cheeks', 'Lips'];
+
+/// §3 — Shop the Vibe. Real Sephora products, grouped by anatomy so
+/// the section reads as four ordered sub-sections (Brows → Eyes →
+/// Cheeks → Lips) instead of a shuffled pile. Each sub-section starts
+/// with a "Best match" spotlight card built from the ΔE-matched
+/// product on `look.palette[i]`, followed by 2-col rows of product_finder
+/// recommendations filtered to the same anatomy.
 ///
-/// Three-tier source priority (resolved in initState):
-///   1. **In-flight match** — if the GenerationsStore has a completed
-///      job whose templateId matches this look, use its
-///      `recommendations[]` (came back with the Gemini render). Same
-///      data Home's "MADE FOR YOUR LOOK" strip uses → identical
-///      products surface in both places for the same try-on.
-///   2. **Browse-mode fetch** — call `/api/products?template_id=…`
-///      and render real Sephora-synced products. Covers the path
-///      where the user enters FullLook from Today's Edit / Gallery
-///      preview without ever generating a render.
-///   3. **Local fallback** — if the API fetch fails (network, auth,
-///      empty DB), render the look's `LookBundle.picks` as the
-///      old-style accent-circle cards. No product photo, no
-///      Shop link, but the Vibe section still shows *something*.
+/// Palette dots tap-scroll into these sub-sections via [anatomyAnchors];
+/// each anatomy's header carries its anchor's GlobalKey.
+///
+/// Product rendering is deliberately decoupled from Gemini image
+/// completion. While the after-photo is still generating, this section
+/// asks `/api/products?template_id=…` for real Sephora products and
+/// never shows the local mock-pick cards in that waiting state.
 class _ShopSection extends StatefulWidget {
   final LookBundle look;
-  const _ShopSection({required this.look});
+  final Map<String, GlobalKey>? anatomyAnchors;
+  const _ShopSection({required this.look, this.anatomyAnchors});
 
   @override
   State<_ShopSection> createState() => _ShopSectionState();
@@ -1609,7 +1741,21 @@ class _ShopSection extends StatefulWidget {
 
 class _ShopSectionState extends State<_ShopSection> {
   List<ProductRecommendation>? _remote;
-  bool _loading = false;
+  bool _loading = true;
+  bool _fetchStarted = false;
+
+  @override
+  void didUpdateWidget(covariant _ShopSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.look.id == widget.look.id) return;
+    _remote = null;
+    _loading = true;
+    _fetchStarted = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _resolveProducts();
+    });
+  }
 
   @override
   void initState() {
@@ -1623,14 +1769,10 @@ class _ShopSectionState extends State<_ShopSection> {
   }
 
   Future<void> _resolveProducts() async {
+    if (_fetchStarted) return;
+    _fetchStarted = true;
     final store = GenerationsScope.of(context);
-    final job = store.current;
-    // Tier 1: live job for THIS look just completed → reuse its picks.
-    if (job != null &&
-        job.isComplete &&
-        job.templateId == widget.look.id &&
-        job.recommendations.isNotEmpty) {
-      setState(() => _remote = job.recommendations);
+    if (_adoptLiveRecommendations(store)) {
       return;
     }
     // Tier 2: ask the backend for this template's products.
@@ -1643,12 +1785,35 @@ class _ShopSectionState extends State<_ShopSection> {
     });
   }
 
+  bool _adoptLiveRecommendations(GenerationsStore store) {
+    final job = store.current;
+    // Live job for THIS look completed → reuse its picks. This can
+    // arrive after the first build while Gemini is still generating,
+    // so build() also calls this path when the store notifies.
+    if (job == null ||
+        !job.isComplete ||
+        job.templateId != widget.look.id ||
+        job.recommendations.isEmpty) {
+      return false;
+    }
+    final current = _remote;
+    if (current == job.recommendations) return true;
+    setState(() => _remote = job.recommendations);
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final store = GenerationsScope.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _adoptLiveRecommendations(store);
+    });
     final remote = _remote;
     final hasRemote = remote != null && remote.isNotEmpty;
+    final waitingOnThisGeneration = _isWaitingOnThisGeneration(store);
     final picks = widget.look.picks;
-    if (!hasRemote && picks.isEmpty && !_loading) {
+    if (!hasRemote && picks.isEmpty && !_loading && !waitingOnThisGeneration) {
       return const SizedBox.shrink();
     }
     return Column(
@@ -1656,21 +1821,164 @@ class _ShopSectionState extends State<_ShopSection> {
       children: [
         const _SectionLabel('Shop the Vibe'),
         const SizedBox(height: AppSpace.md),
-        if (_loading && !hasRemote)
+        if (hasRemote)
+          _GroupedShop(
+            look: widget.look,
+            items: remote,
+            anatomyAnchors: widget.anatomyAnchors,
+          )
+        else if (_loading || waitingOnThisGeneration)
           const _ShopSkeleton()
-        else if (hasRemote)
-          _ProductGrid(items: remote)
         else
           _MockPicksRow(picks: picks),
       ],
     );
   }
+
+  bool _isWaitingOnThisGeneration(GenerationsStore store) {
+    final job = store.current;
+    return job != null &&
+        job.templateId == widget.look.id &&
+        !job.isComplete &&
+        !job.isFailed;
+  }
 }
 
-/// 2-column grid of real product cards (tier 1 + 2 source).
-class _ProductGrid extends StatelessWidget {
+/// Anatomy-grouped Shop the Vibe layout. Iterates Brows → Eyes →
+/// Cheeks → Lips; each non-empty anatomy renders:
+///   1. Sub-header with the anchor key from [anatomyAnchors] attached
+///      (palette dot taps scroll the header to the top of the panel).
+///   2. "Best match" spotlight card if the look's palette swatch for
+///      this anatomy carries Sephora attribution (brand + shade_name
+///      + purchase_link from the ΔE pipeline).
+///   3. Up to 3 regular product cards in a 2-col grid, filtered to
+///      recommendations whose category_tag maps to this anatomy.
+/// De-dupes by product id so the Best match isn't shown twice when
+/// product_finder happens to return the same product.
+class _GroupedShop extends StatelessWidget {
+  final LookBundle look;
   final List<ProductRecommendation> items;
-  const _ProductGrid({required this.items});
+  final Map<String, GlobalKey>? anatomyAnchors;
+  const _GroupedShop({
+    required this.look,
+    required this.items,
+    this.anatomyAnchors,
+  });
+
+  static const int _kMaxPerAnatomy = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    // Index palette by anatomy name once.
+    final paletteByAnatomy = <String, PaletteSwatch>{
+      for (final s in look.palette) s.name: s,
+    };
+
+    final groups = <Widget>[];
+    for (final anatomy in _kAnatomyOrder) {
+      final swatch = paletteByAnatomy[anatomy];
+      final hasBestMatch =
+          swatch != null &&
+          swatch.brand != null && swatch.brand!.isNotEmpty &&
+          swatch.shadeName != null && swatch.shadeName!.isNotEmpty;
+
+      // Filter recommendations to this anatomy and dedupe against
+      // the Best match's product (Sephora product id encoded in the
+      // skuId path of the purchase_link, but we have no client-side
+      // SKU index — dedupe on shade name match as a heuristic, since
+      // the Best match's shade name is also Sephora's variationValue).
+      final filtered = items
+          .where((r) => _kCategoryToAnatomy[r.categoryTag ?? ''] == anatomy)
+          .where((r) => !(hasBestMatch && _looksLikeBestMatch(r, swatch)))
+          .take(_kMaxPerAnatomy)
+          .toList();
+
+      if (!hasBestMatch && filtered.isEmpty) continue;
+
+      if (groups.isNotEmpty) {
+        groups.add(const SizedBox(height: AppSpace.lg));
+      }
+      groups.add(_AnatomyGroup(
+        anatomy: anatomy,
+        anchorKey: anatomyAnchors?[anatomy],
+        bestMatch: hasBestMatch ? swatch : null,
+        items: filtered,
+      ));
+    }
+
+    if (groups.isEmpty) {
+      // Remote returned products but none mapped to any anatomy (all
+      // had null / unknown category_tag). Fall back to the flat grid
+      // so the user still sees something.
+      return _FlatProductGrid(items: items);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: groups,
+    );
+  }
+
+  /// True when a recommendation looks like the same product as the
+  /// Best-match swatch. We don't have the SKU on the swatch, so this
+  /// is a soft match — compares the shade name appearing as a
+  /// substring of the recommendation's name (Sephora's product names
+  /// almost always include the shade name when it's a single-shade
+  /// row, and our shade_name is the canonical Sephora variationValue).
+  static bool _looksLikeBestMatch(ProductRecommendation r, PaletteSwatch s) {
+    final shade = s.shadeName;
+    if (shade == null || shade.isEmpty) return false;
+    return r.name.toLowerCase().contains(shade.toLowerCase());
+  }
+}
+
+/// One anatomy sub-section. The [anchorKey] (when supplied) is
+/// attached to the header so palette dot taps can
+/// `Scrollable.ensureVisible` it.
+class _AnatomyGroup extends StatelessWidget {
+  final String anatomy;
+  final GlobalKey? anchorKey;
+  final PaletteSwatch? bestMatch;
+  final List<ProductRecommendation> items;
+
+  const _AnatomyGroup({
+    required this.anatomy,
+    this.anchorKey,
+    this.bestMatch,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: anchorKey,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          anatomy.toUpperCase(),
+          style: GoogleFonts.urbanist(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2.4,
+            color: Colors.white.withValues(alpha: 0.92),
+          ),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        if (bestMatch != null) ...[
+          _BestMatchCard(swatch: bestMatch!),
+          if (items.isNotEmpty) const SizedBox(height: AppSpace.sm),
+        ],
+        if (items.isNotEmpty) _FlatProductGrid(items: items),
+      ],
+    );
+  }
+}
+
+/// Plain 2-column grid (no anatomy grouping). Used inside each
+/// _AnatomyGroup and as the catch-all fallback when no remote
+/// recommendation carries a category_tag.
+class _FlatProductGrid extends StatelessWidget {
+  final List<ProductRecommendation> items;
+  const _FlatProductGrid({required this.items});
 
   @override
   Widget build(BuildContext context) {
@@ -1695,6 +2003,107 @@ class _ProductGrid extends StatelessWidget {
       );
     }
     return Column(children: rows);
+  }
+}
+
+/// Horizontal spotlight card for the ΔE-matched product. Renders the
+/// color swatch on the left + brand / shade name / "Best match" badge
+/// on the right. Visually distinct from [_RemoteProductCard] so it
+/// reads as the "spotlight pick" of its anatomy. Tap launches Sephora.
+class _BestMatchCard extends StatelessWidget {
+  final PaletteSwatch swatch;
+  const _BestMatchCard({required this.swatch});
+
+  // Same gold rim as PaletteDot — the visual through-line tying the
+  // color story (palette) to the buyable product (Shop).
+  static const Color _gold = Color(0xFFD4AF37);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        final link = swatch.purchaseLink;
+        if (link == null || link.isEmpty) return;
+        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      },
+      child: Container(
+        padding: const EdgeInsets.all(AppSpace.sm),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          border: Border.all(color: _gold.withValues(alpha: 0.7), width: 1.0),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: swatch.color,
+                border: Border.all(color: _gold, width: 1),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'BEST MATCH',
+                        style: GoogleFonts.urbanist(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.4,
+                          color: _gold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  if (swatch.brand != null && swatch.brand!.isNotEmpty)
+                    Text(
+                      swatch.brand!.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.urbanist(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.4,
+                        color: Colors.white.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  const SizedBox(height: 1),
+                  if (swatch.shadeName != null && swatch.shadeName!.isNotEmpty)
+                    Text(
+                      swatch.shadeName!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.urbanist(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                        color: Colors.white,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white.withValues(alpha: 0.72),
+              size: 22,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

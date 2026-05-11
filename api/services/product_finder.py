@@ -44,7 +44,7 @@ class ProductFinder:
             for tag in required_tags:
                 # 去 products 表找对应 category_tag 的商品
                 products_res = supabase.table("products")\
-                    .select("id, name, brand, image_url, purchase_link")\
+                    .select("id, name, brand, image_url, purchase_link, category_tag")\
                     .eq("category_tag", tag)\
                     .limit(10)\
                     .execute()

@@ -62,7 +62,8 @@ class GenerationsStore extends ChangeNotifier {
   /// Surfacing them yields blank-white-tile cards, which is worse
   /// than an empty section that lets the fallback chain re-fetch.
   static List<ProductRecommendation> _filterRenderable(
-      List<ProductRecommendation> recs) {
+    List<ProductRecommendation> recs,
+  ) {
     return recs
         .where((r) => r.imageUrl != null && r.imageUrl!.isNotEmpty)
         .toList();
@@ -91,8 +92,10 @@ class GenerationsStore extends ChangeNotifier {
       final parsed = list.map(ProductRecommendation.fromJson).toList();
       final renderable = _filterRenderable(parsed);
       if (renderable.isEmpty) {
-        debugPrint('recentRecs cache had ${parsed.length} entries but '
-            'none have image_url — purging corrupt cache at ${f.path}');
+        debugPrint(
+          'recentRecs cache had ${parsed.length} entries but '
+          'none have image_url — purging corrupt cache at ${f.path}',
+        );
         try {
           await f.delete();
         } catch (e) {
@@ -101,12 +104,15 @@ class GenerationsStore extends ChangeNotifier {
         return;
       }
       if (renderable.length != parsed.length) {
-        debugPrint('recentRecs filtered ${parsed.length - renderable.length} '
-            'unrenderable entries from cache (kept ${renderable.length})');
+        debugPrint(
+          'recentRecs filtered ${parsed.length - renderable.length} '
+          'unrenderable entries from cache (kept ${renderable.length})',
+        );
       }
       _recentRecommendations = renderable;
       debugPrint(
-          'recentRecs loaded ${_recentRecommendations.length} from ${f.path}');
+        'recentRecs loaded ${_recentRecommendations.length} from ${f.path}',
+      );
       notifyListeners();
     } catch (e) {
       debugPrint('loadRecentRecommendations failed: $e');
@@ -119,7 +125,8 @@ class GenerationsStore extends ChangeNotifier {
   /// half-written one. Awaited by callers so the file is on disk
   /// before the generation flow returns control to the UI.
   Future<void> _persistRecentRecommendations(
-      List<ProductRecommendation> recs) async {
+    List<ProductRecommendation> recs,
+  ) async {
     try {
       final f = await _recentCachePath();
       final tmp = File('${f.path}.tmp');
@@ -139,12 +146,43 @@ class GenerationsStore extends ChangeNotifier {
   /// "See in full" or Gallery preview). Returns empty on network /
   /// auth failure so the caller can fall back to the local
   /// `LookBundle.picks` mock cards.
+  final Map<String, List<ProductRecommendation>> _productsByTemplate = {};
+  final Map<String, Future<List<ProductRecommendation>>> _productFetches = {};
+
   Future<List<ProductRecommendation>> fetchProductsForTemplate(
-      String templateId) async {
+    String templateId,
+  ) async {
+    final cached = _productsByTemplate[templateId];
+    if (cached != null) return cached;
+    final inFlight = _productFetches[templateId];
+    if (inFlight != null) return inFlight;
+
+    final future = _fetchProductsForTemplateUncached(templateId);
+    _productFetches[templateId] = future;
+    final products = await future;
+    _productFetches.remove(templateId);
+    if (products.isNotEmpty) {
+      _productsByTemplate[templateId] = products;
+      notifyListeners();
+    }
+    return products;
+  }
+
+  void prefetchProductsForTemplate(String templateId) {
+    if (templateId.isEmpty || _productsByTemplate.containsKey(templateId)) {
+      return;
+    }
+    unawaited(fetchProductsForTemplate(templateId));
+  }
+
+  Future<List<ProductRecommendation>> _fetchProductsForTemplateUncached(
+    String templateId,
+  ) async {
     try {
       final list = await _api.getProductsForTemplate(templateId);
       return _filterRenderable(
-          list.map(ProductRecommendation.fromJson).toList());
+        list.map(ProductRecommendation.fromJson).toList(),
+      );
     } catch (e) {
       debugPrint('fetchProductsForTemplate($templateId) failed: $e');
       return const [];
@@ -183,12 +221,12 @@ class GenerationsStore extends ChangeNotifier {
   /// Result is persisted at every tier — same alpha-equivalent UX
   /// regardless of which tier hydrated; next real generation
   /// overwrites everything.
-  Future<void> ensureRecentRecommendations({
-    String? fallbackTemplateId,
-  }) async {
+  Future<void> ensureRecentRecommendations({String? fallbackTemplateId}) async {
     if (_recentRecommendations.isNotEmpty) {
-      debugPrint('recentRecs already in memory '
-          '(${_recentRecommendations.length}) — skipping ensure');
+      debugPrint(
+        'recentRecs already in memory '
+        '(${_recentRecommendations.length}) — skipping ensure',
+      );
       return;
     }
 
@@ -204,8 +242,10 @@ class GenerationsStore extends ChangeNotifier {
       if (products.isNotEmpty) {
         _recentRecommendations = products;
         await _persistRecentRecommendations(products);
-        debugPrint('recentRecs T1/history hydrated from $tid: '
-            '${products.length} products');
+        debugPrint(
+          'recentRecs T1/history hydrated from $tid: '
+          '${products.length} products',
+        );
         notifyListeners();
         return;
       }
@@ -218,13 +258,17 @@ class GenerationsStore extends ChangeNotifier {
       if (products.isNotEmpty) {
         _recentRecommendations = products;
         await _persistRecentRecommendations(products);
-        debugPrint('recentRecs T2/fallback hydrated from '
-            '$fallbackTemplateId: ${products.length} products');
+        debugPrint(
+          'recentRecs T2/fallback hydrated from '
+          '$fallbackTemplateId: ${products.length} products',
+        );
         notifyListeners();
         return;
       }
-      debugPrint('recentRecs T2/fallback miss for $fallbackTemplateId '
-          '— falling through');
+      debugPrint(
+        'recentRecs T2/fallback miss for $fallbackTemplateId '
+        '— falling through',
+      );
     }
 
     // Tier 3 — any products on the server.
@@ -232,14 +276,18 @@ class GenerationsStore extends ChangeNotifier {
     if (any.isNotEmpty) {
       _recentRecommendations = any;
       await _persistRecentRecommendations(any);
-      debugPrint('recentRecs T3/any-products backstop hydrated: '
-          '${any.length} products');
+      debugPrint(
+        'recentRecs T3/any-products backstop hydrated: '
+        '${any.length} products',
+      );
       notifyListeners();
       return;
     }
 
-    debugPrint('recentRecs hydration FAILED at all tiers '
-        '(history=${_history.length}, fallback=$fallbackTemplateId)');
+    debugPrint(
+      'recentRecs hydration FAILED at all tiers '
+      '(history=${_history.length}, fallback=$fallbackTemplateId)',
+    );
   }
 
   /// Persistent history of past generations for this user, mirrored
@@ -250,6 +298,49 @@ class GenerationsStore extends ChangeNotifier {
   List<GenerationItem> get history => List.unmodifiable(_history);
   bool _historyLoaded = false;
   bool get historyLoaded => _historyLoaded;
+  static const _historyCacheFile = 'generation_history.json';
+
+  Future<File> _historyCachePath() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/$_historyCacheFile');
+  }
+
+  /// Hydrate Wardrobe from the last successful `/api/generations`
+  /// response before the network refresh finishes. Signed image URLs
+  /// are 24h TTL on the backend, so same-day relaunches can paint the
+  /// grid immediately; stale URLs self-heal via the existing image
+  /// error retry path that calls [loadHistory].
+  Future<void> loadCachedHistory() async {
+    try {
+      final f = await _historyCachePath();
+      if (!await f.exists()) return;
+      final raw = await f.readAsString();
+      if (raw.isEmpty) return;
+      final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+      _history
+        ..clear()
+        ..addAll(list.map(GenerationItem.fromJson));
+      _historyLoaded = true;
+      notifyListeners();
+      debugPrint('history cache loaded ${_history.length} from ${f.path}');
+    } catch (e) {
+      debugPrint('loadCachedHistory failed: $e');
+    }
+  }
+
+  Future<void> _persistHistoryCache() async {
+    try {
+      final f = await _historyCachePath();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode(_history.map((g) => g.toJson()).toList()),
+        flush: true,
+      );
+      await tmp.rename(f.path);
+    } catch (e) {
+      debugPrint('persistHistoryCache failed: $e');
+    }
+  }
 
   /// Reuse-existing-selfie path: the user's stored upload path is fed
   /// straight to `/api/generate`, no fresh upload step. Used by the
@@ -260,6 +351,7 @@ class GenerationsStore extends ChangeNotifier {
     String? archetypeId,
     required String userImagePath,
   }) async {
+    prefetchProductsForTemplate(templateId);
     final job = GenerationJob(
       templateId: templateId,
       archetypeId: archetypeId,
@@ -271,19 +363,23 @@ class GenerationsStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final body = await _api.postJson('/api/generate', body: {
-        'user_image_path': userImagePath,
-        'template_id': templateId,
-        if (archetypeId != null) 'archetype_id': archetypeId,
-      });
+      final body = await _api.postJson(
+        '/api/generate',
+        body: {
+          'user_image_path': userImagePath,
+          'template_id': templateId,
+          if (archetypeId != null) 'archetype_id': archetypeId,
+        },
+      );
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
       job.isFavorite = body['is_favorite'] as bool? ?? false;
       job.recommendations = _filterRenderable(
-          (body['recommendations'] as List? ?? const [])
-              .cast<Map<String, dynamic>>()
-              .map(ProductRecommendation.fromJson)
-              .toList());
+        (body['recommendations'] as List? ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map(ProductRecommendation.fromJson)
+            .toList(),
+      );
       job.status = GenerationStatus.complete;
       if (job.recommendations.isNotEmpty) {
         _recentRecommendations = job.recommendations;
@@ -312,6 +408,7 @@ class GenerationsStore extends ChangeNotifier {
     String? archetypeId,
     required File selfie,
   }) async {
+    prefetchProductsForTemplate(templateId);
     final job = GenerationJob(
       templateId: templateId,
       archetypeId: archetypeId,
@@ -326,19 +423,23 @@ class GenerationsStore extends ChangeNotifier {
       job.status = GenerationStatus.generating;
       notifyListeners();
 
-      final body = await _api.postJson('/api/generate', body: {
-        'user_image_path': path,
-        'template_id': templateId,
-        if (archetypeId != null) 'archetype_id': archetypeId,
-      });
+      final body = await _api.postJson(
+        '/api/generate',
+        body: {
+          'user_image_path': path,
+          'template_id': templateId,
+          if (archetypeId != null) 'archetype_id': archetypeId,
+        },
+      );
       job.signedUrl = body['signed_url'] as String?;
       job.generationId = body['generation_id'] as String?;
       job.isFavorite = body['is_favorite'] as bool? ?? false;
       job.recommendations = _filterRenderable(
-          (body['recommendations'] as List? ?? const [])
-              .cast<Map<String, dynamic>>()
-              .map(ProductRecommendation.fromJson)
-              .toList());
+        (body['recommendations'] as List? ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map(ProductRecommendation.fromJson)
+            .toList(),
+      );
       job.status = GenerationStatus.complete;
       if (job.recommendations.isNotEmpty) {
         _recentRecommendations = job.recommendations;
@@ -438,13 +539,14 @@ class GenerationsStore extends ChangeNotifier {
     try {
       final body = await _api.getJson('/api/generations');
       // ApiClient wraps top-level lists under `_list`.
-      final list = (body['_list'] as List?)?.cast<Map<String, dynamic>>() ??
-          const [];
+      final list =
+          (body['_list'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
       _history
         ..clear()
         ..addAll(list.map(GenerationItem.fromJson));
       _historyLoaded = true;
       notifyListeners();
+      unawaited(_persistHistoryCache());
     } catch (e) {
       debugPrint('history GET failed: $e');
       _historyLoaded = true; // mark loaded even on failure → empty state
@@ -494,6 +596,7 @@ class GenerationsStore extends ChangeNotifier {
       _current!.isFavorite = !original.isFavorite;
     }
     notifyListeners();
+    unawaited(_persistHistoryCache());
     try {
       final body = await _api.postJson(
         '/api/generations/$generationId/favorite',
@@ -513,6 +616,7 @@ class GenerationsStore extends ChangeNotifier {
           _current!.isFavorite = actual;
         }
         notifyListeners();
+        unawaited(_persistHistoryCache());
       }
     } catch (e) {
       debugPrint('toggleHistoryFavorite failed: $e — reverting');
@@ -521,6 +625,7 @@ class GenerationsStore extends ChangeNotifier {
         _current!.isFavorite = original.isFavorite;
       }
       notifyListeners();
+      unawaited(_persistHistoryCache());
       rethrow;
     }
   }
@@ -535,12 +640,14 @@ class GenerationsStore extends ChangeNotifier {
     final removed = _history.removeAt(i);
     if (_current?.generationId == generationId) _current = null;
     notifyListeners();
+    unawaited(_persistHistoryCache());
     try {
       await _api.deleteJson('/api/generations/$generationId');
     } catch (e) {
       debugPrint('deleteGeneration failed: $e — restoring');
       _history.insert(i, removed);
       notifyListeners();
+      unawaited(_persistHistoryCache());
       rethrow;
     }
   }
@@ -559,6 +666,7 @@ class GenerationsStore extends ChangeNotifier {
       archetypeId: h.archetypeId,
       isFavorite: value,
     );
+    unawaited(_persistHistoryCache());
   }
 
   /// Clear the finished (or failed) job once its result has been acknowledged.
@@ -578,8 +686,8 @@ class GenerationsScope extends InheritedNotifier<GenerationsStore> {
   }) : super(notifier: store);
 
   static GenerationsStore of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<GenerationsScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<GenerationsScope>();
     assert(scope != null, 'GenerationsScope missing above this context');
     return scope!.notifier!;
   }

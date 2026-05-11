@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,16 +21,15 @@ import 'app/ui/tokens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-    statusBarBrightness: Brightness.light,
-  ));
-
-  await Supabase.initialize(
-    url: Env.supabaseUrl,
-    anonKey: Env.supabaseAnonKey,
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+    ),
   );
+
+  await Supabase.initialize(url: Env.supabaseUrl, anonKey: Env.supabaseAnonKey);
 
   // Reuse any stored session across restarts; if expired, refresh via the
   // stored refresh_token; if that fails (or there's no session at all),
@@ -82,9 +83,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   void initState() {
     super.initState();
     _api = ApiClient(baseUrl: Env.apiBaseUrl);
-    _archetypes = ArchetypeRepository(
-      remote: RemoteArchetypeSource(api: _api),
-    );
+    _archetypes = ArchetypeRepository(remote: RemoteArchetypeSource(api: _api));
     _lookBundles = LookBundleRepository(
       remote: RemoteLookBundleSource(api: _api),
     );
@@ -92,10 +91,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
     _generations = GenerationsStore(api: _api);
     _profile = ProfileStore(api: _api);
     _subscription = SubscriptionManager();
-    _entitlement = EntitlementStore(
-      api: _api,
-      subscription: _subscription,
-    );
+    _entitlement = EntitlementStore(api: _api, subscription: _subscription);
 
     _bootstrap = _boot();
   }
@@ -103,65 +99,74 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   Future<void> _boot() async {
     // 1. Local seeds load first — guarantees bundle(id) is non-null
     //    on both repos before any screen builds. (Sub-frame latency.)
-    await Future.wait([
-      _archetypes.loadSeed(),
-      _lookBundles.loadSeed(),
-    ]);
+    await Future.wait([_archetypes.loadSeed(), _lookBundles.loadSeed()]);
+    await _safeBoot(
+      'generations.loadCachedHistory',
+      _generations.loadCachedHistory,
+    );
 
-    // 2. Everything else best-effort, in parallel. Each future is
-    //    individually try-catch-wrapped — a rejection from any one
-    //    must NOT short-circuit Future.wait and skip step 3.
-    //    (Profile-mode iOS-sim sandbox wipes have surfaced this:
-    //    auth + cache reset together, and a single transient API
-    //    failure used to silently leave the RECENT PRODUCTS strip
-    //    blank for the rest of the session.)
-    Future<void> safe(String label, Future<void> Function() op) async {
-      try {
-        await op();
-      } catch (e, st) {
-        debugPrint('boot/$label failed: $e\n$st');
-      }
+    // Eagerly warm the disk image cache for the 10 template PNGs.
+    // Onboarding never displays a template image, so this runs
+    // concurrently with name → quiz → persona → selfie and is reliably
+    // done well before MainShell shows Today's Edit. Fire-and-forget;
+    // CachedNetworkImage on the render path will retry per-URL on first
+    // display if any prefetch happens to fail.
+    unawaited(
+      _safeBoot('lookBundles.prefetchImages', _lookBundles.prefetchImages),
+    );
+
+    // Profile is the only remote read that still gates first paint:
+    // SplashScreen needs it to avoid sending returning users back to
+    // onboarding. Everything else refreshes in the background so
+    // Cloud Run / Supabase latency cannot hold the whole app hostage.
+    final profileLoad = _safeBoot('profile.load', _profile.load);
+    unawaited(_refreshContentAfterLaunch());
+    await profileLoad;
+  }
+
+  Future<void> _safeBoot(String label, Future<void> Function() op) async {
+    try {
+      await op();
+    } catch (e, st) {
+      debugPrint('boot/$label failed: $e\n$st');
     }
+  }
 
+  Future<void> _refreshContentAfterLaunch() async {
     // 2026-05-03: configure RevenueCat with the Supabase user UUID
-    // BEFORE the parallel block so subsequent /api/entitlement calls
-    // can correlate to a properly-bound RC customer. Safe-no-op when
-    // the API key isn't set (dev environments).
-    final supaUserId =
-        Supabase.instance.client.auth.currentSession?.user.id;
+    // before entitlement refresh so backend and client agree on the
+    // same customer id. Safe-no-op when keys are absent in dev.
+    final supaUserId = Supabase.instance.client.auth.currentSession?.user.id;
     if (supaUserId != null) {
-      await safe(
+      await _safeBoot(
         'subscription.configure',
         () => _subscription.configure(appUserId: supaUserId),
       );
     }
 
     await Future.wait([
-      safe('archetypes.refresh', _archetypes.refresh),
-      // 2026-05-03: wire daily-update template content path. Backend
-      // /api/templates was already serving; client now overlays remote
-      // on top of seed so newly DB-published templates reach users
-      // without an IPA bump + Apple review. Best-effort: any failure
-      // leaves the IPA-bundled seed authoritative.
-      safe('lookBundles.refresh', _lookBundles.refresh),
-      safe('results.load', _results.load),
-      safe('profile.load', _profile.load),
-      safe('generations.loadHistory', _generations.loadHistory),
-      safe('generations.loadRecentRecommendations',
-          _generations.loadRecentRecommendations),
-      // 2026-05-03: pull initial entitlement state so paywall trigger
-      // decisions are based on real backend data from the first
-      // generate-button tap onwards.
-      safe('entitlement.refresh', _entitlement.refresh),
+      _safeBoot('archetypes.refresh', _archetypes.refresh),
+      // Remote templates overlay the IPA seed. Best-effort: local
+      // seed remains visible while the network copy catches up.
+      // Re-prefetch after refresh so any DB-only URLs added since the
+      // last cold start (e.g. a publish_template.py run) land in the
+      // disk cache too. Idempotent — already-cached URLs no-op.
+      _safeBoot('lookBundles.refresh', () async {
+        await _lookBundles.refresh();
+        unawaited(_lookBundles.prefetchImages());
+      }),
+      _safeBoot('results.load', _results.load),
+      _safeBoot('generations.loadHistory', _generations.loadHistory),
+      _safeBoot(
+        'generations.loadRecentRecommendations',
+        _generations.loadRecentRecommendations,
+      ),
+      _safeBoot('entitlement.refresh', _entitlement.refresh),
     ]);
 
-    // 3. Backstop Home's "RECENT PRODUCTS" strip. Layered fallback:
-    //    cache → history-template → caller-provided template (today's
-    //    look) → any products on server. Last tier guarantees a
-    //    non-empty strip whenever the products table has any rows.
-    //    Wrapped so a transient network failure here can't poison
-    //    the rest of boot (step 4 still needs to run).
-    await safe(
+    // Backstop Home's "RECENT PRODUCTS" strip. This can involve
+    // products endpoints, so it must not block first paint.
+    await _safeBoot(
       'generations.ensureRecentRecommendations',
       () => _generations.ensureRecentRecommendations(
         fallbackTemplateId: _lookBundles.all.isNotEmpty
@@ -170,9 +175,9 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
       ),
     );
 
-    // 4. If the user has no persisted quiz history (fresh install or
-    //    backend unreachable), seed a few mock rows so Home — when
-    //    eventually reached post-onboarding — has something to render.
+    // If the user has no persisted quiz history (fresh install or
+    // backend unreachable), seed a few mock rows so Home has a stable
+    // identity panel after the background history load settles.
     if (!_results.hasHistory) {
       _results.seedMocksIfEmpty();
     }
@@ -201,35 +206,35 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
           child: EntitlementScope(
             store: _entitlement,
             child: ProfileScope(
-        store: _profile,
-        child: ResultsScope(
-          store: _results,
-          child: GenerationsScope(
-            store: _generations,
-            child: MaterialApp(
-              title: 'Apricot Glow',
-              debugShowCheckedModeBanner: false,
-              theme: buildBrandTheme(),
-              builder: (context, child) => GenerationBanner(
-                child: child ?? const SizedBox.shrink(),
-              ),
-              home: FutureBuilder<void>(
-                future: _bootstrap,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const _BootSplash();
-                  }
-                  return const SplashScreen();
-                },
+              store: _profile,
+              child: ResultsScope(
+                store: _results,
+                child: GenerationsScope(
+                  store: _generations,
+                  child: MaterialApp(
+                    title: 'Apricot Glow',
+                    debugShowCheckedModeBanner: false,
+                    theme: buildBrandTheme(),
+                    builder: (context, child) => GenerationBanner(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                    home: FutureBuilder<void>(
+                      future: _bootstrap,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const _BootSplash();
+                        }
+                        return const SplashScreen();
+                      },
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
           ), // EntitlementScope
-        ),   // SubscriptionScope
-      ),     // LookBundleScope
-    );       // ArchetypeScope
+        ), // SubscriptionScope
+      ), // LookBundleScope
+    ); // ArchetypeScope
   }
 }
 
@@ -238,9 +243,6 @@ class _BootSplash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: brand.bg1,
-      body: const SizedBox.shrink(),
-    );
+    return Scaffold(backgroundColor: brand.bg1, body: const SizedBox.shrink());
   }
 }
