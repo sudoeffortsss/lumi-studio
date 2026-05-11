@@ -39,5 +39,14 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    # Xcode 15+ ships a strict Clang module-verifier that rejects
+    # PurchasesHybridCommon's umbrella header (`#import "..."` instead
+    # of `#import <...>`). Upstream packaging bug in
+    # `purchases_flutter` — until they ship a fix, disable the verify
+    # step. Module still builds and links fine; we just skip the
+    # extra sanity pass Xcode added in 15.
+    target.build_configurations.each do |config|
+      config.build_settings['CLANG_ENABLE_MODULE_VERIFIER'] = 'NO'
+    end
   end
 end
