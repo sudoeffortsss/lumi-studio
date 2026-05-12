@@ -131,11 +131,10 @@ class _LookCell extends StatelessWidget {
     // → /api/generate keyed on this look's template id → FullLookScreen
     // observes the in-flight job. Direct push to FullLook would skip
     // the per-look try-on capture the user expects on a Gallery tap.
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TryOnSelfieScreen(templateId: look.id),
-      ),
-    );
+    //
+    // Goes through TryOnSelfieScreen.open so trial-exhausted users get
+    // the paywall on tap (no flicker of the camera screen first).
+    TryOnSelfieScreen.open(context, templateId: look.id);
   }
 
   @override

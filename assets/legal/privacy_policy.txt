@@ -28,7 +28,9 @@ Because the App processes photos of your face to apply virtual makeup, we specif
 
 (b) How we use it: Your uploaded photos are processed solely to provide the requested AI makeup generation and related App functionality.
 
-(c) Who we share it with: Your uploaded photos may be transmitted securely to our third-party AI service providers, including OpenAI and Google, solely for image-processing purposes needed to provide the App.
+(c) Who we share it with: Your uploaded photos are transmitted securely to Google LLC for processing by Google's Gemini 2.5 Flash Image model (accessed via the Gemini API), solely for the purpose of generating the requested virtual makeup result. Under our current commercial arrangement with Google, your uploaded photos are processed only to provide the requested image-generation functionality and are not used by Google to train its general-purpose AI models.
+
+Before any photo is sent to Google for processing, the App displays an in-app notice describing this data sharing and obtains your explicit consent. You may revoke that consent at any time by stopping use of the AI generation feature; revocation does not retroactively delete previously processed photos, which are governed by the retention rules described below.
 
 (d) Data retention: Uploaded original photos and generated images may be stored in your App history through our infrastructure only for as long as your account remains active, unless a longer retention period is required by law. We do not use your uploaded photos or Face Data to train our own machine learning models. Upon account deletion, we will delete the associated Face Data and images from our active systems within 30 days.
 
@@ -50,15 +52,15 @@ If you are located in the EEA or UK, we process your personal data where necessa
 
 Lumi Studio integrates with third-party services that may process information on our behalf or in connection with your use of the App. These services are governed by their own privacy policies and terms.
 
-(a) Supabase — Authentication, database, and secure file storage. Anonymous user IDs, generation records, and uploaded or generated images may be stored on Supabase infrastructure.
+(a) Supabase. Authentication, database, and secure file storage. Anonymous user IDs, generation records, and uploaded or generated images may be stored on Supabase infrastructure.
 
-(b) OpenAI and Google Cloud or related Google services — AI image processing. Uploaded photos may be securely transmitted to these providers to generate the requested results. Under our current commercial arrangements with these providers, we intend that they process uploaded photos solely to provide the requested image-generation functionality and not use such photos to train their general-purpose AI models.
+(b) Google LLC (Gemini 2.5 Flash Image, accessed via the Gemini API). AI-driven virtual makeup image generation. Your uploaded photos are sent to this service solely to produce the requested look. Under our current commercial arrangement with Google, photos are processed only to provide the image-generation functionality and are not used to train Google's general-purpose AI models. The App displays an in-app notice and obtains your explicit consent before any photo is sent to Google for processing.
 
-(c) RevenueCat — Subscription and in-app purchase management. RevenueCat may receive your anonymous user ID and subscription or transaction-related information in order to manage entitlement and subscription status.
+(c) RevenueCat. Subscription and in-app purchase management. RevenueCat may receive your anonymous user ID and subscription or transaction-related information in order to manage entitlement and subscription status.
 
-(d) Apple App Store — Payment processing for in-app purchases and subscriptions. We do not receive or store your payment card details, billing address, or other full payment information for App Store transactions.
+(d) Apple App Store. Payment processing for in-app purchases and subscriptions. We do not receive or store your payment card details, billing address, or other full payment information for App Store transactions.
 
-(e) Sephora, RapidAPI, or similar catalog/data providers — Product catalog and recommendation support. We do not share uploaded photos or Face Data with these services for product recommendation purposes.
+(e) Sephora, RapidAPI, or similar catalog/data providers. Product catalog and recommendation support. We do not share uploaded photos or Face Data with these services for product recommendation purposes.
 
 5. DATA STORAGE & SECURITY
 

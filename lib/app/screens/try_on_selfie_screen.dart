@@ -9,6 +9,8 @@ import 'package:image_picker/image_picker.dart';
 import '../data/look_bundle_repository.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
+import '../state/profile_store.dart';
+import '../ui/ai_consent_dialog.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
@@ -34,6 +36,69 @@ class TryOnSelfieScreen extends StatefulWidget {
   final String templateId;
   const TryOnSelfieScreen({super.key, required this.templateId});
 
+  /// Entitlement-gated push helper. Every tap-site that wants to open
+  /// the try-on flow (Gallery tile, Home Today's Edit, Profile persona
+  /// look) should call this **instead of** `Navigator.push(...)` so
+  /// the user hits paywall/snackbar at tap time — they never see a
+  /// flicker of the camera screen on the way to a dead end.
+  ///
+  /// Synchronous read of the cached entitlement state — no network
+  /// round-trip, feels instant. Cached state is kept fresh by
+  /// `EntitlementStore.refresh()` firing after every successful
+  /// generation (wired in main.dart via
+  /// `GenerationsStore.onGenerationSuccess`), so the cached
+  /// `trial_generations_used` reflects backend reality the moment the
+  /// user navigates away from FullLookScreen back to Gallery/Home.
+  ///
+  /// [_bailIfBlocked] inside the screen's initState provides
+  /// defense-in-depth — it does an awaited refresh + recheck after
+  /// landing, catching the rare cross-device sync window where
+  /// cached state is stale.
+  static void open(BuildContext context, {required String templateId}) {
+    final entitlement = EntitlementScope.of(context);
+    final reason = entitlement.reason;
+    final period = entitlement.subscriptionPeriod;
+
+    if (reason == EntitlementReason.dailyCapHit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've made the most of Lumi today! Resets tomorrow ☕",
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    if (reason == EntitlementReason.periodCapHit &&
+        period == SubscriptionPeriod.yearly) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've enjoyed all your Pro looks this month. Resets soon!",
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+
+    if (entitlement.shouldShowPaywall) {
+      PaywallScreen.show(
+        context,
+        restrictToTiers: entitlement.upgradeLadderTargets,
+      );
+      return;
+    }
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TryOnSelfieScreen(templateId: templateId),
+      ),
+    );
+  }
+
   @override
   State<TryOnSelfieScreen> createState() => _TryOnSelfieScreenState();
 }
@@ -52,18 +117,90 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initCamera();
-    // Pull a fresh entitlement snapshot when the user lands on this
-    // screen, used to drive the trial-credit banner (fires when
-    // remaining ∈ {1, 2}). Deferred to post-frame because
-    // EntitlementScope.of needs context.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Camera init + product prefetch are deferred until AFTER the
+    // entitlement pre-flight passes. No point spinning up the camera
+    // (and triggering the iOS permission prompt) for a user who can't
+    // generate — they'd see the camera flash then immediately get
+    // bumped to paywall. The pre-flight routes to paywall/snackbar +
+    // pops self if blocked, so most users either land on the live
+    // viewfinder (allowed) or never see this screen at all (blocked).
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      EntitlementScope.of(context).refresh();
+      if (await _bailIfBlocked()) return;
+      if (!mounted) return;
+      _initCamera();
       GenerationsScope.of(
         context,
       ).prefetchProductsForTemplate(widget.templateId);
     });
+  }
+
+  /// Pre-flight entitlement check. Returns true if the user can't
+  /// generate and we already routed them (paywall push / snackbar +
+  /// pop). Caller should early-return without further setup.
+  ///
+  /// Mirrors the in-flight check inside [_continue], lifted to screen
+  /// entry so the user never reaches the selfie capture UX with a
+  /// dead-end Continue button.
+  Future<bool> _bailIfBlocked() async {
+    final entitlement = EntitlementScope.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    await entitlement.refresh();
+    if (!mounted) return false;
+
+    final reason = entitlement.reason;
+    final period = entitlement.subscriptionPeriod;
+
+    // Daily cap (subscribed user blew today's quota) — friendly
+    // snackbar, no paywall (they already pay). Pop self so they
+    // land back on Gallery/Home where the snackbar surfaces.
+    if (reason == EntitlementReason.dailyCapHit) {
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've made the most of Lumi today! Resets tomorrow ☕",
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return true;
+    }
+
+    // Yearly subscriber hit period cap — no upgrade tier in V1, so
+    // friendly snackbar instead of paywall.
+    if (reason == EntitlementReason.periodCapHit &&
+        period == SubscriptionPeriod.yearly) {
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            "You've enjoyed all your Pro looks this month. Resets soon!",
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return true;
+    }
+
+    // Trial exhausted / needs paywall / non-yearly period cap →
+    // swap this route for PaywallScreen. pushReplacement so back-
+    // navigating from paywall lands on Gallery/Home, not back on
+    // the dead-end TryOnSelfieScreen.
+    if (entitlement.shouldShowPaywall) {
+      navigator.pushReplacement(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => PaywallScreen(
+            restrictToTiers: entitlement.upgradeLadderTargets,
+          ),
+        ),
+      );
+      return true;
+    }
+
+    return false;
   }
 
   /// Front-camera bring-up. Falls back to whatever's first available.
@@ -208,6 +345,25 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   /// /api/generate (defense in depth) — this is purely UX.
   Future<void> _continue() async {
     if (_picked == null || _busy) return;
+
+    // Apple Guideline 5.1.2(i): obtain explicit consent before the
+    // first time a photo leaves the device for AI processing this
+    // session. Gated BEFORE the entitlement refresh so a declining
+    // user never burns a network round-trip. ProfileStore tracks
+    // consent for the rest of the session so the dialog doesn't
+    // re-appear on every retry.
+    final profileStore = ProfileScope.of(context);
+    if (!profileStore.aiConsentGivenInSession) {
+      final agreed = await AIConsentDialog.show(context);
+      if (!mounted) return;
+      if (!agreed) {
+        // User declined. Stay on the capture screen with the photo
+        // still picked so they can retake or change their mind.
+        return;
+      }
+      profileStore.recordAIConsentForSession();
+    }
+
     setState(() {
       _busy = true;
       _errorMessage = null;

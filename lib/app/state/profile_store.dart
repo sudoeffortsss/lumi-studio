@@ -14,9 +14,32 @@ class ProfileStore extends ChangeNotifier {
   UserProfile _profile = UserProfile.empty();
   bool _loaded = false;
 
+  /// Per-launch consent flag for sending selfies to Google's Gemini
+  /// API. Required for Apple App Review Guideline 5.1.2(i) (in-effect
+  /// 2025-11-13): apps must obtain explicit consent before sending
+  /// personal data to a third-party AI service. We re-prompt on each
+  /// cold launch (in-memory only) as a conservative V1 posture;
+  /// upgrading to a persisted backend flag is V1.1 backlog. See
+  /// `lib/app/ui/ai_consent_dialog.dart` for the consent UI.
+  bool _aiConsentGivenInSession = false;
+
   UserProfile get profile => _profile;
   bool get isLoaded => _loaded;
   bool get isOnboarded => _profile.isOnboarded;
+
+  /// True if the user has already tapped "I Agree" on the AI
+  /// processing notice this app session. Call sites for selfie upload
+  /// should check this AND show [AIConsentDialog] when false, BEFORE
+  /// any photo is transmitted off-device.
+  bool get aiConsentGivenInSession => _aiConsentGivenInSession;
+
+  /// Mark consent as granted for this session. Called by the consent
+  /// dialog when the user taps "I Agree, Continue". Does not persist
+  /// across cold launches by design — see [aiConsentGivenInSession].
+  void recordAIConsentForSession() {
+    _aiConsentGivenInSession = true;
+    notifyListeners();
+  }
 
   Future<void> load() async {
     try {
@@ -39,6 +62,7 @@ class ProfileStore extends ChangeNotifier {
   /// OnboardingNameScreen for the full reset effect.
   void resetLocal() {
     _profile = UserProfile.empty();
+    _aiConsentGivenInSession = false;
     notifyListeners();
   }
 

@@ -26,7 +26,14 @@ steps:
       - '--region=us-east1'
       - '--allow-unauthenticated'
       - '--min-instances=1'
-      - '--set-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT,MOCK_AI=false,BYPASS_CREDITS=false'
+      # Use --update-env-vars (additive) instead of --set-env-vars
+      # (replaces all) so manually-toggled dev-only flags like MOCK_AI
+      # and BYPASS_CREDITS persist across deploys. Otherwise every push
+      # to main wipes them back to the values listed here and breaks
+      # ongoing dev testing. Real defaults for those flags live in
+      # api/core/config.py; this file only carries values that need
+      # production overrides.
+      - '--update-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT'
       - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest'
       - '--quiet'
 

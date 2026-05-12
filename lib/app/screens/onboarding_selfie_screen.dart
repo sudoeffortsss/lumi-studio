@@ -12,6 +12,7 @@ import '../models/persona_result.dart';
 import '../services/selfie_uploader.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/ai_consent_dialog.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -249,6 +250,24 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
 
   Future<void> _continue() async {
     if (_picked == null || _uploading) return;
+
+    // Apple Guideline 5.1.2(i): obtain explicit consent before the
+    // first time a photo leaves the device for AI processing this
+    // session. The dialog is non-dismissible — user must tap Cancel
+    // or I Agree. ProfileStore tracks consent for the rest of the
+    // session so the dialog doesn't re-appear on every selfie.
+    final profileStore = ProfileScope.of(context);
+    if (!profileStore.aiConsentGivenInSession) {
+      final agreed = await AIConsentDialog.show(context);
+      if (!mounted) return;
+      if (!agreed) {
+        // User declined. Stay on the capture screen with the photo
+        // still picked so they can retake or change their mind.
+        return;
+      }
+      profileStore.recordAIConsentForSession();
+    }
+
     setState(() {
       _uploading = true;
       _errorMessage = null;

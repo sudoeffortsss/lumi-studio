@@ -1111,12 +1111,11 @@ class _PersonaLookTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
+        // Pop the persona bottom-sheet first, then route via the
+        // entitlement-gated open helper so trial-exhausted users see
+        // the paywall instead of a flash of the camera screen.
         Navigator.of(context).pop();
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => TryOnSelfieScreen(templateId: look.id),
-          ),
-        );
+        TryOnSelfieScreen.open(context, templateId: look.id);
       },
       behavior: HitTestBehavior.opaque,
       child: ClipRRect(

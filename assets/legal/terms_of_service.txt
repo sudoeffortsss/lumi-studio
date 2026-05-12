@@ -15,7 +15,7 @@ Lumi Studio creates an anonymous session on your device automatically. No email 
 Your use of the App is also subject to our Privacy Policy, which is incorporated into these Terms by reference. Please review it to understand how we collect, use, and process your information.
 
 4. AI-GENERATED CONTENT
-4.1. Lumi Studio uses third-party artificial intelligence services (including, without limitation, OpenAI and Google) to generate virtual makeup images ("Generated Content"). You acknowledge that:
+4.1. Lumi Studio uses third-party artificial intelligence to generate virtual makeup images ("Generated Content"). Specifically, the App sends your uploaded photos to Google LLC for processing by Google's Gemini 2.5 Flash Image model, accessed via the Gemini API. Before any photo is sent to Google for processing, the App displays an in-app notice describing this data sharing and obtains your explicit consent. You acknowledge that:
   (a) Generated Content is produced by AI and may not accurately represent real-world makeup application results;
   (b) Generated Content may contain artifacts, distortions, or inaccuracies;
   (c) The Company makes no warranties regarding the quality, accuracy, or suitability of any Generated Content;

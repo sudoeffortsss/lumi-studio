@@ -176,12 +176,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Edit tap. Mirrors Gallery's tap behaviour — viewfinder first,
   /// then generation, then FullLook — so the daily look ritual and
   /// the Gallery browse ritual share one flow.
+  ///
+  /// Goes through TryOnSelfieScreen.open so trial-exhausted users get
+  /// the paywall on tap rather than a flicker of the camera screen.
   void _openTryOnForBundle(BuildContext context, String templateId) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TryOnSelfieScreen(templateId: templateId),
-      ),
-    );
+    TryOnSelfieScreen.open(context, templateId: templateId);
   }
 }
 

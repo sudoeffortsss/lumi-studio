@@ -24,10 +24,16 @@ class GenerationBanner extends StatelessWidget {
 
     // Suppress the "Your look is ready" success toast — completion is
     // already discoverable by returning to FullLookScreen (or via the
-    // Wardrobe tab). The banner only earns its space when there's
-    // actual work in flight or a failure the user needs to see.
-    final showBanner =
-        job != null && job.status != GenerationStatus.complete;
+    // Wardrobe tab). Also suppress the red error toast when the
+    // failure is a paywall-routing entitlement gate (trial_exhausted /
+    // needs_paywall / period_cap_hit) — PaywallScreen is already
+    // covering the user's view in those cases and a stacked red
+    // "Generation failed" toast on top of it reads like a real AI
+    // failure (which it isn't). The banner only earns its space when
+    // there's actual work in flight or a non-entitlement failure.
+    final showBanner = job != null &&
+        job.status != GenerationStatus.complete &&
+        !(job.status == GenerationStatus.failed && job.paywallReason != null);
 
     return Stack(
       children: [

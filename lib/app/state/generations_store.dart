@@ -20,9 +20,26 @@ import '../services/selfie_uploader.dart';
 /// done. GenerationsScope sits high in the tree so the in-flight state
 /// persists across route transitions.
 class GenerationsStore extends ChangeNotifier {
-  GenerationsStore({required ApiClient api}) : _api = api;
+  GenerationsStore({required ApiClient api, this.onGenerationSuccess})
+      : _api = api;
 
   final ApiClient _api;
+
+  /// Fires after every successful /api/generate (status flips to
+  /// complete). Wired in main.dart to `EntitlementStore.refresh()`
+  /// so the cached entitlement state — which drives every tap-site
+  /// paywall gate (Gallery/Home/Profile) — reflects the just-
+  /// incremented trial counter immediately, without waiting for the
+  /// next screen to fire its own refresh. Without this hook, the
+  /// 10th generation succeeds but the cached state still says "1
+  /// remaining"; the user taps another template and gets a flicker
+  /// of TryOnSelfie before the paywall surfaces.
+  ///
+  /// Failed jobs do NOT fire this — `record_generation` only runs on
+  /// the backend after success, so cached state stays correct for
+  /// failures.
+  final void Function()? onGenerationSuccess;
+
   GenerationJob? _current;
 
   GenerationJob? get current => _current;
@@ -386,6 +403,10 @@ class GenerationsStore extends ChangeNotifier {
         await _persistRecentRecommendations(job.recommendations);
       }
       notifyListeners();
+      // Refresh entitlement so the cached trial-counter that drives
+      // tap-site paywall gates (Gallery/Home/Profile) reflects the
+      // just-incremented backend state.
+      onGenerationSuccess?.call();
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.
       unawaited(loadHistory());
@@ -446,6 +467,10 @@ class GenerationsStore extends ChangeNotifier {
         await _persistRecentRecommendations(job.recommendations);
       }
       notifyListeners();
+      // Refresh entitlement so the cached trial-counter that drives
+      // tap-site paywall gates (Gallery/Home/Profile) reflects the
+      // just-incremented backend state.
+      onGenerationSuccess?.call();
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.
       unawaited(loadHistory());

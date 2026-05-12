@@ -88,10 +88,16 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
       remote: RemoteLookBundleSource(api: _api),
     );
     _results = ResultsStore(api: _api);
-    _generations = GenerationsStore(api: _api);
     _profile = ProfileStore(api: _api);
     _subscription = SubscriptionManager();
     _entitlement = EntitlementStore(api: _api, subscription: _subscription);
+    // After a successful generation the backend bumps trial_generations_used;
+    // refresh the entitlement cache so the next tap-site gate sees accurate
+    // remaining-count without waiting for another screen-entry refresh.
+    _generations = GenerationsStore(
+      api: _api,
+      onGenerationSuccess: _entitlement.refresh,
+    );
 
     _bootstrap = _boot();
   }
