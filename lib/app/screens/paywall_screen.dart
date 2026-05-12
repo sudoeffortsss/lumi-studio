@@ -4,7 +4,7 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../state/entitlement_store.dart';
 import '../ui/crown_icon.dart';
-import '../ui/frosted_icon_button.dart';
+import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/pill_button.dart';
@@ -141,18 +141,31 @@ class _PaywallScreenState extends State<PaywallScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.mockMode) {
-      _loadOfferings();
-    } else {
+    if (widget.mockMode) {
       // Mock mode (Profile → Preview Paywall, DevOnly): renders
       // hardcoded V1 cards without touching RC. No round-trip,
       // no loader.
       _loadingOfferings = false;
+      return;
     }
+    // Deferred to post-frame because `_loadOfferings` calls
+    // `SubscriptionScope.of(context)`, which walks the inherited
+    // widget tree via `dependOnInheritedWidgetOfExactType` — Flutter
+    // forbids that during initState (the dependency would resolve
+    // before the State is fully attached). Post-frame guarantees the
+    // first build has completed, so InheritedNotifier lookups work.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _loadOfferings();
+    });
   }
 
   Future<void> _loadOfferings() async {
     final manager = SubscriptionScope.of(context);
+    debugPrint(
+      '[Paywall] _loadOfferings start · '
+      'manager.isConfigured=${manager.isConfigured}',
+    );
     setState(() {
       _loadingOfferings = true;
       _errorMessage = null;
@@ -167,10 +180,20 @@ class _PaywallScreenState extends State<PaywallScreen> {
     try {
       offerings = await manager
           .loadOfferings()
-          .timeout(const Duration(seconds: 6), onTimeout: () => null);
-    } catch (_) {
+          .timeout(const Duration(seconds: 6), onTimeout: () {
+            debugPrint('[Paywall] _loadOfferings TIMED OUT after 6s');
+            return null;
+          });
+    } catch (e) {
+      debugPrint('[Paywall] _loadOfferings threw: $e');
       offerings = null;
     }
+    debugPrint(
+      '[Paywall] _loadOfferings done · '
+      'offerings=${offerings == null ? "null" : "ok"} · '
+      'current=${offerings?.current?.identifier ?? "<none>"} · '
+      'packages=${offerings?.current?.availablePackages.length ?? 0}',
+    );
     if (!mounted) return;
     setState(() {
       _loadingOfferings = false;
@@ -588,7 +611,19 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          FrostedIconButton(icon: Icons.close_rounded, onTap: onClose),
+          // App-wide back-chip standard: GlassChip 56/26 with
+          // arrow_back_rounded — matches every other top-corner back
+          // affordance (try-on, onboarding-selfie, full-look, legal,
+          // quiz). Semantically this dismisses the paywall modal, but
+          // we keep the same visual + icon as elsewhere for design
+          // consistency (the user's mental model is "this corner
+          // pebble takes me out of this screen").
+          GlassChip(
+            icon: Icons.arrow_back_rounded,
+            onTap: onClose,
+            size: 56,
+            iconSize: 26,
+          ),
           const Spacer(),
           // Compact link cluster: Restore · Terms · Privacy.
           if (onRestore != null) ...[

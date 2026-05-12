@@ -75,95 +75,108 @@ class AIConsentDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Small eyebrow icon row — signals this is an info /
-              // permission moment, not an error.
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: brand.accentHi.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
+              // Text-content group gets extra horizontal padding so the
+              // copy breathes away from the card's left/right edges.
+              // Buttons sit OUTSIDE this Padding so they keep their
+              // full pill width flush with the card's inner gutter.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Small eyebrow icon row — signals this is an info /
+                    // permission moment, not an error.
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: brand.accentHi.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            color: brand.accent,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'AI Processing Notice',
+                            style: GoogleFonts.urbanist(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: brand.ink,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      color: brand.accent,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  Expanded(
-                    child: Text(
-                      'AI Processing Notice',
+                    const SizedBox(height: AppSpace.md),
+
+                    // Headline body copy — names Google specifically per
+                    // 5.1.2(i).
+                    Text(
+                      'To create your virtual makeup look, Lumi sends your '
+                      'photo to Google for processing by the Gemini AI model.',
                       style: GoogleFonts.urbanist(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
                         color: brand.ink,
-                        height: 1.2,
+                        height: 1.45,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpace.md),
+                    const SizedBox(height: AppSpace.sm),
 
-              // Headline body copy — names Google specifically per
-              // 5.1.2(i).
-              Text(
-                'To create your virtual makeup look, Lumi sends your '
-                'photo to Google for processing by the Gemini AI model.',
-                style: GoogleFonts.urbanist(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w400,
-                  color: brand.ink,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: AppSpace.sm),
-
-              // Secondary clarifying line — addresses the "is my photo
-              // used for training" concern explicitly, which is the
-              // most common Apple reviewer + user question.
-              Text(
-                'Your photo is used only to generate this result. '
-                'Google does not use it to train its general AI models '
-                'under our current agreement.',
-                style: GoogleFonts.urbanist(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                  color: brand.inkSoft,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: AppSpace.md),
-
-              // Inline link to the Privacy Policy. Apple 5.1.2(i) lets
-              // the dialog be the primary consent surface, but linking
-              // the policy here is good hygiene + lets curious users
-              // dig deeper without leaving the consent flow.
-              GestureDetector(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const LegalScreen(
-                        title: 'Privacy Policy',
-                        assetPath: 'assets/legal/privacy_policy.txt',
+                    // Secondary clarifying line — addresses the "is my photo
+                    // used for training" concern explicitly, which is the
+                    // most common Apple reviewer + user question.
+                    Text(
+                      'Your photo is used only to generate this result. '
+                      'Google does not use it to train its general AI models '
+                      'under our current agreement.',
+                      style: GoogleFonts.urbanist(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: brand.inkSoft,
+                        height: 1.45,
                       ),
                     ),
-                  );
-                },
-                behavior: HitTestBehavior.opaque,
-                child: Text(
-                  'View Privacy Policy',
-                  style: GoogleFonts.urbanist(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: brand.accent,
-                    height: 1.3,
-                    decoration: TextDecoration.underline,
-                    decorationColor: brand.accent.withValues(alpha: 0.5),
-                  ),
+                    const SizedBox(height: AppSpace.md),
+
+                    // Inline link to the Privacy Policy. Apple 5.1.2(i) lets
+                    // the dialog be the primary consent surface, but linking
+                    // the policy here is good hygiene + lets curious users
+                    // dig deeper without leaving the consent flow.
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const LegalScreen(
+                              title: 'Privacy Policy',
+                              assetPath: 'assets/legal/privacy_policy.txt',
+                            ),
+                          ),
+                        );
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Text(
+                        'View Privacy Policy',
+                        style: GoogleFonts.urbanist(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: brand.accent,
+                          height: 1.3,
+                          decoration: TextDecoration.underline,
+                          decorationColor: brand.accent.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: AppSpace.xl),

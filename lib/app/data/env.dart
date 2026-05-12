@@ -28,21 +28,21 @@ class Env {
   /// RevenueCat public API key. Apple/iOS: starts with `appl_`.
   /// Android: starts with `goog_`. Web: `rcb_`.
   ///
-  /// **REQUIRED before launch** — pass via:
+  /// **Public SDK keys are safe to ship in the client** — same threat
+  /// model as `supabaseAnonKey` above. The secret RC key (`sk_...`)
+  /// lives only in the backend `api/.env` for webhook signing.
+  ///
+  /// Defaults match the project's Apple/Google products on RevenueCat
+  /// so plain `flutter run` Just Works for dev; override at build time
+  /// only when wiring an alternate RC project:
   ///   --dart-define=REVENUECAT_IOS_KEY=appl_xxx
   ///   --dart-define=REVENUECAT_ANDROID_KEY=goog_xxx
   ///
-  /// Find the key in RevenueCat dashboard → Project Settings → API Keys
-  /// (the **Public** SDK keys, NOT the secret keys — those go to the
-  /// backend in api/.env as REVENUECAT_SECRET_KEY).
-  ///
-  /// Empty default so the app boots gracefully without RevenueCat
-  /// configured (paywall is non-functional in that state — useful for
-  /// dev / other contributors). SubscriptionManager.configure()
-  /// no-ops when the key for the current platform is empty.
+  /// Find the keys in RevenueCat dashboard → Project Settings → API Keys
+  /// (the **Public** SDK keys row).
   static const revenueCatIosKey = String.fromEnvironment(
     'REVENUECAT_IOS_KEY',
-    defaultValue: '',
+    defaultValue: 'YOUR_REVENUECAT_IOS_KEY',
   );
 
   static const revenueCatAndroidKey = String.fromEnvironment(

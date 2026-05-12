@@ -11,7 +11,6 @@ library;
 
 export 'bracket_frame.dart';
 export 'frosted_card.dart';
-export 'frosted_icon_button.dart';
 export 'frosted_mascot.dart';
 export 'generation_banner.dart';
 export 'glass_chip.dart';
