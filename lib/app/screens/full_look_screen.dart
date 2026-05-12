@@ -1754,17 +1754,24 @@ class _AnatomyAlternativesGroup extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpace.sm),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: _AlternativeCard(item: left)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: right == null
-                  ? const SizedBox.shrink()
-                  : _AlternativeCard(item: right),
-            ),
-          ],
+        // Stretch so both cards in the pair share the taller card's
+        // height. Required because each card now pins "Shop →" to its
+        // bottom-right corner via Spacer + Align — without equal-height
+        // siblings, the Shop CTAs would float at different y positions
+        // depending on each card's shade-name line count.
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _AlternativeCard(item: left)),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: right == null
+                    ? const SizedBox.shrink()
+                    : _AlternativeCard(item: right),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -1865,10 +1872,11 @@ class _AlternativeCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 2),
+            // Full Sephora label — shade_name now carries name + color
+            // descriptor merged by the pipeline (e.g. "Drift Rich
+            // Espresso Brown"). No maxLines cap; let it wrap freely.
             Text(
               item.shadeName,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: GoogleFonts.urbanist(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1876,14 +1884,23 @@ class _AlternativeCard extends StatelessWidget {
                 color: Colors.white,
               ),
             ),
+            // Push the Shop CTA to the bottom-right corner of the card
+            // regardless of how many lines the shade name took.
+            // _AnatomyAlternativesGroup wraps the pair in IntrinsicHeight
+            // so both siblings stretch to a common height; this Spacer
+            // then absorbs the leftover vertical space inside each card.
+            const Spacer(),
             const SizedBox(height: AppSpace.xs),
-            Text(
-              'Shop →',
-              style: GoogleFonts.urbanist(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: brand.accentHi,
-                letterSpacing: 0.4,
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'Shop →',
+                style: GoogleFonts.urbanist(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: brand.accentHi,
+                  letterSpacing: 0.4,
+                ),
               ),
             ),
           ],

@@ -50,25 +50,26 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   void _back() {
-    if (_index == 0) {
-      Navigator.of(context).pop();
-    } else {
-      setState(() => _index--);
-    }
+    // Q1 has no destination — onboarding got us here via
+    // pushReplacement, popping leaves an empty Navigator stack and
+    // the user lands on a black screen. The back affordance (button
+    // + iOS swipe-back) is suppressed on Q1; this guard is the
+    // belt-and-suspenders defense if something fires _back anyway.
+    if (_index == 0) return;
+    setState(() => _index--);
   }
 
   @override
   Widget build(BuildContext context) {
     // Intercept iOS swipe-back / Android back so a stray gesture mid-
-    // quiz doesn't blow away every answer. Two-mode behaviour:
-    //   - On question 1 (`_index == 0`): allow the system pop so the
-    //     user can exit back to the selfie screen as expected.
-    //   - On any later question: block the pop and step backward
-    //     through the questions instead, mirroring the dev-only back
-    //     button. Answers stay in `_answers` because we only mutate
-    //     `_index`, so navigating back+forward preserves prior input.
+    // quiz doesn't blow away every answer. Block the pop at every
+    // index — Q1 has no clean "back to selfie" target (onboarding
+    // pushReplaced into us, popping lands on a black screen); Q2+
+    // step backward through the questions instead, mirroring the
+    // dev-only back button. Answers stay in `_answers` because we
+    // only mutate `_index`, so back+forward preserves prior input.
     return PopScope(
-      canPop: _index == 0,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         _back();
@@ -88,7 +89,6 @@ class _QuizScreenState extends State<QuizScreen> {
                     _TopBar(
                       index: _index,
                       total: _total,
-                      onBack: _back,
                       onDevPersonas: () => _showDevPersonas(context),
                     ),
                     Expanded(
@@ -141,14 +141,38 @@ class _QuizScreenState extends State<QuizScreen> {
                     ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppSpace.xl),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: GlassChip(
-                          size: 60,
-                          iconSize: 28,
-                          icon: Icons.arrow_forward_rounded,
-                          onTap: _advance,
-                        ),
+                      child: Row(
+                        children: [
+                          // 60×60 slot reserved at every index so the
+                          // bottom row's geometry doesn't reflow between
+                          // Q1 (button hidden) and Q2+ (button visible).
+                          // Same widget + size as the Continue chip — a
+                          // matched pair of glass pebbles at the screen's
+                          // bottom corners. Q1 hides back entirely (no
+                          // sensible destination; onboarding pushReplaced
+                          // us in).
+                          SizedBox(
+                            width: 60,
+                            height: 60,
+                            child: _index == 0
+                                ? const SizedBox.shrink()
+                                : DevOnly(
+                                    child: GlassChip(
+                                      size: 60,
+                                      iconSize: 28,
+                                      icon: Icons.arrow_back_rounded,
+                                      onTap: _back,
+                                    ),
+                                  ),
+                          ),
+                          const Spacer(),
+                          GlassChip(
+                            size: 60,
+                            iconSize: 28,
+                            icon: Icons.arrow_forward_rounded,
+                            onTap: _advance,
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -201,33 +225,22 @@ class _QuizScreenState extends State<QuizScreen> {
 class _TopBar extends StatelessWidget {
   final int index;
   final int total;
-  final VoidCallback onBack;
   final VoidCallback onDevPersonas;
   const _TopBar({
     required this.index,
     required this.total,
-    required this.onBack,
     required this.onDevPersonas,
   });
 
   @override
   Widget build(BuildContext context) {
     final progress = (index + 1) / total;
-    // One-row layout: [back-button slot] | flexible progress bar |
-    // counter snug to the bar's right end. The 44×44 slot is always
-    // reserved so the bar's start x and the counter's position stay
-    // identical between dev (button rendered) and release (slot is
-    // empty space) — visual skeleton doesn't move when the dev-only
-    // affordance disappears.
+    // One-row layout: flexible progress bar | counter snug to the
+    // bar's right end. Back affordance lives in the bottom row paired
+    // with the Continue chip (same glass-pebble language); not here.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        SizedBox(
-          width: 44,
-          height: 44,
-          child: DevOnly(child: _BackButton(onTap: onBack)),
-        ),
-        const SizedBox(width: AppSpace.lg),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(99),
@@ -444,42 +457,6 @@ class _DevPersonaRow extends StatelessWidget {
   }
 }
 
-/// Frosted rounded-square back button — sits on top of [GlowBackdrop]'s
-/// glass language (same blur 16 + white α 0.25 + 0.5px hairline as the
-/// slider/option cards). 14px radius keeps the shape reading as a
-/// rounded-square, not a pill.
-class _BackButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _BackButton({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.25),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.5),
-                width: 0.5,
-              ),
-            ),
-            child: Icon(Icons.chevron_left_rounded, color: brand.ink, size: 26),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// Lumi reacting to the current slider value as a head-shake ↔ nod
 /// gesture. The face doesn't move — all motion is in the eyes.
