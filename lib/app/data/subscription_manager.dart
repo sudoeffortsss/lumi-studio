@@ -204,17 +204,31 @@ class SubscriptionManager extends ChangeNotifier {
   /// surface (Profile screen) so users with prior subscriptions can
   /// recover access without re-entering the paywall flow.
   Future<RestoreResult> restore() async {
+    debugPrint(
+      '[Restore] start · configured=$_configured · '
+      'currentAppUserId=${_customerInfo?.originalAppUserId ?? "<unknown>"}',
+    );
     if (!_configured) {
+      debugPrint('[Restore] EARLY EXIT: RC SDK not configured');
       return const RestoreResult.failure('RevenueCat not configured');
     }
     try {
       final info = await Purchases.restorePurchases();
       _onCustomerInfoUpdate(info);
-      if (info.entitlements.active.containsKey(proEntitlement)) {
+      final active = info.entitlements.active.keys.toList();
+      final hasPro = info.entitlements.active.containsKey(proEntitlement);
+      debugPrint(
+        '[Restore] RC returned · active entitlements=$active · '
+        'expected="$proEntitlement" · hasPro=$hasPro · '
+        'originalPurchaseDate=${info.originalPurchaseDate} · '
+        'latestExpirationDate=${info.latestExpirationDate}',
+      );
+      if (hasPro) {
         return const RestoreResult.success(restoredPro: true);
       }
       return const RestoreResult.success(restoredPro: false);
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[Restore] THREW: $e\n$st');
       return RestoreResult.failure(e.toString());
     }
   }

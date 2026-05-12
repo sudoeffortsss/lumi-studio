@@ -54,10 +54,14 @@ class TryOnSelfieScreen extends StatefulWidget {
   /// defense-in-depth — it does an awaited refresh + recheck after
   /// landing, catching the rare cross-device sync window where
   /// cached state is stale.
-  static void open(BuildContext context, {required String templateId}) {
+  static Future<void> open(
+    BuildContext context, {
+    required String templateId,
+  }) async {
     final entitlement = EntitlementScope.of(context);
     final reason = entitlement.reason;
     final period = entitlement.subscriptionPeriod;
+    final navigator = Navigator.of(context);
 
     if (reason == EntitlementReason.dailyCapHit) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -85,14 +89,25 @@ class TryOnSelfieScreen extends StatefulWidget {
     }
 
     if (entitlement.shouldShowPaywall) {
-      PaywallScreen.show(
+      // Seeing a paywall === user intended to generate. After a
+      // successful purchase, seamlessly continue into the try-on
+      // viewfinder for the template they tapped — no need to re-tap
+      // the tile. PaywallScreen.show returns true when EntitlementScope
+      // reports isPro after dismissal (purchase or restore succeeded).
+      final unlocked = await PaywallScreen.show(
         context,
         restrictToTiers: entitlement.upgradeLadderTargets,
+      );
+      if (!unlocked) return;
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => TryOnSelfieScreen(templateId: templateId),
+        ),
       );
       return;
     }
 
-    Navigator.of(context).push(
+    navigator.push(
       MaterialPageRoute(
         builder: (_) => TryOnSelfieScreen(templateId: templateId),
       ),
@@ -445,12 +460,19 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
           headline = "You're a Lumi power user! Save \$60/year with Annual";
         }
       }
-      await PaywallScreen.show(
+      final unlocked = await PaywallScreen.show(
         context,
         contextHeadline: headline,
         restrictToTiers: entitlement.upgradeLadderTargets,
       );
-      return;
+      // User dismissed without subscribing → stay on this screen
+      // with the selfie still picked so they can decide. User
+      // completed purchase/restore → fall through to the generation
+      // kickoff below; their tap on Continue is honored seamlessly
+      // without a second tap.
+      if (!unlocked) return;
+      if (!mounted) return;
+      setState(() => _busy = true);
     }
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);

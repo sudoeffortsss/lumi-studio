@@ -61,76 +61,146 @@ class SubscriptionManager:
 
     def sync_with_revenuecat(self, user_id: str) -> dict:
         """
-        [主动同步] 对应流程图步骤 8-11
-        前端调用 /api/sync-subscription 时执行。
-        去 RevenueCat 查这个 User 到底有没有特权，并更新本地数据库。
+        [主动同步] Front-end calls /api/subscription/sync immediately
+        after a successful RC purchase/restore to close the webhook
+        latency race — without this, the next /api/generate fires
+        before the RC webhook lands at /api/webhooks/revenuecat and
+        the backend still sees is_subscribed=false.
+
+        Calls RC's V1 subscribers endpoint with the project's secret
+        key (sk_...). V1 is the right surface for sk_-style keys —
+        the older V2 attempt against the same key was returning 401
+        and silently leaving the DB untouched. Logs every step so
+        Cloud Run logs make any future failure diagnosable.
         """
         rc_key = settings.REVENUECAT_SECRET_KEY
-        rc_project = settings.REVENUECAT_PROJECT_ID
-        if not rc_key or not rc_project:
-            print("❌ Missing REVENUECAT_SECRET_KEY or REVENUECAT_PROJECT_ID in settings")
+        if not rc_key:
+            print(f"[Sync] ❌ user={user_id} — missing REVENUECAT_SECRET_KEY")
             return {"success": False, "message": "Server configuration error"}
 
         try:
-            # 1. 询问 RevenueCat (V2 API)
-            url = f"https://api.revenuecat.com/v2/projects/{rc_project}/customers/{user_id}/active_entitlements"
+            url = f"https://api.revenuecat.com/v1/subscribers/{user_id}"
             headers = {
                 "Authorization": f"Bearer {rc_key}",
-                "Content-Type": "application/json"
+                "X-Platform": "ios",
+                "Accept": "application/json",
             }
-
-            response = requests.get(url, headers=headers)
+            print(f"[Sync] user={user_id} → GET {url}")
+            response = requests.get(url, headers=headers, timeout=10)
+            print(f"[Sync] RC HTTP {response.status_code}")
 
             if response.status_code != 200:
-                print(f"RC Error: {response.text}")
-                return {"success": False, "message": "Failed to verify with RevenueCat"}
+                print(f"[Sync] ❌ RC body[:500]: {response.text[:500]}")
+                return {
+                    "success": False,
+                    "message": f"RC returned HTTP {response.status_code}",
+                }
 
-            data = response.json()
-            items = data.get("items", [])
+            subscriber = response.json().get("subscriber", {})
+            entitlements = subscriber.get("entitlements") or {}
+            subscriptions = subscriber.get("subscriptions") or {}
+            print(
+                f"[Sync] entitlements={list(entitlements.keys())} "
+                f"subscriptions={list(subscriptions.keys())}"
+            )
 
-            # 2. 解析权益状态：有 active_entitlements 就是 VIP
-            is_active = len(items) > 0
-            latest_expiration = None
+            # We look for the canonical "pro" entitlement — the same
+            # entitlement ID the Flutter client checks via
+            # SubscriptionManager.proEntitlement.
+            pro = entitlements.get("pro") or {}
+            expires_str = pro.get("expires_date")
+            is_active = False
+            now = datetime.now(timezone.utc)
+            if expires_str:
+                try:
+                    expires_dt = datetime.fromisoformat(
+                        expires_str.replace("Z", "+00:00")
+                    )
+                    is_active = expires_dt > now
+                    print(
+                        f"[Sync] pro.expires_date={expires_str} "
+                        f"→ is_active={is_active} (now={now.isoformat()})"
+                    )
+                except ValueError as e:
+                    print(f"[Sync] ❌ expires_date parse failed: {e}")
 
+            # Detect cadence from active subscription product ID so
+            # entitlement_manager can apply the right daily/period
+            # cap. Falls back to None (entitlement_manager defaults
+            # to monthly caps when subscription_period is null).
+            period = None
             if is_active:
-                # 从 active entitlements 中提取最晚的过期时间
-                now = datetime.now(timezone.utc)
-                for item in items:
-                    expires_str = item.get("expires_date")
-                    if expires_str:
-                        try:
-                            if latest_expiration is None or expires_str > latest_expiration:
-                                latest_expiration = expires_str
-                        except ValueError:
-                            print(f"Date parse error from RC: {expires_str}")
+                for product_id, sub in subscriptions.items():
+                    sub_expires = sub.get("expires_date")
+                    if not sub_expires:
+                        continue
+                    try:
+                        sub_expires_dt = datetime.fromisoformat(
+                            sub_expires.replace("Z", "+00:00")
+                        )
+                        if sub_expires_dt <= now:
                             continue
+                    except ValueError:
+                        continue
+                    pid_lower = product_id.lower()
+                    if "week" in pid_lower or "wk" in pid_lower:
+                        period = "weekly"
+                    elif "year" in pid_lower or "annual" in pid_lower or "yr" in pid_lower:
+                        period = "yearly"
+                    elif "month" in pid_lower or "mo" in pid_lower:
+                        period = "monthly"
+                    if period:
+                        print(
+                            f"[Sync] detected period={period} from "
+                            f"product_id={product_id}"
+                        )
+                        break
 
-            # 3. 更新 Supabase
-            self._update_local_db(user_id, is_active, latest_expiration)
+            self._update_local_db(user_id, is_active, expires_str, period)
 
             return {
-                "success": True, 
-                "is_subscribed": is_active, 
-                "message": "Synced successfully"
+                "success": True,
+                "is_subscribed": is_active,
+                "subscription_end_date": expires_str,
+                "subscription_period": period,
+                "message": "Synced successfully",
             }
 
         except Exception as e:
-            print(f"❌ Sync Error: {e}")
+            print(f"[Sync] ❌ Exception for user={user_id}: {e}")
+            import traceback
+            traceback.print_exc()
             return {"success": False, "message": str(e)}
 
-    def _update_local_db(self, user_id: str, is_active: bool, end_date: str | None):
-        """
-        写库辅助函数
+    def _update_local_db(
+        self,
+        user_id: str,
+        is_active: bool,
+        end_date: str | None,
+        period: str | None = None,
+    ):
+        """Write through the synced state to public.users. Logs the
+        affected row count so a silent zero-row update (user_id miss,
+        RLS rejection, etc.) shows up in Cloud Run logs.
         """
         try:
-            payload = {
+            payload: dict = {
                 "is_subscribed": is_active,
-                "subscription_end_date": end_date
+                "subscription_end_date": end_date,
             }
-            supabase.table("users").update(payload).eq("id", user_id).execute()
-            print(f"✅ Local DB updated for {user_id}: VIP={is_active}")
+            if period is not None:
+                payload["subscription_period"] = period
+            result = (
+                supabase.table("users").update(payload).eq("id", user_id).execute()
+            )
+            affected = len(result.data) if result.data else 0
+            print(
+                f"[Sync] DB write user={user_id} "
+                f"is_subscribed={is_active} end_date={end_date} "
+                f"period={period} affected_rows={affected}"
+            )
         except Exception as e:
-            print(f"❌ Failed to update local DB: {e}")
+            print(f"[Sync] ❌ DB update failed for user={user_id}: {e}")
 
 # 单例导出
 subscription_manager = SubscriptionManager()

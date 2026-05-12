@@ -248,6 +248,23 @@ class EntitlementStore extends ChangeNotifier {
     }
   }
 
+  /// Force the backend to query RevenueCat for this user's current
+  /// entitlement state and write it through to the `users` table,
+  /// then refresh the cached gate. Use this immediately after a
+  /// successful RC purchase or restore — the RC webhook to our
+  /// backend can lag 1-10s, and any `/api/generate` call inside that
+  /// window otherwise re-fires the trial-exhausted 402 even though
+  /// the user just paid. Calling `/api/subscription/sync` short-
+  /// circuits that race by having the backend ask RC directly.
+  Future<void> syncSubscriptionAndRefresh() async {
+    try {
+      await _api.postJson('/api/subscription/sync', body: const {});
+    } catch (e) {
+      debugPrint('EntitlementStore.syncSubscriptionAndRefresh sync failed: $e');
+    }
+    await refresh();
+  }
+
   /// Report a 402 outcome from /api/generate. Some calls might
   /// surprise the client (e.g. another device just used the last
   /// trial gen). Pass the parsed `detail` map from the API exception

@@ -10,6 +10,24 @@ import '../ui/lumi.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'legal_screen.dart';
+import 'main_shell.dart';
+
+/// Safe pop helper for the paywall's exit paths (close chip, Restore
+/// success, Purchase success). Falls back to a clean `pushReplacement`
+/// of [MainShell] when the navigator stack would otherwise be empty
+/// after the pop — without this, certain push-replace navigation
+/// paths can land the user on a black screen because no route sits
+/// below the paywall.
+void _safePopFromPaywall(BuildContext context) {
+  final nav = Navigator.of(context);
+  if (nav.canPop()) {
+    nav.pop();
+    return;
+  }
+  nav.pushReplacement(
+    MaterialPageRoute(builder: (_) => const MainShell()),
+  );
+}
 
 /// PaywallScreen — V1 carousel layout (rewritten 2026-05-03).
 ///
@@ -209,13 +227,27 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Future<void> _purchase(Package package) async {
     if (_purchasing) return;
     final manager = SubscriptionScope.of(context);
+    final entitlement = EntitlementScope.of(context);
     setState(() => _purchasing = true);
     final result = await manager.purchase(package);
     if (!mounted) return;
+
+    if (result.isSuccess) {
+      // Close the webhook race: tell the backend to query RC right
+      // now and update `users.is_subscribed` before the next
+      // `/api/generate` fires. Without this the caller's fall-
+      // through to startGeneration sees a 402 trial_exhausted and
+      // the user lands on FullLookScreen's template-model fallback
+      // instead of their generation. EntitlementScope.isPro is
+      // already true client-side (RC SDK updated synchronously);
+      // the sync just propagates it server-side.
+      await entitlement.syncSubscriptionAndRefresh();
+      if (!mounted) return;
+    }
     setState(() => _purchasing = false);
 
     if (result.isSuccess) {
-      Navigator.of(context).pop();
+      _safePopFromPaywall(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
@@ -244,13 +276,27 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Future<void> _restore() async {
     if (_purchasing) return;
     final manager = SubscriptionScope.of(context);
+    final entitlement = EntitlementScope.of(context);
     setState(() => _purchasing = true);
     final result = await manager.restore();
     if (!mounted) return;
+    debugPrint(
+      '[Restore] UI · ok=${result.ok} · '
+      'restoredPro=${result.restoredPro} · '
+      'errorMessage=${result.errorMessage}',
+    );
+
+    if (result.ok && result.restoredPro) {
+      // Same webhook-race fix as _purchase — backend may not have
+      // received RC's webhook yet, so force a sync before the next
+      // /api/generate.
+      await entitlement.syncSubscriptionAndRefresh();
+      if (!mounted) return;
+    }
     setState(() => _purchasing = false);
 
     if (result.ok && result.restoredPro) {
-      Navigator.of(context).pop();
+      _safePopFromPaywall(context);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Subscription restored ✨'),
@@ -300,7 +346,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
             child: Column(
               children: [
                 _TopBar(
-                  onClose: () => Navigator.of(context).pop(),
+                  onClose: () => _safePopFromPaywall(context),
                   onRestore: restoreEnabled ? _restore : null,
                 ),
                 Expanded(
