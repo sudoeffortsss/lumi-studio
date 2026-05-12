@@ -150,6 +150,19 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// for the original selfie so the user can see the difference.
   bool _peeking = false;
 
+  /// Re-entry guard for [_share]. Rapid taps on the Share chip used
+  /// to fire concurrent `Share.shareXFiles` calls — iOS rejects the
+  /// second one with "another view controller is already presented",
+  /// the catch block fires, and the user sees a phantom "Share failed
+  /// — try again" toast under the actual share sheet from the first
+  /// successful call. Guard turns rapid taps into silent no-ops.
+  bool _sharing = false;
+
+  /// Re-entry guard for [_toggleFavorite]. Rapid taps on the Save
+  /// chip otherwise queue concurrent /favorite POSTs; the second
+  /// response races the optimistic UI and corrupts local state.
+  bool _togglingFavorite = false;
+
   /// Cached signed URL for the user's original selfie, fetched once
   /// per session from `user_uploads/<storage_path>`. Null while the
   /// path is unknown or the fetch is in flight; on failure we leave
@@ -433,6 +446,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   Future<void> _toggleFavorite() async {
+    if (_togglingFavorite) return;
+    _togglingFavorite = true;
     final store = GenerationsScope.of(context);
     final histItem = widget.historicalItem;
     try {
@@ -449,6 +464,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
+    } finally {
+      _togglingFavorite = false;
     }
   }
 
@@ -456,6 +473,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// disk cache family as [CachedNetworkImage]) so a tap reuses bytes
   /// already fetched for display instead of a redundant full download.
   Future<void> _share(String url, String lookTitle) async {
+    // Debounce rapid taps. Without this, a second tap fires a new
+    // Share.shareXFiles while the first sheet is still being
+    // presented — iOS throws, the catch surfaces a misleading "Share
+    // failed" toast even though the first share sheet is actually
+    // up and working. Guard releases in the finally so the chip is
+    // usable again after the sheet dismisses.
+    if (_sharing) return;
+    _sharing = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final file = await DefaultCacheManager().getSingleFile(url);
@@ -470,6 +495,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       messenger.showSnackBar(
         const SnackBar(content: Text('Share failed — try again.')),
       );
+    } finally {
+      _sharing = false;
     }
   }
 
@@ -688,22 +715,24 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                       // invisible. 0.22 matches the panel-header trio
                       // so all four chips on this screen tone-match.
                       fillAlpha: 0.22,
-                      // 56pt: a hair smaller than the 64pt nav default
-                      // and noticeably larger than the 36pt panel-
-                      // header chips, so it reads as page-level chrome
-                      // rather than a panel action.
-                      size: 56,
-                      iconSize: 26,
+                      // 64/30 = GlassChip default + nav-bar scale.
+                      // Deliberately bigger than the app-wide 44/20
+                      // back-chip standard: this is the SOLE
+                      // navigation affordance on the post-onboarding
+                      // reveal screen and marks a celebratory moment,
+                      // so it earns a page-prominent pebble.
+                      size: 64,
+                      iconSize: 30,
                     )
                   : GlassChip(
                       icon: Icons.arrow_back_rounded,
                       onTap: () => Navigator.of(context).maybePop(),
-                      // App-wide back-chip standard: 56/26 matches the
+                      // App-wide back-chip standard: 44/20 matches the
                       // fromFreshFlow Home chip above, the try-on /
                       // onboarding-selfie / quiz / legal back chips —
                       // one size for every page-level back affordance.
-                      size: 56,
-                      iconSize: 26,
+                      size: 44,
+                      iconSize: 20,
                       // Dark-backdrop variant — chip sits over the
                       // user's selfie/after photo, so the default 0.10
                       // cream-bg fill reads as almost-invisible. Matches
@@ -1381,7 +1410,7 @@ class _PanelHeader extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
         child: SizedBox(
-          height: 56,
+          height: 44,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -1815,20 +1844,40 @@ Widget _fadeInProductFrame(
 /// platform's in-app browser (SFSafariViewController on iOS, Custom
 /// Tabs on Android) — the user can dismiss back to Lumi without ever
 /// leaving the app.
-class _AlternativeCard extends StatelessWidget {
+class _AlternativeCard extends StatefulWidget {
   final ShadeAlternative item;
   const _AlternativeCard({required this.item});
 
+  @override
+  State<_AlternativeCard> createState() => _AlternativeCardState();
+}
+
+class _AlternativeCardState extends State<_AlternativeCard> {
+  /// Re-entry guard. Rapid taps on a product card otherwise queue
+  /// concurrent `launchUrl` calls — iOS attempts to present a second
+  /// SFSafariViewController while the first is still animating in,
+  /// which throws "Application tried to present modal view controller
+  /// whose view is not in the window hierarchy" and leaves both
+  /// presentations half-rendered. Released when launchUrl returns
+  /// (the in-app browser has actually presented).
+  bool _opening = false;
+
   Future<void> _openInApp() async {
-    final link = item.purchaseLink;
-    if (link.isEmpty) return;
-    final uri = Uri.tryParse(link);
-    if (uri == null) return;
-    // `inAppBrowserView` on iOS routes through SFSafariViewController
-    // (cookies sandboxed, native chrome, "Done" dismiss); on Android it
-    // uses Custom Tabs. If neither is available the launcher falls back
-    // to the system default — never silently no-ops.
-    await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    if (_opening) return;
+    _opening = true;
+    try {
+      final link = widget.item.purchaseLink;
+      if (link.isEmpty) return;
+      final uri = Uri.tryParse(link);
+      if (uri == null) return;
+      // `inAppBrowserView` on iOS routes through SFSafariViewController
+      // (cookies sandboxed, native chrome, "Done" dismiss); on Android it
+      // uses Custom Tabs. If neither is available the launcher falls back
+      // to the system default — never silently no-ops.
+      await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    } finally {
+      _opening = false;
+    }
   }
 
   @override
@@ -1858,9 +1907,10 @@ class _AlternativeCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Container(color: Colors.white.withValues(alpha: 0.92)),
-                    if (item.imageUrl != null && item.imageUrl!.isNotEmpty)
+                    if (widget.item.imageUrl != null &&
+                        widget.item.imageUrl!.isNotEmpty)
                       Image.network(
-                        item.imageUrl!,
+                        widget.item.imageUrl!,
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                         frameBuilder: _fadeInProductFrame,
@@ -1871,9 +1921,9 @@ class _AlternativeCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpace.sm),
-            if (item.brand.isNotEmpty)
+            if (widget.item.brand.isNotEmpty)
               Text(
-                item.brand.toUpperCase(),
+                widget.item.brand.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.urbanist(
@@ -1888,7 +1938,7 @@ class _AlternativeCard extends StatelessWidget {
             // descriptor merged by the pipeline (e.g. "Drift Rich
             // Espresso Brown"). No maxLines cap; let it wrap freely.
             Text(
-              item.shadeName,
+              widget.item.shadeName,
               style: GoogleFonts.urbanist(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,

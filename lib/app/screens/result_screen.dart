@@ -18,7 +18,7 @@ import 'full_look_screen.dart';
 import 'main_shell.dart';
 import 'onboarding_selfie_screen.dart';
 
-class ResultScreen extends StatelessWidget {
+class ResultScreen extends StatefulWidget {
   final PersonaResult result;
 
   /// true = reached from the quiz finish. Shows a "Continue to Home" CTA and
@@ -31,6 +31,34 @@ class ResultScreen extends StatelessWidget {
     required this.result,
     this.isFreshResult = false,
   });
+
+  @override
+  State<ResultScreen> createState() => _ResultScreenState();
+}
+
+class _ResultScreenState extends State<ResultScreen> {
+  /// Re-entry guard for the primary CTA. Rapid taps on "Try this look
+  /// on me" / "Get your full look" otherwise call `Navigator.push`
+  /// multiple times — stacking N copies of OnboardingSelfieScreen
+  /// (fresh flow) or FullLookScreen (history flow) on top of this
+  /// route. Forward navigation later wipes the stack via
+  /// pushAndRemoveUntil so the bug is invisible in the happy path,
+  /// but if the user backs out of the next screen they walk through
+  /// the duplicates instead of returning here. Released on this
+  /// State's next build cycle via a post-frame callback — by then
+  /// the pushed route has completed its enter animation.
+  bool _navigating = false;
+
+  PersonaResult get result => widget.result;
+  bool get isFreshResult => widget.isFreshResult;
+
+  void _releaseNavigationGuard() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _navigating = false;
+    });
+  }
 
   /// Primary CTA dispatcher — branches on the entry context.
   ///
@@ -51,15 +79,21 @@ class ResultScreen extends StatelessWidget {
   /// the "I want to see this old persona again" lookup, not a fresh
   /// reveal, so re-prompting for a selfie there would be friction.
   Future<void> _onPrimaryCta(BuildContext context) async {
-    if (isFreshResult) {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => OnboardingSelfieScreen(freshResult: result),
-        ),
-      );
-      return;
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      if (isFreshResult) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => OnboardingSelfieScreen(freshResult: result),
+          ),
+        );
+        return;
+      }
+      await _openLook(context);
+    } finally {
+      _releaseNavigationGuard();
     }
-    await _openLook(context);
   }
 
   /// "Maybe later" — exit the post-quiz fresh flow into MainShell

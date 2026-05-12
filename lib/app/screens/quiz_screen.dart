@@ -143,25 +143,25 @@ class _QuizScreenState extends State<QuizScreen> {
                       padding: const EdgeInsets.only(bottom: AppSpace.xl),
                       child: Row(
                         children: [
-                          // 56×56 slot reserved at every index so the
+                          // 44×44 slot reserved at every index so the
                           // bottom row's geometry doesn't reflow between
                           // Q1 (button hidden) and Q2+ (button visible).
                           // Same widget + size as the Continue chip — a
                           // matched pair of glass pebbles at the screen's
                           // bottom corners, sized to the app-wide back-
-                          // chip standard (56/26 — see FullLookScreen
+                          // chip standard (44/20 — see FullLookScreen
                           // page-level chrome). Q1 hides back entirely (no
                           // sensible destination; onboarding pushReplaced
                           // us in).
                           SizedBox(
-                            width: 56,
-                            height: 56,
+                            width: 44,
+                            height: 44,
                             child: _index == 0
                                 ? const SizedBox.shrink()
                                 : DevOnly(
                                     child: GlassChip(
-                                      size: 56,
-                                      iconSize: 26,
+                                      size: 44,
+                                      iconSize: 20,
                                       icon: Icons.arrow_back_rounded,
                                       onTap: _back,
                                     ),
@@ -169,8 +169,8 @@ class _QuizScreenState extends State<QuizScreen> {
                           ),
                           const Spacer(),
                           GlassChip(
-                            size: 56,
-                            iconSize: 26,
+                            size: 44,
+                            iconSize: 20,
                             icon: Icons.arrow_forward_rounded,
                             onTap: _advance,
                           ),

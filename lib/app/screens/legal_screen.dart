@@ -119,9 +119,9 @@ class _Header extends StatelessWidget {
           GlassChip(
             icon: Icons.arrow_back_rounded,
             onTap: () => Navigator.of(context).maybePop(),
-            // App-wide back-chip standard: 56/26.
-            size: 56,
-            iconSize: 26,
+            // App-wide back-chip standard: 44/20.
+            size: 44,
+            iconSize: 20,
           ),
           const SizedBox(width: AppSpace.md),
           Expanded(

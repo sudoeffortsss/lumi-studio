@@ -37,6 +37,22 @@ dependencies:
   # `LookBundleRepository.prefetchImages()` calls `DefaultCacheManager()`
   # directly to warm the cache at boot.
   flutter_cache_manager: ^3.4.0
+  # google_mlkit_face_detection — on-device face presence check.
+  # Used by FaceDetectionService to validate that a captured /
+  # picked selfie actually contains a face before sending the
+  # bytes off to Gemini. Avoids burning trial credits + paid
+  # generations on screenshots, hands, or empty rooms. Ported
+  # from the prior lumistudio-dev project where it shipped
+  # successfully.
+  google_mlkit_face_detection: ^0.12.0
+  # image — decoder + EXIF orientation baker. ML Kit's
+  # `InputImage.fromFilePath` is sensitive to EXIF rotation
+  # metadata: an iPhone shot held in portrait carries
+  # Orientation=6, ML Kit reads the raw pixels as landscape
+  # and fails to detect a face that's clearly there. Decoding
+  # via `img.decodeImage` + `img.bakeOrientation` re-emits an
+  # upright JPEG that ML Kit can process correctly.
+  image: ^4.3.0
 
 dev_dependencies:
   flutter_test:

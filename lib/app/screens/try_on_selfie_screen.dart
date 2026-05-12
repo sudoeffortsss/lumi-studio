@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../data/look_bundle_repository.dart';
+import '../services/face_detection_service.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
@@ -116,18 +117,21 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Camera init + product prefetch are deferred until AFTER the
-    // entitlement pre-flight passes. No point spinning up the camera
-    // (and triggering the iOS permission prompt) for a user who can't
-    // generate — they'd see the camera flash then immediately get
-    // bumped to paywall. The pre-flight routes to paywall/snackbar +
-    // pops self if blocked, so most users either land on the live
-    // viewfinder (allowed) or never see this screen at all (blocked).
+    // Kick off camera init synchronously — don't wait for the
+    // entitlement refresh. Earlier we awaited _bailIfBlocked first,
+    // which serialized a 100-500ms /api/entitlement round-trip in
+    // FRONT of the 150-400ms CameraController.initialize, producing a
+    // visible ~half-second "loading" state on every tap. The tap-site
+    // gate (TryOnSelfieScreen.open) already filters blocked users via
+    // synchronous cached state; the in-screen refresh below is purely
+    // defense-in-depth for the rare cross-device stale-cache window,
+    // and on hitting that case the screen self-disposes (pop /
+    // pushReplacement) — camera controller is released in dispose().
+    _initCamera();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (await _bailIfBlocked()) return;
       if (!mounted) return;
-      _initCamera();
       GenerationsScope.of(
         context,
       ).prefetchProductsForTemplate(widget.templateId);
@@ -345,6 +349,30 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   Future<void> _continue() async {
     if (_picked == null || _busy) return;
 
+    // Face presence guard. Reject obviously non-selfie inputs
+    // (screenshot of a UI, hand, blank wall, pet) before we burn a
+    // consent prompt + entitlement round-trip + Gemini call. Runs
+    // first so a no-face image fails fast and clearly. Mirrors the
+    // post-capture validation pattern from the prior lumistudio app.
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+    final hasFace = await FaceDetectionService.hasFace(_picked!.path);
+    if (!mounted) return;
+    if (!hasFace) {
+      setState(() {
+        // Discard the photo so the user MUST retake — leaving it
+        // picked would let them mash Continue and re-validate the
+        // same bad shot.
+        _picked = null;
+        _busy = false;
+        _errorMessage =
+            'No face detected. Please retake with your face clearly visible.';
+      });
+      return;
+    }
+
     // Apple Guideline 5.1.2(i): obtain explicit consent before the
     // first time a photo leaves the device for AI processing this
     // session. Gated BEFORE the entitlement refresh so a declining
@@ -358,15 +386,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       if (!agreed) {
         // User declined. Stay on the capture screen with the photo
         // still picked so they can retake or change their mind.
+        setState(() => _busy = false);
         return;
       }
       profileStore.recordAIConsentForSession();
     }
-
-    setState(() {
-      _busy = true;
-      _errorMessage = null;
-    });
 
     final entitlement = EntitlementScope.of(context);
     await entitlement.refresh();
@@ -474,11 +498,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                   alignment: Alignment.topLeft,
                   child: GlassChip(
                     icon: Icons.arrow_back_rounded,
-                    // 56/26 matches FullLookScreen's page-level chrome
+                    // 44/20 matches FullLookScreen's page-level chrome
                     // (Home / back chip) — one size across every
                     // top-corner navigation button in the app.
-                    size: 56,
-                    iconSize: 26,
+                    size: 44,
+                    iconSize: 20,
                     onTap: () => Navigator.of(context).maybePop(),
                   ),
                 ),

@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../data/look_bundle_repository.dart';
 import '../models/persona_result.dart';
+import '../services/face_detection_service.dart';
 import '../services/selfie_uploader.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
@@ -251,6 +252,29 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   Future<void> _continue() async {
     if (_picked == null || _uploading) return;
 
+    // Face presence guard. Reject obviously non-selfie inputs
+    // (screenshot, hand, blank wall) before we burn a consent
+    // prompt + upload bandwidth + Gemini credit. Mirrors the
+    // post-capture validation pattern from the prior lumistudio app.
+    setState(() {
+      _uploading = true;
+      _errorMessage = null;
+    });
+    final hasFace = await FaceDetectionService.hasFace(_picked!.path);
+    if (!mounted) return;
+    if (!hasFace) {
+      setState(() {
+        // Discard the photo so the user MUST retake — leaving it
+        // picked would let them mash Continue and re-validate the
+        // same bad shot.
+        _picked = null;
+        _uploading = false;
+        _errorMessage =
+            'No face detected. Please retake with your face clearly visible.';
+      });
+      return;
+    }
+
     // Apple Guideline 5.1.2(i): obtain explicit consent before the
     // first time a photo leaves the device for AI processing this
     // session. The dialog is non-dismissible — user must tap Cancel
@@ -263,15 +287,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (!agreed) {
         // User declined. Stay on the capture screen with the photo
         // still picked so they can retake or change their mind.
+        setState(() => _uploading = false);
         return;
       }
       profileStore.recordAIConsentForSession();
     }
-
-    setState(() {
-      _uploading = true;
-      _errorMessage = null;
-    });
 
     String path;
     try {
@@ -416,16 +436,27 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
             // genuinely useful — "let me re-read the persona before I
             // commit to the camera." Disabled while an upload is in
             // flight so a mid-network tap can't strand the session.
-            Positioned(
-              top: 40,
-              left: AppSpace.xl,
-              child: GlassChip(
-                icon: Icons.arrow_back_rounded,
-                enabled: !_uploading,
-                onTap: () => Navigator.of(context).maybePop(),
-                // App-wide back-chip standard: 56/26.
-                size: 56,
-                iconSize: 26,
+            //
+            // SafeArea + Padding(md) + Align(topLeft) — exact same
+            // positioning pattern as TryOnSelfieScreen so the back chip
+            // lands at the same y-coordinate on both selfie screens.
+            // Previous Positioned(top: 40) hard-coded a pixel value
+            // that ignored the device's safe-area inset and landed
+            // under the iPhone dynamic island.
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.md),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: GlassChip(
+                    icon: Icons.arrow_back_rounded,
+                    enabled: !_uploading,
+                    onTap: () => Navigator.of(context).maybePop(),
+                    // App-wide back-chip standard: 44/20.
+                    size: 44,
+                    iconSize: 20,
+                  ),
+                ),
               ),
             ),
 

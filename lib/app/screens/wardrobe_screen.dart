@@ -151,6 +151,13 @@ class _CreationCellState extends State<_CreationCell> {
   int _retryCount = 0;
   static const int _maxRetries = 1;
 
+  /// Re-entry guards for the heart + trash tap targets. Rapid taps
+  /// otherwise queue concurrent /favorite or /delete POSTs against
+  /// the same row — the second response races the optimistic UI
+  /// revert and corrupts local history state.
+  bool _toggling = false;
+  bool _deleting = false;
+
   @override
   void initState() {
     super.initState();
@@ -245,6 +252,8 @@ class _CreationCellState extends State<_CreationCell> {
   }
 
   Future<void> _toggleFavorite(BuildContext context) async {
+    if (_toggling) return;
+    _toggling = true;
     final store = GenerationsScope.of(context);
     try {
       await store.toggleHistoryFavorite(widget.item.id);
@@ -253,40 +262,48 @@ class _CreationCellState extends State<_CreationCell> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
+    } finally {
+      _toggling = false;
     }
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
+    if (_deleting) return;
+    _deleting = true;
     final store = GenerationsScope.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete this creation?'),
-        content: const Text(
-          "This removes the photo from your library — you can't undo this.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Keep'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: brand.error),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    if (!context.mounted) return;
     try {
-      await store.deleteGeneration(widget.item.id);
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Delete failed — try again.')),
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Delete this creation?'),
+          content: const Text(
+            "This removes the photo from your library — you can't undo this.",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(foregroundColor: brand.error),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
       );
+      if (ok != true) return;
+      if (!context.mounted) return;
+      try {
+        await store.deleteGeneration(widget.item.id);
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Delete failed — try again.')),
+        );
+      }
+    } finally {
+      _deleting = false;
     }
   }
 

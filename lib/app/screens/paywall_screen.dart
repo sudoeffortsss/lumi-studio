@@ -611,7 +611,7 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // App-wide back-chip standard: GlassChip 56/26 with
+          // App-wide back-chip standard: GlassChip 44/20 with
           // arrow_back_rounded — matches every other top-corner back
           // affordance (try-on, onboarding-selfie, full-look, legal,
           // quiz). Semantically this dismisses the paywall modal, but
@@ -621,8 +621,8 @@ class _TopBar extends StatelessWidget {
           GlassChip(
             icon: Icons.arrow_back_rounded,
             onTap: onClose,
-            size: 56,
-            iconSize: 26,
+            size: 44,
+            iconSize: 20,
           ),
           const Spacer(),
           // Compact link cluster: Restore · Terms · Privacy.

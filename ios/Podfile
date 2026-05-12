@@ -1,5 +1,5 @@
 # Uncomment this line to define a global platform for your project
-# platform :ios, '13.0'
+platform :ios, '15.5'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -47,6 +47,26 @@ post_install do |installer|
     # extra sanity pass Xcode added in 15.
     target.build_configurations.each do |config|
       config.build_settings['CLANG_ENABLE_MODULE_VERIFIER'] = 'NO'
+      # google_mlkit_commons (transitive of google_mlkit_face_detection)
+      # requires iOS 15.5+. Some pods declare their own minimum that
+      # overrides the global `platform :ios, '15.5'` line — pin every
+      # pod target explicitly to 15.5 so `pod install` doesn't error
+      # out with mismatched deployment targets.
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+      # Google MLKit ships pre-built xcframeworks that include arm64
+      # device + x86_64 simulator slices, but NO arm64 simulator
+      # slice. On Apple Silicon Macs (M1/M2/M3) the native iOS
+      # simulator runs arm64 and can't load MLKit. Excluding arm64
+      # from the simulator build slot makes Xcode build only x86_64
+      # for simulator — which then requires Rosetta to run.
+      #
+      # Real-device builds are unaffected (arm64 device slice exists
+      # in MLKit and is the production target). The practical
+      # impact: iOS simulator development on Apple Silicon needs
+      # Rosetta mode (or just use a real device — which this project
+      # does daily anyway).
+      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] =
+          'arm64'
     end
   end
 end

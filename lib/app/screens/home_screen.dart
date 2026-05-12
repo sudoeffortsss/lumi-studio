@@ -400,7 +400,7 @@ class _TodaysLookCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                // 56pt — a hair smaller than the 64pt nav default.
+                // 44pt — a hair smaller than the 64pt nav default.
                 // Same painter / proportions, just trimmed for inline
                 // CTA scale. iconSize 26 keeps the icon-to-pebble
                 // ratio (~0.46) identical to the nav inactive chip
@@ -408,8 +408,8 @@ class _TodaysLookCard extends StatelessWidget {
                 // thing at two sizes.
                 GlassChip(
                   icon: Icons.arrow_forward_rounded,
-                  size: 56,
-                  iconSize: 26,
+                  size: 44,
+                  iconSize: 20,
                   onTap: onTryOn,
                 ),
               ],
