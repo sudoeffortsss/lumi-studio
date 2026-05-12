@@ -12,7 +12,6 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
 import '../ui/edge_fade_mask.dart';
-import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
@@ -464,15 +463,22 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
             const Positioned(top: 40, right: -20, child: Lumi()),
 
             // Back to Gallery — the only way out without continuing.
+            // Uses GlassChip to match this screen's bottom action row
+            // (gallery/camera/retake/continue chips) and the quiz
+            // back/continue pair — one glass-pebble language across
+            // every navigation surface.
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpace.md),
                 child: Align(
                   alignment: Alignment.topLeft,
-                  child: FrostedIconButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    iconColor: brand.ink,
-                    iconSize: 16,
+                  child: GlassChip(
+                    icon: Icons.arrow_back_rounded,
+                    // 56/26 matches FullLookScreen's page-level chrome
+                    // (Home / back chip) — one size across every
+                    // top-corner navigation button in the app.
+                    size: 56,
+                    iconSize: 26,
                     onTap: () => Navigator.of(context).maybePop(),
                   ),
                 ),

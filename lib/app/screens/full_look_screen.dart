@@ -15,7 +15,6 @@ import '../models/look_bundle.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
-import '../ui/frosted_icon_button.dart';
 import '../ui/glass_chip.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
@@ -696,9 +695,22 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                       size: 56,
                       iconSize: 26,
                     )
-                  : FrostedIconButton(
+                  : GlassChip(
                       icon: Icons.arrow_back_rounded,
                       onTap: () => Navigator.of(context).maybePop(),
+                      // App-wide back-chip standard: 56/26 matches the
+                      // fromFreshFlow Home chip above, the try-on /
+                      // onboarding-selfie / quiz / legal back chips —
+                      // one size for every page-level back affordance.
+                      size: 56,
+                      iconSize: 26,
+                      // Dark-backdrop variant — chip sits over the
+                      // user's selfie/after photo, so the default 0.10
+                      // cream-bg fill reads as almost-invisible. Matches
+                      // the Home chip above (fromFreshFlow branch) so
+                      // both top-corner pebbles tone-match against the
+                      // same photo behind them.
+                      fillAlpha: 0.22,
                     ),
             ),
           ),

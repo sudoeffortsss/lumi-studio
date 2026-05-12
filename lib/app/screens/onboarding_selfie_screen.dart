@@ -423,6 +423,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                 icon: Icons.arrow_back_rounded,
                 enabled: !_uploading,
                 onTap: () => Navigator.of(context).maybePop(),
+                // App-wide back-chip standard: 56/26.
+                size: 56,
+                iconSize: 26,
               ),
             ),
 

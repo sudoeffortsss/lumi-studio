@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_fonts/google_fonts.dart';
 
-import '../ui/frosted_icon_button.dart';
+import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/tokens.dart';
 
@@ -116,11 +116,12 @@ class _Header extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          FrostedIconButton(
-            icon: Icons.arrow_back_ios_new_rounded,
-            iconColor: brand.ink,
-            iconSize: 16,
+          GlassChip(
+            icon: Icons.arrow_back_rounded,
             onTap: () => Navigator.of(context).maybePop(),
+            // App-wide back-chip standard: 56/26.
+            size: 56,
+            iconSize: 26,
           ),
           const SizedBox(width: AppSpace.md),
           Expanded(

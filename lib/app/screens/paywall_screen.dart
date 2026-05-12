@@ -144,7 +144,9 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (!widget.mockMode) {
       _loadOfferings();
     } else {
-      // Mock mode renders hardcoded cards; no SDK round-trip needed.
+      // Mock mode (Profile → Preview Paywall, DevOnly): renders
+      // hardcoded V1 cards without touching RC. No round-trip,
+      // no loader.
       _loadingOfferings = false;
     }
   }
@@ -155,17 +157,17 @@ class _PaywallScreenState extends State<PaywallScreen> {
       _loadingOfferings = true;
       _errorMessage = null;
     });
-    // 4s timeout — RC's getOfferings normally returns in < 1s when
-    // products are approved on App Store Connect. Pre-approval (dev)
-    // it can hang indefinitely; without the timeout the loader would
-    // never resolve. On timeout we render the hardcoded V1 cards via
-    // _resolveCards's null-offerings fallback, matching the Profile-
-    // preview paywall the user sees in dev.
+    // 6s timeout — healthy RC fetches return in < 1s. Anything past
+    // ~6s is almost always a config issue (missing API key, products
+    // not attached to an offering in RC dashboard, ASC product still
+    // in review). Surface that as a retryable error state instead of
+    // hanging forever or silently dropping to mock prices that the
+    // user can't actually buy.
     Offerings? offerings;
     try {
       offerings = await manager
           .loadOfferings()
-          .timeout(const Duration(seconds: 4), onTimeout: () => null);
+          .timeout(const Duration(seconds: 6), onTimeout: () => null);
     } catch (_) {
       offerings = null;
     }
@@ -173,6 +175,11 @@ class _PaywallScreenState extends State<PaywallScreen> {
     setState(() {
       _loadingOfferings = false;
       _offerings = offerings;
+      if (offerings == null) {
+        _errorMessage =
+            "Couldn't load subscription options. Check your connection "
+            "and try again.";
+      }
     });
   }
 
@@ -366,23 +373,19 @@ class _PaywallScreenState extends State<PaywallScreen> {
     );
   }
 
-  /// Build the tier-card list for the current state. In mock mode
-  /// we return hardcoded V1 prices; otherwise we map RC packages to
-  /// _PlanCardData. When RC has no offerings to show (pre-approval
-  /// dev state, fetch failure, or timeout) we fall back to the same
-  /// hardcoded mock cards so the paywall always renders something —
-  /// matching what the user sees from Profile's preview entry.
-  /// Subscribe taps on mock-fallback cards are no-ops; this is the
-  /// accepted degraded UX vs. a stuck loader or error state.
+  /// Build the tier-card list for the current state. Mock mode
+  /// (Profile → Preview Paywall, DevOnly) returns hardcoded V1 prices;
+  /// every other path uses the real RC offerings. When RC returned
+  /// nothing usable, this returns an empty map — the build branch
+  /// above gates that case with the error state, so _TierStack only
+  /// ever receives a populated map in non-mock mode.
   Map<SubscriptionPeriod, _PlanCardData> _resolveCards() {
     if (widget.mockMode) {
       return _mockCards();
     }
     final offerings = _offerings;
-    if (offerings == null) return _mockCards();
-    final resolved = _resolveFromOfferings(offerings);
-    if (resolved.isEmpty) return _mockCards();
-    return resolved;
+    if (offerings == null) return const {};
+    return _resolveFromOfferings(offerings);
   }
 
   Map<SubscriptionPeriod, _PlanCardData> _mockCards() => {
@@ -996,7 +999,8 @@ class _BillingDisclaimer extends StatelessWidget {
 }
 
 // ────────────────────────────────────────────────────────────────────
-// Loading state — shown while RC offerings are being fetched.
+// Loading + error states — shown while RC offerings are being fetched
+// (and on timeout / failure).
 // ────────────────────────────────────────────────────────────────────
 
 class _LoadingState extends StatelessWidget {
@@ -1018,10 +1022,6 @@ class _LoadingState extends StatelessWidget {
     );
   }
 }
-
-// ────────────────────────────────────────────────────────────────────
-// Loading + error states.
-// ────────────────────────────────────────────────────────────────────
 
 class _ErrorState extends StatelessWidget {
   final String message;
