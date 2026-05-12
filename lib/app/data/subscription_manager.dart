@@ -21,11 +21,10 @@ import 'env.dart';
 ///
 /// **Entitlement contract (V1, locked 2026-05-03):**
 ///   - The single entitlement granting full access is named
-///     [proEntitlement] (currently `'vip'` to match the existing
-///     RC project's dashboard config; see the constant for context).
-///     Configure this in the RevenueCat dashboard → Entitlements;
-///     attach ALL three products (weekly/monthly/yearly) to it.
-///     UI checks `customerInfo.entitlements.active.containsKey(proEntitlement)`.
+///     [proEntitlement] (currently `'pro'`, matches the RC
+///     dashboard's Entitlements config). Attach ALL three products
+///     (weekly/monthly/yearly) to it on the dashboard. UI checks
+///     `customerInfo.entitlements.active.containsKey(proEntitlement)`.
 ///   - Trial logic (7 days OR 10 generations) is enforced by the
 ///     backend's `EntitlementManager` against
 ///     `users.trial_started_at` + `users.trial_generations_used`.
@@ -47,20 +46,18 @@ class SubscriptionManager extends ChangeNotifier {
   /// "Lumi Queen" access. Both the monthly and yearly products MUST be
   /// attached to this entitlement in the RC console, otherwise the
   /// app cannot detect a successful purchase.
-  /// "vip" matches the entitlement ID configured in the existing
-  /// RevenueCat project (YOUR_REVENUECAT_PROJECT) that ships with the
-  /// com.thundermatrix.lumistudio app. Earlier scaffolding here used
-  /// "pro" by convention, but the RC dashboard never had a "pro"
-  /// entitlement — every sandbox purchase came back with
-  /// `entitlements.active = {"vip": ...}` and the client's
-  /// `containsKey("pro")` check returned false, treating the
-  /// purchase as "entitlement not granted" and stranding the user
-  /// at the trial-exhausted paywall even after paying.
+  /// Must match the entitlement Identifier configured on the
+  /// RevenueCat dashboard (Project Settings → Entitlements). The
+  /// dashboard's current entitlement is `pro` — every product
+  /// (weekly / monthly / yearly) is attached to it. Earlier the
+  /// dashboard used `vip`, from the previous scaffold; when it was
+  /// renamed to `pro`, this constant followed.
   ///
-  /// Keep this string in lockstep with the RC dashboard's
-  /// Entitlements page (Project Settings → Entitlements). Backend
-  /// `api/services/subscription_manager.py` looks for the same key.
-  static const String proEntitlement = 'vip';
+  /// Keep this string in lockstep with whichever Identifier the
+  /// dashboard has right now — the backend
+  /// `api/services/subscription_manager.py` looks for the same key
+  /// when querying RC's V1 subscriber endpoint.
+  static const String proEntitlement = 'pro';
 
   bool _configured = false;
   CustomerInfo? _customerInfo;
@@ -186,10 +183,21 @@ class SubscriptionManager extends ChangeNotifier {
         'RevenueCat not configured',
       );
     }
+    debugPrint(
+      '[Purchase] start · package=${package.identifier} · '
+      'product=${package.storeProduct.identifier}',
+    );
     try {
       final info = await Purchases.purchasePackage(package);
       _onCustomerInfoUpdate(info);
-      if (info.entitlements.active.containsKey(proEntitlement)) {
+      final active = info.entitlements.active.keys.toList();
+      final allKeys = info.entitlements.all.keys.toList();
+      final hasExpected = info.entitlements.active.containsKey(proEntitlement);
+      debugPrint(
+        '[Purchase] RC returned · active=$active · all=$allKeys · '
+        'expected="$proEntitlement" · hasExpected=$hasExpected',
+      );
+      if (hasExpected) {
         return const PurchaseResult.success();
       }
       return const PurchaseResult.failure(
