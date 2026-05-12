@@ -104,11 +104,15 @@ class SubscriptionManager:
                 f"subscriptions={list(subscriptions.keys())}"
             )
 
-            # We look for the canonical "pro" entitlement — the same
-            # entitlement ID the Flutter client checks via
-            # SubscriptionManager.proEntitlement.
-            pro = entitlements.get("pro") or {}
-            expires_str = pro.get("expires_date")
+            # "vip" matches the entitlement ID in RC project YOUR_REVENUECAT_PROJECT
+            # (same RC project the prior lumistudio app uses; the new
+            # Flutter SubscriptionManager.proEntitlement constant is
+            # also "vip"). Earlier code checked "pro" against an
+            # entitlement that never existed on the dashboard, so
+            # every sync silently wrote is_subscribed=false even on
+            # a valid paid customer.
+            vip = entitlements.get("vip") or {}
+            expires_str = vip.get("expires_date")
             is_active = False
             now = datetime.now(timezone.utc)
             if expires_str:
@@ -118,7 +122,7 @@ class SubscriptionManager:
                     )
                     is_active = expires_dt > now
                     print(
-                        f"[Sync] pro.expires_date={expires_str} "
+                        f"[Sync] vip.expires_date={expires_str} "
                         f"→ is_active={is_active} (now={now.isoformat()})"
                     )
                 except ValueError as e:

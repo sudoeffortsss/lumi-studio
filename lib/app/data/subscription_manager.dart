@@ -21,10 +21,11 @@ import 'env.dart';
 ///
 /// **Entitlement contract (V1, locked 2026-05-03):**
 ///   - The single entitlement granting full access is named
-///     [proEntitlement] (default `'pro'`). Configure this in the
-///     RevenueCat dashboard → Entitlements; attach BOTH the monthly
-///     and yearly products to it. UI checks `customerInfo
-///     .entitlements.active.containsKey(proEntitlement)`.
+///     [proEntitlement] (currently `'vip'` to match the existing
+///     RC project's dashboard config; see the constant for context).
+///     Configure this in the RevenueCat dashboard → Entitlements;
+///     attach ALL three products (weekly/monthly/yearly) to it.
+///     UI checks `customerInfo.entitlements.active.containsKey(proEntitlement)`.
 ///   - Trial logic (7 days OR 10 generations) is enforced by the
 ///     backend's `EntitlementManager` against
 ///     `users.trial_started_at` + `users.trial_generations_used`.
@@ -46,7 +47,20 @@ class SubscriptionManager extends ChangeNotifier {
   /// "Lumi Queen" access. Both the monthly and yearly products MUST be
   /// attached to this entitlement in the RC console, otherwise the
   /// app cannot detect a successful purchase.
-  static const String proEntitlement = 'pro';
+  /// "vip" matches the entitlement ID configured in the existing
+  /// RevenueCat project (YOUR_REVENUECAT_PROJECT) that ships with the
+  /// com.thundermatrix.lumistudio app. Earlier scaffolding here used
+  /// "pro" by convention, but the RC dashboard never had a "pro"
+  /// entitlement — every sandbox purchase came back with
+  /// `entitlements.active = {"vip": ...}` and the client's
+  /// `containsKey("pro")` check returned false, treating the
+  /// purchase as "entitlement not granted" and stranding the user
+  /// at the trial-exhausted paywall even after paying.
+  ///
+  /// Keep this string in lockstep with the RC dashboard's
+  /// Entitlements page (Project Settings → Entitlements). Backend
+  /// `api/services/subscription_manager.py` looks for the same key.
+  static const String proEntitlement = 'vip';
 
   bool _configured = false;
   CustomerInfo? _customerInfo;
