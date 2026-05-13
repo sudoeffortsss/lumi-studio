@@ -236,14 +236,24 @@ def can_generate(user_id: str) -> EntitlementCheck:
 
 
 def record_generation(user_id: str) -> None:
-    """Increment the right counter after a successful generation.
+    """Increment counters after a successful generation.
 
-    For subscribed users: increments the period counter (daily count
-    is derived from generations table on next can_generate call, no
-    explicit counter needed — that's why generations row needs to be
-    written BEFORE record_generation, or right alongside it).
+    Cap-enforcement counters:
+      - period_generations: bumped on subscribed users (vs cycle cap).
+        Cap-enforcement reads this on next can_generate.
+      - trial_generations_used: bumped on trial users (vs TRIAL_GEN_CAP).
+      - daily count for cap enforcement is NOT stored here; it's
+        head-counted from `generations` on each can_generate call
+        (race-free, atomic per row).
 
-    For trial users: increments trial_generations_used.
+    Analytics counters (added 2026-05-13 migration
+    20260513000002, maintained for both trial + subscribed):
+      - daily_generations: cached count of today's gens (UTC day).
+        Lazily reset to 1 when last_generation_at falls on an
+        earlier UTC date.
+      - total_generations: lifetime cumulative count.
+      - last_generation_at: timestamp of this generation, drives
+        the daily reset + DAU/WAU/activity dashboards.
 
     Idempotent-on-failure: a DB write error is logged but doesn't
     raise; counter drift is preferable to losing the user's image.
@@ -253,6 +263,24 @@ def record_generation(user_id: str) -> None:
         user = _load_user(user_id)
         if user is None:
             return
+
+        now = datetime.now(timezone.utc)
+
+        # Lazy reset of daily_generations on UTC date rollover. If
+        # the previous last_generation_at is on a different UTC date
+        # than today, reset to 1 — no cron job needed.
+        last_gen = _parse_ts(user.get("last_generation_at"))
+        if last_gen is not None and last_gen.date() == now.date():
+            new_daily = int(user.get("daily_generations") or 0) + 1
+        else:
+            new_daily = 1
+
+        analytics_payload = {
+            "daily_generations": new_daily,
+            "total_generations": int(user.get("total_generations") or 0) + 1,
+            "last_generation_at": now.isoformat(),
+        }
+
         if _is_subscription_active(user):
             period = user.get("subscription_period") or "monthly"
             period_started, period_used = _resolve_current_period(
@@ -261,11 +289,13 @@ def record_generation(user_id: str) -> None:
             db.table("users").update({
                 "period_started_at": period_started.isoformat(),
                 "period_generations": period_used + 1,
+                **analytics_payload,
             }).eq("id", user_id).execute()
         else:
             # Trial counter — no period; just bump the running count.
             db.table("users").update({
                 "trial_generations_used": int(user.get("trial_generations_used") or 0) + 1,
+                **analytics_payload,
             }).eq("id", user_id).execute()
     except Exception as e:
         print(f"EntitlementManager.record_generation failed: {e}")
