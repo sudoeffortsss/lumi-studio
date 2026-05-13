@@ -60,113 +60,64 @@ class SubscriptionManager:
             return False
 
     def sync_with_revenuecat(self, user_id: str) -> dict:
-        """
-        [主动同步] Front-end calls /api/subscription/sync immediately
-        after a successful RC purchase/restore to close the webhook
-        latency race — without this, the next /api/generate fires
-        before the RC webhook lands at /api/webhooks/revenuecat and
-        the backend still sees is_subscribed=false.
+        """Force-sync this user's entitlement state from RevenueCat
+        to public.users. Called by the Flutter client immediately
+        after a successful RC purchase/restore so the next
+        /api/generate doesn't fall into the webhook latency race.
 
-        Calls RC's V1 subscribers endpoint with the project's secret
-        key (sk_...). V1 is the right surface for sk_-style keys —
-        the older V2 attempt against the same key was returning 401
-        and silently leaving the DB untouched. Logs every step so
-        Cloud Run logs make any future failure diagnosable.
+        Tries V1 `/v1/subscribers/{id}` first, falls back to V2
+        `/v2/projects/{proj}/customers/{id}/active_entitlements` on
+        non-200. Both endpoints accept the legacy sk_ secret key in
+        principle, but specific RC projects + key permission scopes
+        sometimes only authorize one or the other. Logging captures
+        both attempts so a 403 on one path is diagnosable from a
+        single Cloud Run read.
         """
         rc_key = settings.REVENUECAT_SECRET_KEY
+        rc_project = settings.REVENUECAT_PROJECT_ID
         if not rc_key:
             print(f"[Sync] ❌ user={user_id} — missing REVENUECAT_SECRET_KEY")
             return {"success": False, "message": "Server configuration error"}
 
         try:
-            url = f"https://api.revenuecat.com/v1/subscribers/{user_id}"
-            headers = {
-                "Authorization": f"Bearer {rc_key}",
-                "X-Platform": "ios",
-                "Accept": "application/json",
-            }
-            print(f"[Sync] user={user_id} → GET {url}")
-            response = requests.get(url, headers=headers, timeout=10)
-            print(f"[Sync] RC HTTP {response.status_code}")
-
-            if response.status_code != 200:
-                print(f"[Sync] ❌ RC body[:500]: {response.text[:500]}")
+            # --- Attempt 1: V1 subscribers endpoint ---
+            v1_result = self._try_v1(user_id, rc_key)
+            if v1_result is not None:
+                is_active, expires_str, period = v1_result
+                self._update_local_db(user_id, is_active, expires_str, period)
                 return {
-                    "success": False,
-                    "message": f"RC returned HTTP {response.status_code}",
+                    "success": True,
+                    "is_subscribed": is_active,
+                    "subscription_end_date": expires_str,
+                    "subscription_period": period,
+                    "via": "v1",
+                    "message": "Synced successfully",
                 }
 
-            subscriber = response.json().get("subscriber", {})
-            entitlements = subscriber.get("entitlements") or {}
-            subscriptions = subscriber.get("subscriptions") or {}
-            print(
-                f"[Sync] entitlements={list(entitlements.keys())} "
-                f"subscriptions={list(subscriptions.keys())}"
-            )
+            # --- Attempt 2: V2 active_entitlements endpoint ---
+            if not rc_project:
+                print(
+                    f"[Sync] ❌ V1 failed AND REVENUECAT_PROJECT_ID missing — "
+                    f"cannot try V2 fallback"
+                )
+                return {"success": False, "message": "Both RC endpoints unavailable"}
 
-            # Must match the entitlement Identifier on the RC
-            # dashboard — currently `pro` (the dashboard was
-            # renamed from `vip` to `pro`, and the Flutter
-            # SubscriptionManager.proEntitlement constant uses the
-            # same string). Mismatched keys make every sync write
-            # is_subscribed=false even on a valid paid customer.
-            pro = entitlements.get("pro") or {}
-            expires_str = pro.get("expires_date")
-            is_active = False
-            now = datetime.now(timezone.utc)
-            if expires_str:
-                try:
-                    expires_dt = datetime.fromisoformat(
-                        expires_str.replace("Z", "+00:00")
-                    )
-                    is_active = expires_dt > now
-                    print(
-                        f"[Sync] pro.expires_date={expires_str} "
-                        f"→ is_active={is_active} (now={now.isoformat()})"
-                    )
-                except ValueError as e:
-                    print(f"[Sync] ❌ expires_date parse failed: {e}")
-
-            # Detect cadence from active subscription product ID so
-            # entitlement_manager can apply the right daily/period
-            # cap. Falls back to None (entitlement_manager defaults
-            # to monthly caps when subscription_period is null).
-            period = None
-            if is_active:
-                for product_id, sub in subscriptions.items():
-                    sub_expires = sub.get("expires_date")
-                    if not sub_expires:
-                        continue
-                    try:
-                        sub_expires_dt = datetime.fromisoformat(
-                            sub_expires.replace("Z", "+00:00")
-                        )
-                        if sub_expires_dt <= now:
-                            continue
-                    except ValueError:
-                        continue
-                    pid_lower = product_id.lower()
-                    if "week" in pid_lower or "wk" in pid_lower:
-                        period = "weekly"
-                    elif "year" in pid_lower or "annual" in pid_lower or "yr" in pid_lower:
-                        period = "yearly"
-                    elif "month" in pid_lower or "mo" in pid_lower:
-                        period = "monthly"
-                    if period:
-                        print(
-                            f"[Sync] detected period={period} from "
-                            f"product_id={product_id}"
-                        )
-                        break
-
-            self._update_local_db(user_id, is_active, expires_str, period)
+            v2_result = self._try_v2(user_id, rc_key, rc_project)
+            if v2_result is not None:
+                is_active, expires_str, period = v2_result
+                self._update_local_db(user_id, is_active, expires_str, period)
+                return {
+                    "success": True,
+                    "is_subscribed": is_active,
+                    "subscription_end_date": expires_str,
+                    "subscription_period": period,
+                    "via": "v2",
+                    "message": "Synced successfully",
+                }
 
             return {
-                "success": True,
-                "is_subscribed": is_active,
-                "subscription_end_date": expires_str,
-                "subscription_period": period,
-                "message": "Synced successfully",
+                "success": False,
+                "message": "Both V1 and V2 RC calls failed — see Cloud Run logs",
             }
 
         except Exception as e:
@@ -174,6 +125,150 @@ class SubscriptionManager:
             import traceback
             traceback.print_exc()
             return {"success": False, "message": str(e)}
+
+    def _try_v1(self, user_id: str, rc_key: str):
+        """Hit V1 /subscribers/{id}. Returns (is_active, expires, period)
+        on 200, None on any other status (caller falls back to V2)."""
+        url = f"https://api.revenuecat.com/v1/subscribers/{user_id}"
+        headers = {
+            "Authorization": f"Bearer {rc_key}",
+            "X-Platform": "ios",
+            "Accept": "application/json",
+        }
+        print(f"[Sync][V1] user={user_id} → GET {url}")
+        try:
+            response = requests.get(url, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            print(f"[Sync][V1] ❌ request error: {e}")
+            return None
+        print(f"[Sync][V1] RC HTTP {response.status_code}")
+        if response.status_code != 200:
+            print(f"[Sync][V1] body[:500]: {response.text[:500]}")
+            return None
+
+        subscriber = response.json().get("subscriber", {})
+        entitlements = subscriber.get("entitlements") or {}
+        subscriptions = subscriber.get("subscriptions") or {}
+        print(
+            f"[Sync][V1] entitlements={list(entitlements.keys())} "
+            f"subscriptions={list(subscriptions.keys())}"
+        )
+
+        pro = entitlements.get("pro") or {}
+        expires_str = pro.get("expires_date")
+        is_active = self._is_expires_active(expires_str, "[Sync][V1] pro")
+        period = self._detect_period_from_subs(subscriptions) if is_active else None
+        return is_active, expires_str, period
+
+    def _try_v2(self, user_id: str, rc_key: str, rc_project: str):
+        """Hit V2 /projects/{proj}/customers/{id}/active_entitlements.
+        Returns (is_active, latest_expires, period) on 200, None on
+        any other status."""
+        url = (
+            f"https://api.revenuecat.com/v2/projects/{rc_project}"
+            f"/customers/{user_id}/active_entitlements"
+        )
+        headers = {
+            "Authorization": f"Bearer {rc_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        print(f"[Sync][V2] user={user_id} → GET {url}")
+        try:
+            response = requests.get(url, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            print(f"[Sync][V2] ❌ request error: {e}")
+            return None
+        print(f"[Sync][V2] RC HTTP {response.status_code}")
+        if response.status_code != 200:
+            print(f"[Sync][V2] body[:500]: {response.text[:500]}")
+            return None
+
+        data = response.json()
+        items = data.get("items", [])
+        print(f"[Sync][V2] active_entitlement_count={len(items)}")
+        for it in items:
+            print(
+                f"[Sync][V2] item: lookup_key={it.get('lookup_key')} "
+                f"expires_date={it.get('expires_date')} "
+                f"product_identifier={it.get('product_identifier')}"
+            )
+
+        # Pick the "pro" entitlement specifically (matches Flutter
+        # SubscriptionManager.proEntitlement).
+        pro_item = next(
+            (it for it in items if it.get("lookup_key") == "pro"),
+            None,
+        )
+        if not pro_item:
+            print("[Sync][V2] no 'pro' entitlement in active list")
+            return True, None, None  # entitlement count > 0 but not ours
+
+        expires_str = pro_item.get("expires_date")
+        is_active = self._is_expires_active(expires_str, "[Sync][V2] pro")
+
+        # V2 active_entitlements includes product_identifier directly.
+        period = None
+        if is_active:
+            pid = (pro_item.get("product_identifier") or "").lower()
+            if "week" in pid or "wk" in pid:
+                period = "weekly"
+            elif "year" in pid or "annual" in pid or "yr" in pid:
+                period = "yearly"
+            elif "month" in pid or "mo" in pid:
+                period = "monthly"
+            print(f"[Sync][V2] detected period={period} from product_id={pid}")
+
+        return is_active, expires_str, period
+
+    def _is_expires_active(self, expires_str, tag: str) -> bool:
+        """Parse an RC expires_date string. Returns True iff it's in
+        the future. `tag` is just a log prefix."""
+        if not expires_str:
+            return False
+        try:
+            expires_dt = datetime.fromisoformat(
+                expires_str.replace("Z", "+00:00")
+            )
+            now = datetime.now(timezone.utc)
+            active = expires_dt > now
+            print(
+                f"{tag}.expires_date={expires_str} → is_active={active} "
+                f"(now={now.isoformat()})"
+            )
+            return active
+        except ValueError as e:
+            print(f"{tag} ❌ expires_date parse failed: {e}")
+            return False
+
+    def _detect_period_from_subs(self, subscriptions: dict):
+        """V1 subscriber response carries subscriptions keyed by
+        product_id. Pick the first active one and infer cadence from
+        the product identifier string."""
+        now = datetime.now(timezone.utc)
+        for product_id, sub in subscriptions.items():
+            sub_expires = sub.get("expires_date")
+            if not sub_expires:
+                continue
+            try:
+                sub_expires_dt = datetime.fromisoformat(
+                    sub_expires.replace("Z", "+00:00")
+                )
+                if sub_expires_dt <= now:
+                    continue
+            except ValueError:
+                continue
+            pid_lower = product_id.lower()
+            if "week" in pid_lower or "wk" in pid_lower:
+                print(f"[Sync] period=weekly from product_id={product_id}")
+                return "weekly"
+            if "year" in pid_lower or "annual" in pid_lower or "yr" in pid_lower:
+                print(f"[Sync] period=yearly from product_id={product_id}")
+                return "yearly"
+            if "month" in pid_lower or "mo" in pid_lower:
+                print(f"[Sync] period=monthly from product_id={product_id}")
+                return "monthly"
+        return None
 
     def _update_local_db(
         self,
