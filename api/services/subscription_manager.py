@@ -317,6 +317,14 @@ class SubscriptionManager:
         """Write through the synced state to public.users. Logs the
         affected row count so a silent zero-row update (user_id miss,
         RLS rejection, etc.) shows up in Cloud Run logs.
+
+        Mirrors apply_subscription_event (webhook path): when a user
+        transitions from non-subscribed → subscribed, open a fresh
+        usage-cap period (period_started_at = now, period_generations
+        = 0). Without this, the daily-cap check sees pre-subscription
+        trial generations as "today's usage" and locks the user out
+        of their first paid generation. Existing subscribers renewing
+        keep their period — don't penalize the calendar boundary.
         """
         try:
             payload: dict = {
@@ -325,6 +333,36 @@ class SubscriptionManager:
             }
             if period is not None:
                 payload["subscription_period"] = period
+
+            if is_active:
+                existing = (
+                    supabase.table("users")
+                    .select(
+                        "is_subscribed, subscription_end_date, period_started_at"
+                    )
+                    .eq("id", user_id)
+                    .single()
+                    .execute()
+                ).data or {}
+                was_active = self._row_is_active(existing)
+                missing_period = existing.get("period_started_at") is None
+                # Two cases that need period reset:
+                #   1. non-sub → sub transition (matches webhook path)
+                #   2. already-sub but period_started_at is NULL — a
+                #      self-heal for users who subscribed before
+                #      this codepath set period_started_at (otherwise
+                #      they'd be stuck with prior-trial gens counting
+                #      against today's daily cap indefinitely)
+                if not was_active or missing_period:
+                    payload["period_started_at"] = datetime.now(
+                        timezone.utc
+                    ).isoformat()
+                    payload["period_generations"] = 0
+                    print(
+                        f"[Sync] user={user_id} resetting period_started_at "
+                        f"(was_active={was_active}, missing_period={missing_period})"
+                    )
+
             result = (
                 supabase.table("users").update(payload).eq("id", user_id).execute()
             )
@@ -336,6 +374,22 @@ class SubscriptionManager:
             )
         except Exception as e:
             print(f"[Sync] ❌ DB update failed for user={user_id}: {e}")
+
+    def _row_is_active(self, row: dict) -> bool:
+        """Local copy of entitlement_manager._is_subscription_active —
+        kept here to avoid a circular import. is_subscribed=true with
+        a missing end_date is treated as active (matches the rest of
+        the system)."""
+        if not row.get("is_subscribed"):
+            return False
+        end = row.get("subscription_end_date")
+        if not end:
+            return True
+        try:
+            end_dt = datetime.fromisoformat(end.replace("Z", "+00:00"))
+            return end_dt > datetime.now(timezone.utc)
+        except ValueError:
+            return False
 
 # 单例导出
 subscription_manager = SubscriptionManager()

@@ -171,8 +171,22 @@ def can_generate(user_id: str) -> EntitlementCheck:
         daily_cap = DAILY_CAP_BY_PERIOD.get(period, DAILY_CAP_BY_PERIOD["monthly"])
         period_cap = PERIOD_CAP_BY_PERIOD.get(period, PERIOD_CAP_BY_PERIOD["monthly"])
 
+        # Resolve (and lazily heal) the current usage period FIRST.
+        # If period_started_at is NULL — which happens when the user
+        # transitioned trial → sub via the sync path before that
+        # path knew to seed period state — _resolve_current_period
+        # writes back (now, 0) and returns it. We need this before
+        # the daily-cap check, because the daily count is floored at
+        # period_started_at to exclude pre-subscription trial gens.
+        period_started, period_used = _resolve_current_period(
+            user_id, user, period
+        )
+
         # Daily cap first (more user-facing — friendlier reset).
-        daily_used = _count_today_generations(user_id)
+        # Floor at period_started_at so trial-era generations made
+        # earlier today don't count against a brand-new subscription's
+        # daily cap (the trial→sub same-day transition).
+        daily_used = _count_today_generations(user_id, period_started)
         daily_remaining = max(0, daily_cap - daily_used)
         if daily_used >= daily_cap:
             return EntitlementCheck(
@@ -182,9 +196,8 @@ def can_generate(user_id: str) -> EntitlementCheck:
                 subscription_period=period,
             )
 
-        # Period cap second (the cost-defense ceiling — rolls over via
-        # _resolve_current_period's lazy reset).
-        _, period_used = _resolve_current_period(user_id, user, period)
+        # Period cap second (the cost-defense ceiling — already
+        # resolved above so we just apply the ceiling here).
         period_remaining = max(0, period_cap - period_used)
         if period_used >= period_cap:
             return EntitlementCheck(
@@ -428,11 +441,20 @@ def _is_subscription_active(user: dict) -> bool:
     return end > datetime.now(timezone.utc)
 
 
-def _count_today_generations(user_id: str) -> int:
-    """Count this user's successful generations since UTC midnight today.
+def _count_today_generations(
+    user_id: str, period_started_at: Optional[datetime] = None
+) -> int:
+    """Count this user's successful generations toward today's daily cap.
+
+    Lower bound is `max(today_utc_midnight, period_started_at)` —
+    the period_started_at floor ensures trial-era generations made
+    earlier in the same UTC day don't count against a brand-new
+    subscription's daily cap. Without it, a user who burns 10 trial
+    gens then subscribes to weekly (also 10/day cap) gets locked out
+    of their first paid generation until UTC midnight.
 
     Implementation: head-count over the `generations` table filtered
-    by user_id + created_at >= today_start. Cheap (~1ms) given the
+    by user_id + created_at >= since. Cheap (~1ms) given the
     usual user-day row count is < 20.
 
     Why not a stored counter on users? Because a daily counter would
@@ -445,12 +467,15 @@ def _count_today_generations(user_id: str) -> int:
         today_start = datetime.now(timezone.utc).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
+        since = today_start
+        if period_started_at is not None and period_started_at > today_start:
+            since = period_started_at
         resp = (
             _db()
             .table("generations")
             .select("id", count="exact")
             .eq("user_id", user_id)
-            .gte("created_at", today_start.isoformat())
+            .gte("created_at", since.isoformat())
             .execute()
         )
         return int(getattr(resp, "count", 0) or 0)
