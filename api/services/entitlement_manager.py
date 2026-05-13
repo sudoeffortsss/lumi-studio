@@ -379,6 +379,16 @@ def _db():
 
 
 def _load_user(user_id: str) -> Optional[dict]:
+    """Pull the fields can_generate + record_generation operate on.
+
+    Explicit column list keeps the read narrow (no PII / image
+    paths) and lets us evolve the table without breaking these
+    callers. **Add any new column here BEFORE record_generation
+    references it via `user.get(...)`** — otherwise the field
+    comes back as None and increment logic silently writes 0+1=1
+    on every generation, clobbering the prior value. (Caught 2026-
+    05-13 when daily/total counters added without a select update.)
+    """
     try:
         resp = (
             _db()
@@ -386,7 +396,8 @@ def _load_user(user_id: str) -> Optional[dict]:
             .select(
                 "id, is_subscribed, subscription_period, subscription_end_date, "
                 "trial_started_at, trial_generations_used, "
-                "period_started_at, period_generations"
+                "period_started_at, period_generations, "
+                "daily_generations, total_generations, last_generation_at"
             )
             .eq("id", user_id)
             .single()
