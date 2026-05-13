@@ -184,33 +184,70 @@ class SubscriptionManager:
             print(f"[Sync][V2] body[:500]: {response.text[:500]}")
             return None
 
+        import json
         data = response.json()
         items = data.get("items", [])
         print(f"[Sync][V2] active_entitlement_count={len(items)}")
-        for it in items:
-            print(
-                f"[Sync][V2] item: lookup_key={it.get('lookup_key')} "
-                f"expires_date={it.get('expires_date')} "
-                f"product_identifier={it.get('product_identifier')}"
+        # Log raw items so any future RC schema drift surfaces in
+        # one read. Earlier guess at field names (lookup_key /
+        # expires_date / product_identifier) returned None for every
+        # field — V2's actual shape used different keys.
+        for i, it in enumerate(items):
+            print(f"[Sync][V2] item[{i}] raw: {json.dumps(it)[:500]}")
+
+        # Pick the entitlement for `pro`. RC V2's schema labels the
+        # entitlement key under different names across endpoints +
+        # SDK versions — try the documented ones in priority order.
+        def _ent_key(it: dict) -> str:
+            return (
+                it.get("lookup_key")
+                or it.get("entitlement_identifier")
+                or it.get("identifier")
+                or it.get("key")
+                or it.get("id")
+                or ""
             )
 
-        # Pick the "pro" entitlement specifically (matches Flutter
-        # SubscriptionManager.proEntitlement).
+        def _ent_expires(it: dict):
+            return (
+                it.get("expires_date")
+                or it.get("expires_at")
+                or it.get("expiration_at")
+                or it.get("expiration_date")
+            )
+
+        def _ent_product(it: dict) -> str:
+            return (
+                it.get("product_identifier")
+                or it.get("product_id")
+                or it.get("store_product_identifier")
+                or (it.get("product") or {}).get("identifier")
+                or (it.get("product") or {}).get("id")
+                or ""
+            )
+
         pro_item = next(
-            (it for it in items if it.get("lookup_key") == "pro"),
+            (it for it in items if _ent_key(it).lower() == "pro"),
             None,
         )
         if not pro_item:
-            print("[Sync][V2] no 'pro' entitlement in active list")
-            return True, None, None  # entitlement count > 0 but not ours
+            # Defensive — if items exist but none match 'pro' it's
+            # almost certainly a schema we don't grok. Treat as
+            # subscribed (count > 0) but flag period as None so
+            # entitlement_manager falls back to monthly caps. Better
+            # to over-serve than block a paying user.
+            print(
+                f"[Sync][V2] no 'pro' entitlement in active list — "
+                f"keys seen: {[_ent_key(it) for it in items]}"
+            )
+            return len(items) > 0, None, None
 
-        expires_str = pro_item.get("expires_date")
+        expires_str = _ent_expires(pro_item)
         is_active = self._is_expires_active(expires_str, "[Sync][V2] pro")
 
-        # V2 active_entitlements includes product_identifier directly.
         period = None
         if is_active:
-            pid = (pro_item.get("product_identifier") or "").lower()
+            pid = _ent_product(pro_item).lower()
             if "week" in pid or "wk" in pid:
                 period = "weekly"
             elif "year" in pid or "annual" in pid or "yr" in pid:
