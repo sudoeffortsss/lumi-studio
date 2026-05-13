@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../state/profile_store.dart';
 import '../ui/frosted_mascot.dart';
 import '../ui/glass_chip.dart';
@@ -47,7 +48,11 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Couldn\'t save your name — $e')),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.onboardingNameSaveError('$e'),
+          ),
+        ),
       );
       setState(() => _saving = false);
       return;
@@ -151,17 +156,28 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
                         letterSpacing: -0.4,
                       ),
                       children: [
-                        const TextSpan(text: "Hi, I'm "),
+                        TextSpan(
+                          text: AppLocalizations.of(
+                            context,
+                          )!.onboardingNameGreetingPrefix,
+                        ),
+                        // 'Lumi' is the product brand name — intentionally
+                        // NOT localized. Same rule applies to 'LUMI QUEEN'
+                        // on the paywall.
                         TextSpan(
                           text: 'Lumi',
                           style: TextStyle(color: brand.accentHi),
                         ),
-                        const TextSpan(text: '.'),
+                        TextSpan(
+                          text: AppLocalizations.of(
+                            context,
+                          )!.onboardingNameGreetingSuffix,
+                        ),
                       ],
                     ),
                   ),
                   Text(
-                    'What shall we call you?',
+                    AppLocalizations.of(context)!.onboardingNameQuestion,
                     style: GoogleFonts.urbanist(
                       fontSize: 30,
                       fontWeight: FontWeight.w300,
@@ -251,7 +267,7 @@ class _GlassPillInput extends StatelessWidget {
             ),
             decoration: InputDecoration(
               isCollapsed: true,
-              hintText: 'Your name',
+              hintText: AppLocalizations.of(context)!.onboardingNamePlaceholder,
               hintStyle: GoogleFonts.urbanist(
                 fontSize: 16,
                 fontWeight: FontWeight.w500,

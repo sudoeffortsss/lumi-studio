@@ -119,20 +119,20 @@ def load_all_templates() -> list[dict]:
 
 
 def load_bundles() -> list[dict]:
-    """Load assets/archetype_bundles.json + attach γ FKs.
+    """Load assets/archetype_bundles.json + attach γ FK.
 
-    Sets two template FKs per archetype row:
-      - template_id          — legacy 1:1 mapping via TEMPLATE_MAP.
-                               Kept until backend reads exclusively
-                               from primary_template_id.
-      - primary_template_id  — the canonical look for ResultScreen,
-                               sourced from look_bundles.json by
-                               finding the row whose archetype_id
-                               matches AND is_primary is true.
-                               Falls back to TEMPLATE_MAP if no
-                               look_bundles row is marked primary
-                               (defensive — should not happen post
-                               2026-04-27 curation).
+    Sets primary_template_id per archetype row, sourced from
+    look_bundles.json by finding the row whose archetype_id matches
+    AND is_primary is true. Falls back to TEMPLATE_MAP if no
+    look_bundles row is marked primary (defensive — should not
+    happen post 2026-04-27 curation).
+
+    2026-05-12: legacy columns (schema_version, focus, picks,
+    template_id, image_prompt) dropped from archetype_bundles. Only
+    id / title / subtitle / about_you / primary_template_id are
+    upserted now. The JSON asset still carries the extra fields for
+    historical reasons but they're no longer mirrored to the DB. See
+    supabase/migrations/20260512000003_drop_archetype_bundle_legacy.sql.
     """
     doc = json.loads((ROOT / "assets" / "archetype_bundles.json").read_text())
     look_curation = load_look_curation()
@@ -148,16 +148,11 @@ def load_bundles() -> list[dict]:
         aid = b["id"]
         rows.append({
             "id": aid,
-            "schema_version": doc.get("schemaVersion", 1),
             "title": b["title"],
             "subtitle": b["subtitle"],
             "about_you": b["aboutYou"],
-            "focus": b.get("focus", []),
-            "picks": b.get("picks", []),
-            "template_id": TEMPLATE_MAP.get(aid),
             "primary_template_id": primary_by_archetype.get(aid)
                                    or TEMPLATE_MAP.get(aid),
-            "image_prompt": b.get("imagePrompt", ""),
         })
     return rows
 
@@ -215,15 +210,6 @@ def main():
 
     # ── Sanity checks ───────────────────────────────────────────────
     template_ids = {t["id"] for t in templates}
-    orphans = [
-        b["id"] for b in bundles
-        if b.get("template_id") and b["template_id"] not in template_ids
-    ]
-    if orphans:
-        print(f"⚠️  orphan bundles (template_id not in templates): {orphans}")
-    else:
-        print("✓ every archetype.template_id resolves")
-
     primary_orphans = [
         b["id"] for b in bundles
         if b.get("primary_template_id")

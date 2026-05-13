@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/tokens.dart';
@@ -82,7 +83,7 @@ class _LegalScreenState extends State<LegalScreen> {
                           child: Padding(
                             padding: const EdgeInsets.all(AppSpace.xl),
                             child: Text(
-                              "Couldn't load the document. Pull down to retry.",
+                              AppLocalizations.of(context)!.legalLoadError,
                               textAlign: TextAlign.center,
                               style: AppText.bodySoft(),
                             ),

@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -271,11 +273,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                "You've made the most of Lumi today! Resets tomorrow ☕",
+                AppLocalizations.of(context)!.capDailyHit,
               ),
-              duration: Duration(seconds: 3),
+              duration: const Duration(seconds: 3),
             ),
           );
         });
@@ -284,11 +286,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                "You've enjoyed all your Pro looks this month. Resets soon!",
+                AppLocalizations.of(context)!.capPeriodHit,
               ),
-              duration: Duration(seconds: 4),
+              duration: const Duration(seconds: 4),
             ),
           );
         });
@@ -300,10 +302,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           // matching the Profile-preview paywall.
           String? headline;
           if (reason == EntitlementReason.periodCapHit) {
+            final l10n = AppLocalizations.of(context)!;
             if (period == SubscriptionPeriod.weekly) {
-              headline = "Loving Lumi? Get more with Monthly or Yearly";
+              headline = l10n.capUpgradePromptWeekly;
             } else if (period == SubscriptionPeriod.monthly) {
-              headline = "You're a Lumi power user! Save \$60/year with Annual";
+              headline = l10n.capUpgradePromptMonthly;
             }
           }
           PaywallScreen.show(
@@ -461,9 +464,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.fullLookSaveFailed,
+          ),
+        ),
+      );
     } finally {
       _togglingFavorite = false;
     }
@@ -486,14 +493,18 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       final file = await DefaultCacheManager().getSingleFile(url);
       await Share.shareXFiles(
         [XFile(file.path)],
-        text: 'My Lumi Studio look · $lookTitle',
+        text: AppLocalizations.of(context)!.fullLookShareTitle(lookTitle),
         sharePositionOrigin: _sharePositionOrigin(),
       );
     } catch (e) {
       debugPrint('share failed: $e');
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Share failed — try again.')),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.fullLookShareFailed,
+          ),
+        ),
       );
     } finally {
       _sharing = false;
@@ -957,9 +968,10 @@ class _HeroPhoto extends StatelessWidget {
     } else {
       // uploading / generating — actively in progress, the only state
       // where the shimmer earns its keep (signals work-in-flight).
+      final l10n = AppLocalizations.of(context)!;
       final msg = job!.status == GenerationStatus.uploading
-          ? 'Uploading your selfie…'
-          : 'Looking like this on you takes a sec…';
+          ? l10n.fullLookUploadingSelfie
+          : l10n.fullLookGenerating;
       content = _ShimmerPlaceholder(message: msg);
     }
     return SizedBox.expand(child: content);
@@ -1537,7 +1549,9 @@ class _PaletteSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('Signature Palette'),
+        _SectionLabel(
+          AppLocalizations.of(context)!.fullLookSignaturePalette,
+        ),
         const SizedBox(height: AppSpace.md),
         Row(
           // Top-align the swatch columns so every color circle lands
@@ -1611,7 +1625,9 @@ class _FocusSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('How to Wear It'),
+        _SectionLabel(
+          AppLocalizations.of(context)!.fullLookHowToWearIt,
+        ),
         const SizedBox(height: AppSpace.md),
         ...rows,
       ],
@@ -1755,7 +1771,9 @@ class _ShopSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel('Shop the Vibe'),
+        _SectionLabel(
+          AppLocalizations.of(context)!.fullLookShopTheVibe,
+        ),
         const SizedBox(height: AppSpace.md),
         ...groups,
       ],
@@ -1956,7 +1974,7 @@ class _AlternativeCardState extends State<_AlternativeCard> {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                'Shop →',
+                AppLocalizations.of(context)!.homeShopArrow,
                 style: GoogleFonts.urbanist(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,

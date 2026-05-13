@@ -6,23 +6,36 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Thin HTTP wrapper for the beauty_persona backend. Injects the current
 /// Supabase session JWT into every call so the backend can verify_token.
+/// Also injects Accept-Language so the backend's Channel B endpoints
+/// (/api/archetype-bundles, /api/templates) return localized content.
 ///
 /// All methods return a parsed JSON body. Network / 4xx / 5xx failures
 /// throw [ApiException] — callers decide whether to swallow (e.g. seed
 /// fallback) or surface (e.g. quiz save error).
 class ApiClient {
-  ApiClient({required this.baseUrl});
+  ApiClient({required this.baseUrl, this.localeProvider});
 
   final String baseUrl;
+
+  /// Returns the current locale code ('en' / 'es' / etc) for the
+  /// Accept-Language header. Wired to [LocaleNotifier.localeCode] from
+  /// main.dart so the header tracks the live user preference. Optional
+  /// (null = no Accept-Language sent → server defaults to 'en').
+  final String Function()? localeProvider;
+
   static const Duration _readTimeout = Duration(seconds: 10);
 
   String? get _token =>
       Supabase.instance.client.auth.currentSession?.accessToken;
 
-  Map<String, String> _headers({bool json = false}) => {
-    if (_token != null) 'Authorization': 'Bearer $_token',
-    if (json) 'Content-Type': 'application/json',
-  };
+  Map<String, String> _headers({bool json = false}) {
+    final locale = localeProvider?.call();
+    return {
+      if (_token != null) 'Authorization': 'Bearer $_token',
+      if (json) 'Content-Type': 'application/json',
+      if (locale != null && locale.isNotEmpty) 'Accept-Language': locale,
+    };
+  }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 

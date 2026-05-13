@@ -4,35 +4,18 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 
 
-# --- 1. Product pick (one of 4 per archetype) ---
-class Pick(BaseModel):
-    slot: str = Field(..., description="Lips / Eyes / Cheeks / Brows")
-    productId: str
-    name: str = ""
-    brand: str = ""
-    imageUrl: str = ""
-    purchaseLink: str = ""
-    shade: str
-    hex: str
-
-
-# --- 2. Focus row (one of 4 per archetype) ---
-class FocusRow(BaseModel):
-    icon: str
-    label: str
-    detail: str
-
-
-# --- 3. Archetype bundle (what the Flutter client consumes) ---
+# --- 1. Archetype bundle (what the Flutter client consumes) ---
+# 2026-05-12: trimmed to id/title/subtitle/aboutYou. Pick + FocusRow
+# classes removed entirely (were only used by ArchetypeBundle.picks/
+# focus, which themselves were dead code — see
+# supabase/migrations/20260512000003_drop_archetype_bundle_legacy.sql).
+# The LookBundle equivalents (LookProductPick, LookApplicationStep) are
+# the live ones at the template level.
 class ArchetypeBundle(BaseModel):
     id: str = Field(..., description="PSR octant key, e.g. 'psr_hhh'")
     title: str
     subtitle: str
     aboutYou: str
-    focus: List[FocusRow]
-    picks: List[Pick]
-    imagePrompt: str = Field("", description="Inline prompt; may be empty if templateId is set")
-    templateId: Optional[str] = Field(None, description="FK into templates.id — prompt source")
 
 
 class ArchetypeBundlesResponse(BaseModel):

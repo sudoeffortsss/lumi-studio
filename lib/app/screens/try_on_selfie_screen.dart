@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../services/face_detection_service.dart';
 import '../state/entitlement_store.dart';
@@ -65,11 +66,11 @@ class TryOnSelfieScreen extends StatefulWidget {
 
     if (reason == EntitlementReason.dailyCapHit) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've made the most of Lumi today! Resets tomorrow ☕",
+            AppLocalizations.of(context)!.capDailyHit,
           ),
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -78,11 +79,11 @@ class TryOnSelfieScreen extends StatefulWidget {
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've enjoyed all your Pro looks this month. Resets soon!",
+            AppLocalizations.of(context)!.capPeriodHit,
           ),
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 4),
         ),
       );
       return;
@@ -124,6 +125,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   bool _initializing = true;
   File? _picked;
   bool _busy = false;
+  bool _capturing = false;
   String? _errorMessage;
 
   final ImagePicker _galleryPicker = ImagePicker();
@@ -176,11 +178,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (reason == EntitlementReason.dailyCapHit) {
       navigator.pop();
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've made the most of Lumi today! Resets tomorrow ☕",
+            AppLocalizations.of(context)!.capDailyHit,
           ),
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       return true;
@@ -192,11 +194,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         period == SubscriptionPeriod.yearly) {
       navigator.pop();
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've enjoyed all your Pro looks this month. Resets soon!",
+            AppLocalizations.of(context)!.capPeriodHit,
           ),
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 4),
         ),
       );
       return true;
@@ -236,7 +238,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         if (!mounted) return;
         setState(() {
           _initializing = false;
-          _errorMessage = 'No camera available on this device.';
+          _errorMessage = AppLocalizations.of(context)!.selfieErrorNoCamera;
         });
         return;
       }
@@ -271,7 +273,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _errorMessage = 'Camera unavailable — check permissions in Settings.';
+        _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorCameraUnavailable;
       });
     }
   }
@@ -294,7 +298,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
 
   Future<void> _capture() async {
     final c = _camera;
-    if (c == null || !c.value.isInitialized || _busy) return;
+    if (c == null ||
+        !c.value.isInitialized ||
+        _busy ||
+        _capturing) {
+      return;
+    }
+    _capturing = true;
     try {
       final shot = await c.takePicture();
       if (!mounted) return;
@@ -305,7 +315,12 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     } catch (e) {
       debugPrint('try-on takePicture failed: $e');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Capture failed — try again.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorCaptureFailed,
+      );
+    } finally {
+      if (mounted) _capturing = false;
     }
   }
 
@@ -327,11 +342,17 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     } on PlatformException catch (e) {
       debugPrint('try-on gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Photo access denied — check Settings.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorPhotoAccessDenied,
+      );
     } catch (e) {
       debugPrint('try-on gallery pick failed: $e');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Couldn\'t open library — try again.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorGalleryOpen,
+      );
     }
   }
 
@@ -382,8 +403,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         // same bad shot.
         _picked = null;
         _busy = false;
-        _errorMessage =
-            'No face detected. Please retake with your face clearly visible.';
+        _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorNoFaceDetected;
       });
       return;
     }
@@ -415,11 +437,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (entitlement.reason == EntitlementReason.dailyCapHit) {
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've made the most of Lumi today! Resets tomorrow ☕",
+            AppLocalizations.of(context)!.capDailyHit,
           ),
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -431,11 +453,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
       setState(() => _busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "You've enjoyed all your Pro looks this month. Resets soon!",
+            AppLocalizations.of(context)!.capPeriodHit,
           ),
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 4),
         ),
       );
       return;
@@ -454,10 +476,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       // radiant" headline — same as the Profile preview paywall.
       String? headline;
       if (reason == EntitlementReason.periodCapHit) {
+        final l10n = AppLocalizations.of(context)!;
         if (period == SubscriptionPeriod.weekly) {
-          headline = "Loving Lumi? Get more with Monthly or Yearly";
+          headline = l10n.capUpgradePromptWeekly;
         } else if (period == SubscriptionPeriod.monthly) {
-          headline = "You're a Lumi power user! Save \$60/year with Annual";
+          headline = l10n.capUpgradePromptMonthly;
         }
       }
       final unlocked = await PaywallScreen.show(
@@ -554,7 +577,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'TRY ON',
+                              AppLocalizations.of(context)!.tryOnEyebrow,
                               style: GoogleFonts.urbanist(
                                 fontSize: 36,
                                 fontWeight: FontWeight.w300,
@@ -807,10 +830,9 @@ class _TrialCreditBanner extends StatelessWidget {
     }
 
     // Singular vs. plural + the "make it count" tail only on the very
-    // last free try.
-    final label = remaining == 1
-        ? '1 free try left, make it count'
-        : '$remaining free tries left';
+    // last free try. ICU plural in ARB handles both forms (see
+    // tryOnFreeTriesLeft in app_en.arb).
+    final label = AppLocalizations.of(context)!.tryOnFreeTriesLeft(remaining);
 
     return Container(
       padding: const EdgeInsets.symmetric(

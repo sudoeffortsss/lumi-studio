@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../ui/frosted_card.dart';
 import '../ui/tokens.dart';
 
@@ -80,19 +81,19 @@ class _SourceSheet extends StatelessWidget {
             children: [
               _SheetRow(
                 icon: Icons.camera_alt_rounded,
-                label: 'Take a photo',
+                label: AppLocalizations.of(context)!.selfiePickerCamera,
                 onTap: () => Navigator.of(context).pop(ImageSource.camera),
               ),
               Divider(color: brand.ink.withValues(alpha: 0.08), height: 1),
               _SheetRow(
                 icon: Icons.photo_library_rounded,
-                label: 'Choose from library',
+                label: AppLocalizations.of(context)!.selfiePickerLibrary,
                 onTap: () => Navigator.of(context).pop(ImageSource.gallery),
               ),
               Divider(color: brand.ink.withValues(alpha: 0.08), height: 1),
               _SheetRow(
                 icon: Icons.close_rounded,
-                label: 'Cancel',
+                label: AppLocalizations.of(context)!.commonCancel,
                 muted: true,
                 onTap: () => Navigator.of(context).pop(),
               ),

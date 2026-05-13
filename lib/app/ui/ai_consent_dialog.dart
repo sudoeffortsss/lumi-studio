@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../screens/legal_screen.dart';
 import 'pill_button.dart';
 import 'tokens.dart';
@@ -105,7 +106,7 @@ class AIConsentDialog extends StatelessWidget {
                         const SizedBox(width: AppSpace.sm),
                         Expanded(
                           child: Text(
-                            'AI Processing Notice',
+                            AppLocalizations.of(context)!.aiConsentTitle,
                             style: GoogleFonts.urbanist(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
@@ -121,8 +122,7 @@ class AIConsentDialog extends StatelessWidget {
                     // Headline body copy — names Google specifically per
                     // 5.1.2(i).
                     Text(
-                      'To create your virtual makeup look, Lumi sends your '
-                      'photo to Google for processing by the Gemini AI model.',
+                      AppLocalizations.of(context)!.aiConsentBody1,
                       style: GoogleFonts.urbanist(
                         fontSize: 14,
                         fontWeight: FontWeight.w400,
@@ -136,9 +136,7 @@ class AIConsentDialog extends StatelessWidget {
                     // used for training" concern explicitly, which is the
                     // most common Apple reviewer + user question.
                     Text(
-                      'Your photo is used only to generate this result. '
-                      'Google does not use it to train its general AI models '
-                      'under our current agreement.',
+                      AppLocalizations.of(context)!.aiConsentBody2,
                       style: GoogleFonts.urbanist(
                         fontSize: 13,
                         fontWeight: FontWeight.w400,
@@ -156,8 +154,10 @@ class AIConsentDialog extends StatelessWidget {
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => const LegalScreen(
-                              title: 'Privacy Policy',
+                            builder: (_) => LegalScreen(
+                              title: AppLocalizations.of(
+                                context,
+                              )!.legalPrivacyPolicyTitle,
                               assetPath: 'assets/legal/privacy_policy.txt',
                             ),
                           ),
@@ -165,7 +165,7 @@ class AIConsentDialog extends StatelessWidget {
                       },
                       behavior: HitTestBehavior.opaque,
                       child: Text(
-                        'View Privacy Policy',
+                        AppLocalizations.of(context)!.aiConsentPrivacyLink,
                         style: GoogleFonts.urbanist(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -185,7 +185,7 @@ class AIConsentDialog extends StatelessWidget {
               // consent action to be an affirmative tap, not a default
               // pre-selection.
               PillButton(
-                label: 'I Agree, Continue',
+                label: AppLocalizations.of(context)!.aiConsentAgree,
                 expand: true,
                 onPressed: () => Navigator.of(context).pop(true),
               ),
@@ -201,7 +201,7 @@ class AIConsentDialog extends StatelessWidget {
                   foregroundColor: brand.inkSoft,
                 ),
                 child: Text(
-                  'Cancel',
+                  AppLocalizations.of(context)!.commonCancel,
                   style: GoogleFonts.urbanist(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,

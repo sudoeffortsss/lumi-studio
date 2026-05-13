@@ -1,0 +1,457 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Spanish Castilian (`es`).
+class AppLocalizationsEs extends AppLocalizations {
+  AppLocalizationsEs([String locale = 'es']) : super(locale);
+
+  @override
+  String get appTitle => 'Lumi Studio';
+
+  @override
+  String get paywallHeadlineDefault => 'Conviértete en tu\nmejor versión';
+
+  @override
+  String get paywallLumiQueenLabel => 'LUMI QUEEN';
+
+  @override
+  String get paywallRestoreLink => 'Restaurar';
+
+  @override
+  String get paywallTermsLink => 'Términos';
+
+  @override
+  String get paywallPrivacyLink => 'Privacidad';
+
+  @override
+  String get legalTermsOfServiceTitle => 'Términos del Servicio';
+
+  @override
+  String get legalPrivacyPolicyTitle => 'Política de Privacidad';
+
+  @override
+  String get paywallPlanAnnual => 'Anual';
+
+  @override
+  String get paywallPlanMonthly => 'Mensual';
+
+  @override
+  String get paywallPlanWeekly => 'Semanal';
+
+  @override
+  String get paywallCadenceSuffixYearly => '/año';
+
+  @override
+  String get paywallCadenceSuffixMonthly => '/mes';
+
+  @override
+  String get paywallCadenceSuffixWeekly => '/semana';
+
+  @override
+  String get paywallBilledAnnually =>
+      'Facturado anualmente · cancela cuando quieras';
+
+  @override
+  String get paywallBilledMonthly =>
+      'Facturado mensualmente · cancela cuando quieras';
+
+  @override
+  String get paywallBilledWeekly =>
+      'Facturado semanalmente · cancela cuando quieras';
+
+  @override
+  String paywallMonthlyEquiv(String amount) {
+    return 'Solo $amount/mes, facturado anualmente';
+  }
+
+  @override
+  String paywallSaveBadge(int percent) {
+    return 'AHORRA $percent%';
+  }
+
+  @override
+  String get paywallContinueButton => 'Continuar';
+
+  @override
+  String paywallContinueWithPlan(String planName) {
+    return 'Continuar con $planName';
+  }
+
+  @override
+  String paywallDisclaimerYearly(String price) {
+    return '$price facturado anualmente · cancela cuando quieras';
+  }
+
+  @override
+  String paywallDisclaimerMonthly(String price) {
+    return '$price facturado mensualmente · cancela cuando quieras';
+  }
+
+  @override
+  String paywallDisclaimerWeekly(String price) {
+    return '$price facturado semanalmente · cancela cuando quieras';
+  }
+
+  @override
+  String get paywallLoadError =>
+      'No se pudieron cargar las opciones de suscripción. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get paywallNoProductsError =>
+      'No hay productos de suscripción disponibles. Asegúrate de que tus productos estén configurados en App Store Connect Y vinculados a una Oferta en RevenueCat.';
+
+  @override
+  String get paywallTryAgain => 'Inténtalo de nuevo';
+
+  @override
+  String get paywallWelcomeQueen => 'Bienvenida a Lumi Queen';
+
+  @override
+  String get paywallPurchaseFailed => 'Compra fallida';
+
+  @override
+  String get paywallSubscriptionRestored => 'Suscripción restaurada ✨';
+
+  @override
+  String get paywallNoPriorSubscription =>
+      'No se encontró una suscripción previa en este Apple ID.';
+
+  @override
+  String get paywallRestoreFailed => 'No se pudo restaurar';
+
+  @override
+  String onboardingNameSaveError(String error) {
+    return 'No se pudo guardar tu nombre: $error';
+  }
+
+  @override
+  String get onboardingNameGreetingPrefix => 'Hola, soy ';
+
+  @override
+  String get onboardingNameGreetingSuffix => '.';
+
+  @override
+  String get onboardingNameQuestion => '¿Cómo te llamamos?';
+
+  @override
+  String get onboardingNamePlaceholder => 'Tu nombre';
+
+  @override
+  String get selfieTitleLine1 => 'Ahora sonríe,';
+
+  @override
+  String get selfieTitleLine2 => 'te voy a pintar.';
+
+  @override
+  String get selfieErrorNoCamera =>
+      'No hay cámara disponible en este dispositivo.';
+
+  @override
+  String get selfieErrorCameraUnavailable =>
+      'Cámara no disponible. Revisa los permisos en Ajustes.';
+
+  @override
+  String get selfieErrorCaptureFailed =>
+      'No se pudo capturar. Inténtalo de nuevo.';
+
+  @override
+  String get selfieErrorPhotoAccessDenied =>
+      'Acceso a fotos denegado. Revisa Ajustes.';
+
+  @override
+  String get selfieErrorGalleryOpen =>
+      'No se pudo abrir la galería. Inténtalo de nuevo.';
+
+  @override
+  String get selfieErrorNoFaceDetected =>
+      'No se detectó un rostro. Vuelve a tomar la foto con tu cara claramente visible.';
+
+  @override
+  String get selfieErrorUploadFailed => 'Subida fallida. Inténtalo de nuevo.';
+
+  @override
+  String get selfieErrorProfileUpdate =>
+      'Se subió la foto pero falló la actualización del perfil. Inténtalo de nuevo.';
+
+  @override
+  String get selfieErrorLibraryNotReady =>
+      'La galería de looks aún no está lista. Inténtalo de nuevo desde la Galería.';
+
+  @override
+  String get homeGreeting => 'Hola';
+
+  @override
+  String get homeNameFallback => 'guapa';
+
+  @override
+  String get homeHeadlinePrefix => 'Exploremos tus ';
+
+  @override
+  String get homeHeadlineSuffix => 'secretos de belleza';
+
+  @override
+  String get homeTodaysEditEyebrow => 'EDICIÓN DE HOY';
+
+  @override
+  String get homeTodaysEditCta => 'Pruébatelo';
+
+  @override
+  String get homeEmptyPersonaEyebrow => 'AÚN SIN PERSONA';
+
+  @override
+  String get homeEmptyPersonaTitle => 'Haz el quiz';
+
+  @override
+  String get homeEmptyPersonaBody =>
+      'Seis preguntas rápidas para descubrir tu persona de belleza actual.';
+
+  @override
+  String get homeEmptyPersonaCta => 'Empezar el quiz';
+
+  @override
+  String get homeRecentCreationsEyebrow => 'CREACIONES RECIENTES';
+
+  @override
+  String get homeViewAll => 'Ver todo';
+
+  @override
+  String get homeRecentProductsEyebrow => 'PRODUCTOS RECIENTES';
+
+  @override
+  String get homeShopArrow => 'Comprar →';
+
+  @override
+  String get galleryEyebrow => 'GALERÍA';
+
+  @override
+  String get galleryTitle => 'Todos los looks';
+
+  @override
+  String get galleryEmptyError =>
+      'Los looks aún no han cargado. Desliza para refrescar o reinicia la app.';
+
+  @override
+  String get wardrobeEyebrow => 'ARMARIO';
+
+  @override
+  String get wardrobeTitle => 'Tus creaciones';
+
+  @override
+  String get wardrobeOpenError =>
+      'Los detalles del look aún no están listos. Reinicia la app.';
+
+  @override
+  String get wardrobeFavoriteSaveFailed =>
+      'No se pudo guardar. Inténtalo de nuevo.';
+
+  @override
+  String get wardrobeDeleteDialogTitle => '¿Eliminar esta creación?';
+
+  @override
+  String get wardrobeDeleteDialogBody =>
+      'Esto elimina la foto de tu biblioteca. No se puede deshacer.';
+
+  @override
+  String get wardrobeDeleteDialogKeep => 'Mantener';
+
+  @override
+  String get wardrobeDeleteDialogConfirm => 'Eliminar';
+
+  @override
+  String get wardrobeDeleteFailed => 'No se pudo eliminar. Inténtalo de nuevo.';
+
+  @override
+  String get wardrobeEmptyTitle => 'Aún sin creaciones';
+
+  @override
+  String get wardrobeEmptyBody =>
+      'Prueba un look desde la Galería. Cada creación queda aquí.';
+
+  @override
+  String get commonClose => 'Cerrar';
+
+  @override
+  String get profileSettingsEyebrow => 'AJUSTES';
+
+  @override
+  String get profileSendFeedbackLabel => 'Enviar comentarios';
+
+  @override
+  String get profileFeedbackEyebrow => 'ENVIAR COMENTARIOS';
+
+  @override
+  String get profileFeedbackBody =>
+      'Cuéntanos qué funciona, qué falla, qué se ve raro. Cada nota da forma a la próxima versión.';
+
+  @override
+  String profileHelloName(String name) {
+    return 'Hola, $name';
+  }
+
+  @override
+  String get profileNoPersonaBody =>
+      'Haz el quiz para descubrir tu persona de belleza. Seis preguntas rápidas para ubicarte en una de ocho identidades.';
+
+  @override
+  String get profileBeautyPersonasEyebrow => 'PERSONAS DE BELLEZA';
+
+  @override
+  String get profileYouBadge => 'TÚ';
+
+  @override
+  String get profileYouAreEyebrow => 'ERES';
+
+  @override
+  String profileSignatureLooks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'LOOKS INSIGNIA',
+      one: 'LOOK INSIGNIA',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get capDailyHit =>
+      '¡Ya aprovechaste Lumi al máximo hoy! Se reinicia mañana ☕';
+
+  @override
+  String get capPeriodHit =>
+      '¡Ya disfrutaste todos tus looks Pro este mes! Se reinicia pronto.';
+
+  @override
+  String get capUpgradePromptWeekly =>
+      '¿Te encanta Lumi? Obtén más con Mensual o Anual';
+
+  @override
+  String get capUpgradePromptMonthly =>
+      '¡Eres una power user de Lumi! Ahorra \$60/año con Anual';
+
+  @override
+  String get fullLookSaveFailed => 'No se pudo guardar. Inténtalo de nuevo.';
+
+  @override
+  String fullLookShareTitle(String lookTitle) {
+    return 'Mi look de Lumi Studio · $lookTitle';
+  }
+
+  @override
+  String get fullLookShareFailed => 'No se pudo compartir. Inténtalo de nuevo.';
+
+  @override
+  String get fullLookUploadingSelfie => 'Subiendo tu selfie…';
+
+  @override
+  String get fullLookGenerating => 'Verte así toma un segundo…';
+
+  @override
+  String get fullLookSignaturePalette => 'Paleta Insignia';
+
+  @override
+  String get fullLookHowToWearIt => 'Cómo Usarlo';
+
+  @override
+  String get fullLookShopTheVibe => 'Compra el Vibe';
+
+  @override
+  String get tryOnEyebrow => 'PRUÉBATELO';
+
+  @override
+  String tryOnFreeTriesLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Te quedan $count pruebas gratis',
+      one: 'Te queda 1 prueba gratis, aprovéchala',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get commonCancel => 'Cancelar';
+
+  @override
+  String get legalLoadError =>
+      'No se pudo cargar el documento. Desliza hacia abajo para reintentar.';
+
+  @override
+  String get selfiePickerCamera => 'Tomar foto';
+
+  @override
+  String get selfiePickerLibrary => 'Elegir de la galería';
+
+  @override
+  String get aiConsentTitle => 'Aviso de Procesamiento con IA';
+
+  @override
+  String get aiConsentBody1 =>
+      'Para crear tu look de maquillaje virtual, Lumi envía tu foto a Google para procesarla con el modelo de IA Gemini.';
+
+  @override
+  String get aiConsentBody2 =>
+      'Tu foto se usa solo para generar este resultado. Google no la usa para entrenar sus modelos generales de IA bajo nuestro acuerdo actual.';
+
+  @override
+  String get aiConsentPrivacyLink => 'Ver Política de Privacidad';
+
+  @override
+  String get aiConsentAgree => 'Acepto, Continuar';
+
+  @override
+  String get dimensionPresence => 'Presencia';
+
+  @override
+  String get dimensionSoftness => 'Suavidad';
+
+  @override
+  String get dimensionRefinement => 'Refinamiento';
+
+  @override
+  String get generationBannerUploading => 'Subiendo selfie…';
+
+  @override
+  String get generationBannerCreating => 'Creando tu look…';
+
+  @override
+  String get generationBannerReady => 'Tu look está listo';
+
+  @override
+  String get generationBannerFailed => 'Generación fallida';
+
+  @override
+  String get settingsLanguageRow => 'Idioma';
+
+  @override
+  String get languageEyebrow => 'IDIOMA';
+
+  @override
+  String get languageSystemDefault => 'Predeterminado del sistema';
+
+  @override
+  String quizProgressLabel(int current, int total) {
+    return 'Pregunta $current de $total';
+  }
+
+  @override
+  String get resultLibraryNotReady =>
+      'La galería de looks no está lista. Desliza para refrescar o reinicia.';
+
+  @override
+  String get resultYourPersonaEyebrow => 'TU PERSONA';
+
+  @override
+  String get resultAboutYouEyebrow => 'SOBRE TI';
+
+  @override
+  String get resultCtaTryLookOnMe => 'Pruébame este look';
+
+  @override
+  String get resultCtaMaybeLater => 'Tal vez después';
+
+  @override
+  String get resultCtaGetFullLook => 'Ver tu look completo';
+}

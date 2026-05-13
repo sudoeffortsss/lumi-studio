@@ -9,6 +9,18 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # i18n stack — Flutter's official localization toolchain. Added
+  # 2026-05-12 to support EN + ES (LATAM-first launch). New strings
+  # are authored in lib/l10n/app_en.arb (the template), then mirrored
+  # into app_es.arb etc. The `generate: true` flag in the flutter:
+  # section below triggers `flutter gen-l10n` automatically on every
+  # `flutter pub get`, regenerating lib/l10n/app_localizations.dart.
+  # flutter_localizations ships built-in Material/Cupertino translations
+  # for ~80 locales; intl provides ICU plural / gender / date / number
+  # formatting that the generated AppLocalizations class depends on.
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
   cupertino_icons: ^1.0.8
   google_fonts: ^6.2.1
   flutter_animate: ^4.5.0
@@ -45,6 +57,11 @@ dependencies:
   # from the prior lumistudio-dev project where it shipped
   # successfully.
   google_mlkit_face_detection: ^0.12.0
+  # shared_preferences — local key/value persistence. Added 2026-05-12
+  # for the in-app language switcher (LocaleNotifier persists the user's
+  # locale override across cold launches). Already comes transitively
+  # via several deps but pinning explicitly so the version is stable.
+  shared_preferences: ^2.3.0
   # image — decoder + EXIF orientation baker. ML Kit's
   # `InputImage.fromFilePath` is sensitive to EXIF rotation
   # metadata: an iPhone shot held in portrait carries
@@ -61,6 +78,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Triggers `flutter gen-l10n` automatically on every `flutter pub get`,
+  # regenerating lib/l10n/app_localizations.dart from the .arb files.
+  # Required by the i18n stack (flutter_localizations + intl in deps above).
+  generate: true
   assets:
     - assets/images/
     - assets/legal/

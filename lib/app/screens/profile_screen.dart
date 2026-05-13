@@ -6,7 +6,9 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../data/archetype_repository.dart';
+import '../state/locale_notifier.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/archetype_bundle.dart';
 import '../models/look_bundle.dart';
@@ -249,8 +251,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ),
                   child: Row(
                     children: [
-                      Text('SETTINGS', style: AppText.eyebrow()),
+                      Text(
+                        AppLocalizations.of(context)!.profileSettingsEyebrow,
+                        style: AppText.eyebrow(),
+                      ),
                       const Spacer(),
+                      // Brand name + version — both intentionally kept
+                      // English (trademark + tech detail; localizing
+                      // would just add noise).
                       Text(
                         'Lumi Studio · v1.0.0',
                         style: AppText.label().copyWith(
@@ -263,12 +271,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
                 _SettingsRow(
                   icon: Icons.description_outlined,
-                  label: 'Terms of Service',
+                  label: AppLocalizations.of(context)!.legalTermsOfServiceTitle,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _openLegal(
                       context,
-                      title: 'Terms of Service',
+                      title: AppLocalizations.of(
+                        context,
+                      )!.legalTermsOfServiceTitle,
                       asset: 'assets/legal/terms_of_service.txt',
                     );
                   },
@@ -276,20 +286,31 @@ class _ProfileScreenState extends State<ProfileScreen>
                 _SettingsDivider(),
                 _SettingsRow(
                   icon: Icons.lock_outline_rounded,
-                  label: 'Privacy Policy',
+                  label: AppLocalizations.of(context)!.legalPrivacyPolicyTitle,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _openLegal(
                       context,
-                      title: 'Privacy Policy',
+                      title: AppLocalizations.of(
+                        context,
+                      )!.legalPrivacyPolicyTitle,
                       asset: 'assets/legal/privacy_policy.txt',
                     );
                   },
                 ),
                 _SettingsDivider(),
                 _SettingsRow(
+                  icon: Icons.language_rounded,
+                  label: AppLocalizations.of(context)!.settingsLanguageRow,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _showLanguageSheet(context);
+                  },
+                ),
+                _SettingsDivider(),
+                _SettingsRow(
                   icon: Icons.mail_outline_rounded,
-                  label: 'Send feedback',
+                  label: AppLocalizations.of(context)!.profileSendFeedbackLabel,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _showFeedbackSheet(context);
@@ -325,6 +346,89 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
+  /// Language switcher sheet. 3 options: System default (= no override,
+  /// follow OS) / English / Español. Native language names ("English" /
+  /// "Español") are intentionally NOT localized — iOS Settings does the
+  /// same. After selecting, refreshes the archetype + look-bundle
+  /// repositories so server-driven content (Channel B) re-fetches in
+  /// the new locale immediately.
+  void _showLanguageSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final localeNotifier = LocaleScope.of(context);
+        final current = localeNotifier.override;
+        Future<void> pick(String? code) async {
+          Navigator.of(sheetCtx).pop();
+          await localeNotifier.setOverride(code);
+          if (!context.mounted) return;
+          // Re-fetch server-driven content so cached EN data doesn't
+          // linger after the switch. Fire-and-forget — repos handle
+          // their own error fallbacks.
+          ArchetypeScope.of(context).refresh();
+          LookBundleScope.of(context).refresh();
+        }
+
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              AppSpace.md,
+              AppSpace.lg,
+              AppSpace.lg,
+            ),
+            child: SolidCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpace.lg,
+                      AppSpace.lg,
+                      AppSpace.lg,
+                      AppSpace.sm,
+                    ),
+                    child: Row(
+                      children: [
+                        Text(
+                          AppLocalizations.of(context)!.languageEyebrow,
+                          style: AppText.eyebrow(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _LanguageRow(
+                    label: AppLocalizations.of(context)!.languageSystemDefault,
+                    selected: current == null,
+                    onTap: () => pick(null),
+                  ),
+                  _SettingsDivider(),
+                  // Native names — NOT localized by design (iOS Settings
+                  // convention: a Spanish speaker sees "English" and
+                  // "Español" so they recognize their target language).
+                  _LanguageRow(
+                    label: 'English',
+                    selected: current == 'en',
+                    onTap: () => pick('en'),
+                  ),
+                  _SettingsDivider(),
+                  _LanguageRow(
+                    label: 'Español',
+                    selected: current == 'es',
+                    onTap: () => pick('es'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// Feedback hint sheet. Avoids `url_launcher` dep — just shows the
   /// support email so the user can copy-paste.
   void _showFeedbackSheet(BuildContext context) {
@@ -346,14 +450,18 @@ class _ProfileScreenState extends State<ProfileScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('SEND FEEDBACK', style: AppText.eyebrow()),
+                Text(
+                  AppLocalizations.of(context)!.profileFeedbackEyebrow,
+                  style: AppText.eyebrow(),
+                ),
                 const SizedBox(height: AppSpace.sm),
                 Text(
-                  'Tell us what works, what breaks, what looks off — '
-                  'every note shapes the next version.',
+                  AppLocalizations.of(context)!.profileFeedbackBody,
                   style: AppText.bodySoft(),
                 ),
                 const SizedBox(height: AppSpace.md),
+                // Support email kept verbatim — brand contact info, not
+                // user-facing prose. Translators leave as-is.
                 Text(
                   'customer@lumi-studio.app',
                   style: GoogleFonts.urbanist(
@@ -369,7 +477,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   child: TextButton(
                     onPressed: () => Navigator.of(ctx).pop(),
                     child: Text(
-                      'Close',
+                      AppLocalizations.of(context)!.commonClose,
                       style: AppText.labelStrong().copyWith(
                         color: brand.inkSoft,
                       ),
@@ -499,9 +607,10 @@ class _IdentityBlockState extends State<_IdentityBlock> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final name = (widget.displayName != null && widget.displayName!.isNotEmpty)
         ? widget.displayName!
-        : 'there';
+        : l10n.homeNameFallback;
     final bundle = widget.latest != null
         ? ArchetypeScope.of(context).bundle(widget.latest!.archetypeId)
         : null;
@@ -513,7 +622,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
         _Avatar(signedUrl: _signedUrl, onLoadFailed: _onAvatarLoadFailed),
         const SizedBox(height: AppSpace.md),
         Text(
-          'Hello, $name',
+          l10n.profileHelloName(name),
           style: AppText.bodySoft().copyWith(
             fontSize: 14,
             color: brand.inkSoft,
@@ -629,7 +738,10 @@ class _AboutYouCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('ABOUT YOU', style: AppText.eyebrow()),
+          Text(
+            AppLocalizations.of(context)!.resultAboutYouEyebrow,
+            style: AppText.eyebrow(),
+          ),
           const SizedBox(height: AppSpace.sm),
           Text(
             about,
@@ -655,11 +767,13 @@ class _NoPersonaYet extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('NO PERSONA YET', style: AppText.eyebrow()),
+          Text(
+            AppLocalizations.of(context)!.homeEmptyPersonaEyebrow,
+            style: AppText.eyebrow(),
+          ),
           const SizedBox(height: AppSpace.sm),
           Text(
-            'Take the quiz to surface your beauty persona — six quick '
-            'questions to map you onto one of eight identities.',
+            AppLocalizations.of(context)!.profileNoPersonaBody,
             style: AppText.bodySoft(),
           ),
         ],
@@ -707,6 +821,54 @@ class _SettingsRow extends StatelessWidget {
                 ),
               ),
               Icon(Icons.chevron_right_rounded, size: 18, color: brand.inkSoft),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Language-picker row: label + optional check mark for the currently
+/// selected language. Visually mirrors [_SettingsRow] (same Material +
+/// InkWell + padding) but renders a checkmark trailing instead of the
+/// chevron, so the user sees their current choice at a glance.
+class _LanguageRow extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _LanguageRow({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.lg,
+            vertical: AppSpace.md,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: GoogleFonts.urbanist(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: brand.ink,
+                  ),
+                ),
+              ),
+              if (selected)
+                Icon(Icons.check_rounded, size: 20, color: brand.accent),
             ],
           ),
         ),
@@ -764,7 +926,10 @@ class _PersonasExplorer extends StatelessWidget {
             AppSpace.xl,
             AppSpace.sm,
           ),
-          child: Text('BEAUTY PERSONAS', style: AppText.eyebrow()),
+          child: Text(
+            AppLocalizations.of(context)!.profileBeautyPersonasEyebrow,
+            style: AppText.eyebrow(),
+          ),
         ),
         SizedBox(
           height: 232,
@@ -873,7 +1038,7 @@ class _PersonaCard extends StatelessWidget {
                         vertical: AppSpace.xxs,
                       ),
                       child: Text(
-                        'YOU',
+                        AppLocalizations.of(context)!.profileYouBadge,
                         style: AppText.eyebrow().copyWith(
                           color: Colors.white,
                           fontSize: 9,
@@ -987,7 +1152,7 @@ class _PersonaDetailSheet extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpace.xs),
                     child: Text(
-                      'YOU ARE',
+                      AppLocalizations.of(context)!.profileYouAreEyebrow,
                       style: AppText.eyebrow().copyWith(
                         color: brand.accentHi,
                         fontSize: 10,
@@ -1027,7 +1192,9 @@ class _PersonaDetailSheet extends StatelessWidget {
                 if (looks.isNotEmpty) ...[
                   const SizedBox(height: AppSpace.xl),
                   Text(
-                    looks.length == 1 ? 'SIGNATURE LOOK' : 'SIGNATURE LOOKS',
+                    AppLocalizations.of(
+                      context,
+                    )!.profileSignatureLooks(looks.length),
                     style: AppText.eyebrow().copyWith(color: brand.accentHi),
                   ),
                   const SizedBox(height: AppSpace.sm),
@@ -1039,7 +1206,7 @@ class _PersonaDetailSheet extends StatelessWidget {
                   child: TextButton(
                     onPressed: () => Navigator.of(sheetCtx).pop(),
                     child: Text(
-                      'Close',
+                      AppLocalizations.of(context)!.commonClose,
                       style: AppText.labelStrong().copyWith(
                         color: brand.inkSoft,
                       ),

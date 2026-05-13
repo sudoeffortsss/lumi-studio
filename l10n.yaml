@@ -1,0 +1,17 @@
+# Flutter i18n configuration. Drives `flutter gen-l10n`, which runs
+# automatically on `flutter pub get` (via `generate: true` in pubspec.yaml).
+#
+# - Source-of-truth language is English (app_en.arb); other locales
+#   (e.g. app_es.arb for Spanish) mirror its keys with translated values.
+# - Generated code lands in lib/l10n/app_localizations.dart and is
+#   imported in main.dart to wire MaterialApp's localizationsDelegates +
+#   supportedLocales.
+# - output-dir keeps the generated file co-located with the .arb files
+#   for easy inspection (instead of buried in .dart_tool/). Newer Flutter
+#   versions removed `synthetic-package` — non-synthetic is now the
+#   default behavior when output-dir is specified.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+output-dir: lib/l10n

@@ -24,10 +24,6 @@ void main() {
       doc = json.decode(file.readAsStringSync()) as Map<String, dynamic>;
     });
 
-    test('schemaVersion matches model', () {
-      expect(doc['schemaVersion'], ArchetypeBundle.schemaVersion);
-    });
-
     test('seed contains all 8 PSR octant ids exactly once', () {
       final bundles = (doc['bundles'] as List).cast<Map<String, dynamic>>();
       final ids = bundles.map((b) => b['id'] as String).toSet();
@@ -35,7 +31,14 @@ void main() {
       expect(bundles.length, 8, reason: 'no duplicate ids');
     });
 
-    test('every bundle round-trips through fromJson/toJson', () {
+    test('every bundle round-trips through fromJson into the model', () {
+      // 2026-05-12: ArchetypeBundle was trimmed to {id, title, subtitle,
+      // aboutYou}. Pre-cleanup fields (schemaVersion as a static const,
+      // focus / picks / imagePrompt as instance fields) were dead code
+      // and got removed alongside the DB columns in migration
+      // 20260512000003. The JSON asset still carries the extra fields
+      // (focus/picks/imagePrompt) for historical reasons — Dart fromJson
+      // simply ignores them now.
       final bundles = (doc['bundles'] as List).cast<Map<String, dynamic>>();
       for (final raw in bundles) {
         final b = ArchetypeBundle.fromJson(raw);
@@ -43,10 +46,6 @@ void main() {
         expect(b.title, isNotEmpty);
         expect(b.subtitle, isNotEmpty);
         expect(b.aboutYou, isNotEmpty);
-        expect(b.focus.length, 4,
-            reason: '${b.id}: focus must be Lips/Eyes/Cheeks/Brows');
-        expect(b.focus.map((f) => f.label).toList(),
-            ['Lips', 'Eyes', 'Cheeks', 'Brows']);
       }
     });
   });

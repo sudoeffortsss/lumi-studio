@@ -47,10 +47,13 @@ class FaceDetectionService {
       enableLandmarks: false,
       enableContours: false,
       enableTracking: false,
-      // `fast` mode trades some recall (very-small / extreme-angle
-      // faces) for speed. A selfie taken/picked deliberately is
-      // virtually always going to land within the fast detector's
-      // confidence range.
+      // `fast` mode — matches the prior lumistudio implementation.
+      // Earlier we tried `accurate` + minFaceSize/area filters to
+      // suppress false positives on book covers, but those
+      // tightenings also rejected legitimate selfies (small frame,
+      // off-angle, partially-cropped). Letting an occasional
+      // non-face through (Gemini just returns something quirky)
+      // is better than rejecting a real selfie.
       performanceMode: FaceDetectorMode.fast,
     ),
   );

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/persona_result.dart';
 import '../services/face_detection_service.dart';
@@ -75,6 +76,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   bool _initializing = true;
   File? _picked;
   bool _uploading = false;
+  bool _capturing = false;
   String? _errorMessage;
 
   /// System gallery picker — used by the album chip as an alternative
@@ -114,7 +116,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         if (!mounted) return;
         setState(() {
           _initializing = false;
-          _errorMessage = 'No camera available on this device.';
+          _errorMessage = AppLocalizations.of(context)!.selfieErrorNoCamera;
         });
         return;
       }
@@ -164,8 +166,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (!mounted) return;
       setState(() {
         _initializing = false;
-        _errorMessage =
-            'Camera unavailable — check permissions in Settings and tap Retake.';
+        _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorCameraUnavailable;
       });
     }
   }
@@ -189,7 +192,13 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
 
   Future<void> _capture() async {
     final c = _camera;
-    if (c == null || !c.value.isInitialized || _uploading) return;
+    if (c == null ||
+        !c.value.isInitialized ||
+        _uploading ||
+        _capturing) {
+      return;
+    }
+    _capturing = true;
     try {
       final shot = await c.takePicture();
       if (!mounted) return;
@@ -200,7 +209,12 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     } catch (e) {
       debugPrint('takePicture failed: $e');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Capture failed — try again.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorCaptureFailed,
+      );
+    } finally {
+      if (mounted) _capturing = false;
     }
   }
 
@@ -225,11 +239,17 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     } on PlatformException catch (e) {
       debugPrint('gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Photo access denied — check Settings.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorPhotoAccessDenied,
+      );
     } catch (e) {
       debugPrint('gallery pick failed: $e');
       if (!mounted) return;
-      setState(() => _errorMessage = 'Couldn\'t open library — try again.');
+      setState(
+        () => _errorMessage =
+            AppLocalizations.of(context)!.selfieErrorGalleryOpen,
+      );
     }
   }
 
@@ -269,8 +289,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         // same bad shot.
         _picked = null;
         _uploading = false;
-        _errorMessage =
-            'No face detected. Please retake with your face clearly visible.';
+        _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorNoFaceDetected;
       });
       return;
     }
@@ -300,7 +321,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (!mounted) return;
       setState(() {
         _uploading = false;
-        _errorMessage = 'Upload failed — please try again.';
+        _errorMessage = AppLocalizations.of(context)!.selfieErrorUploadFailed;
       });
       debugPrint('onboarding selfie upload failed: $e');
       return;
@@ -313,7 +334,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (!mounted) return;
       setState(() {
         _uploading = false;
-        _errorMessage = 'Saved upload but profile update failed — try again.';
+        _errorMessage = AppLocalizations.of(context)!.selfieErrorProfileUpdate;
       });
       return;
     }
@@ -340,11 +361,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           '${fresh.archetypeId} — bundles loaded: ${repo.all.length}',
         );
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              "Look library isn't ready yet — try again from the Gallery.",
+              AppLocalizations.of(context)!.selfieErrorLibraryNotReady,
             ),
-            duration: Duration(seconds: 3),
+            duration: const Duration(seconds: 3),
           ),
         );
         Navigator.of(context).pushAndRemoveUntil(
@@ -497,7 +518,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                             // dash. The comma reads as
                             // natural conversational pacing instead.
                             Text(
-                              'Now smile,',
+                              AppLocalizations.of(context)!.selfieTitleLine1,
                               style: GoogleFonts.urbanist(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w300,
@@ -507,7 +528,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                               ),
                             ),
                             Text(
-                              "I'll paint you.",
+                              AppLocalizations.of(context)!.selfieTitleLine2,
                               style: GoogleFonts.urbanist(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w300,

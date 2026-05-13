@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/look_bundle.dart';
 import '../ui/frosted_card.dart';
@@ -63,9 +64,15 @@ class _GalleryScreenState extends State<GalleryScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('GALLERY', style: AppText.eyebrow()),
+                  Text(
+                    AppLocalizations.of(context)!.galleryEyebrow,
+                    style: AppText.eyebrow(),
+                  ),
                   const SizedBox(height: 4),
-                  Text('All looks', style: AppText.title()),
+                  Text(
+                    AppLocalizations.of(context)!.galleryTitle,
+                    style: AppText.title(),
+                  ),
                   const SizedBox(height: AppSpace.lg),
                   Expanded(
                     child: looks.isEmpty
@@ -235,10 +242,13 @@ class _EmptyGallery extends StatelessWidget {
             Icon(Icons.collections_outlined,
                 size: 56, color: brand.accent),
             const SizedBox(height: AppSpace.md),
-            Text('All looks', style: AppText.subtitle()),
+            Text(
+              AppLocalizations.of(context)!.galleryTitle,
+              style: AppText.subtitle(),
+            ),
             const SizedBox(height: AppSpace.xs),
             Text(
-              "Looks haven't loaded yet — pull-to-refresh or restart the app.",
+              AppLocalizations.of(context)!.galleryEmptyError,
               textAlign: TextAlign.center,
               style: AppText.bodySoft(),
             ),

@@ -34,6 +34,70 @@ app.add_middleware(
 
 
 # ==================================================================
+# i18n — locale negotiation + per-row fallback helpers for the
+# content endpoints (/api/archetype-bundles, /api/templates).
+#
+# Architecture (decided 2026-05-12): EN columns are source-of-truth;
+# *_es columns are optional. Client sends Accept-Language; server
+# resolves to a single supported locale; per-row fallback returns
+# the localized value when present and falls through to EN otherwise.
+# ==================================================================
+SUPPORTED_LOCALES = ("en", "es")
+DEFAULT_LOCALE = "en"
+
+
+def resolve_locale(accept_language: Optional[str] = Header(None)) -> str:
+    """Pick the best supported locale from the Accept-Language header.
+
+    Accepts standard HTTP format ("es-MX, es;q=0.9, en;q=0.7"). Walks
+    the priority list left-to-right (ignoring q-values for simplicity
+    — the Flutter client sends a single preference, not a priority
+    list) and returns the first match in SUPPORTED_LOCALES. Primary-tag
+    matching only: "es-MX" → "es". Defaults to DEFAULT_LOCALE when the
+    header is missing or carries no supported language.
+    """
+    if not accept_language:
+        return DEFAULT_LOCALE
+    for part in accept_language.split(","):
+        tag = part.split(";")[0].strip().lower()
+        primary = tag.split("-")[0]
+        if primary in SUPPORTED_LOCALES:
+            return primary
+    return DEFAULT_LOCALE
+
+
+def _pick_text(row: dict, field: str, locale: str) -> str:
+    """Localized text value with fallback to EN.
+
+    Triggers fallback on both NULL and empty-string ES — empty in the
+    DB is treated as "not yet translated" rather than "deliberately
+    empty translation", which matches how a content-management UI
+    typically saves an unchanged field.
+    """
+    if locale != "en":
+        loc_val = row.get(f"{field}_{locale}")
+        if loc_val:
+            return loc_val
+    return row.get(field) or ""
+
+
+def _pick_jsonb(row: dict, field: str, locale: str, default=None):
+    """Localized JSONB value with fallback to EN.
+
+    Only NULL triggers fallback — deliberately-empty translations
+    (`[]` or `{}`) are respected. This matters for content like
+    palette_es, where swatch names can be left empty on purpose while the
+    hex codes stay (still a valid translation, just empty).
+    """
+    if locale != "en":
+        loc_val = row.get(f"{field}_{locale}")
+        if loc_val is not None:
+            return loc_val
+    en_val = row.get(field)
+    return en_val if en_val is not None else default
+
+
+# ==================================================================
 # Auth helper: auto-create a users row on first hit (anonymous signin).
 # ==================================================================
 def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload:
@@ -86,22 +150,29 @@ def admin_sync_sephora(x_cron_token: str = Header(default="")):
 @app.get("/api/archetype-bundles",
          response_model=res_models.ArchetypeBundlesResponse,
          tags=["Content"])
-def get_archetype_bundles(user: UserPayload = Depends(verify_token)):
-    """Return all 8 archetype bundles. Flutter's RemoteArchetypeSource
-    consumes this; on failure the app falls back to the shipped seed.
+def get_archetype_bundles(
+    user: UserPayload = Depends(verify_token),
+    locale: str = Depends(resolve_locale),
+):
+    """Return all 8 archetype bundles in the user's locale (resolved
+    from Accept-Language). Flutter's RemoteArchetypeSource consumes
+    this; on failure the app falls back to the shipped seed (EN).
     """
     db = supabase_admin or supabase
-    rows = db.table("archetype_bundles").select("*").execute().data or []
+    # Explicit column list (not SELECT *) so dropping legacy columns
+    # (schema_version, focus, picks, template_id, image_prompt — see
+    # migration 20260512000003) doesn't accidentally surface them.
+    # ES columns added 2026-05-12 via migration 20260512000002;
+    # _pick_text handles NULL → EN fallback per-row.
+    rows = db.table("archetype_bundles").select(
+        "id, title, subtitle, about_you, title_es, subtitle_es, about_you_es"
+    ).execute().data or []
     bundles = [
         res_models.ArchetypeBundle(
             id=row["id"],
-            title=row.get("title", ""),
-            subtitle=row.get("subtitle", ""),
-            aboutYou=row.get("about_you", ""),
-            focus=[res_models.FocusRow(**f) for f in (row.get("focus") or [])],
-            picks=[res_models.Pick(**p) for p in (row.get("picks") or [])],
-            imagePrompt=row.get("image_prompt", ""),
-            templateId=row.get("template_id"),
+            title=_pick_text(row, "title", locale),
+            subtitle=_pick_text(row, "subtitle", locale),
+            aboutYou=_pick_text(row, "about_you", locale),
         )
         for row in rows
     ]
@@ -152,7 +223,7 @@ async def generate_image(
             )
         bundle_res = (
             db.table("archetype_bundles")
-            .select("id, template_id, primary_template_id, image_prompt, picks")
+            .select("id, primary_template_id")
             .eq("id", payload.archetype_id)
             .maybe_single()
             .execute()
@@ -163,11 +234,11 @@ async def generate_image(
                 status_code=404,
                 detail=f"Unknown archetype_id: {payload.archetype_id}",
             )
-        # Prefer primary_template_id (γ-aware) over legacy template_id.
-        template_id = (
-            bundle.get("primary_template_id")
-            or bundle.get("template_id")
-        )
+        # γ resolution: every archetype carries a primary_template_id
+        # post-2026-04-27 curation. Legacy template_id + image_prompt
+        # fallback paths were removed in the 2026-05-12 cleanup
+        # (migration 20260512000003) — neither was reachable in prod.
+        template_id = bundle.get("primary_template_id")
         if not template_id:
             raise HTTPException(
                 status_code=500,
@@ -523,9 +594,13 @@ def update_display_name(
 @app.get("/api/templates",
          response_model=res_models.LookBundlesResponse,
          tags=["Data"])
-def get_templates(user: UserPayload = Depends(verify_token)):
-    """Return all renderable templates as LookBundles, shaped for the
-    Flutter client's LookBundle.fromJson contract.
+def get_templates(
+    user: UserPayload = Depends(verify_token),
+    locale: str = Depends(resolve_locale),
+):
+    """Return all renderable templates as LookBundles in the user's
+    locale (resolved from Accept-Language), shaped for the Flutter
+    client's LookBundle.fromJson contract.
 
     Derives `is_primary` from archetype_bundles.primary_template_id
     (γ cardinality: when an archetype owns >1 template, exactly one is
@@ -536,9 +611,19 @@ def get_templates(user: UserPayload = Depends(verify_token)):
     preserves the existing IPA-bundled image flow for the 10 V1 looks
     while letting newly DB-added templates ship their image_url for
     Image.network rendering on the client (see SmartLookImage helper).
+
+    Localization: title/tagline use _pick_text (text fallback). palette
+    + application_steps use _pick_jsonb (JSONB fallback that preserves
+    deliberately-empty translations). `picks` intentionally NOT
+    localized — industry standard (Sephora MX, Glossier MX, etc.)
+    keeps brand + product line + shade name as English trademarks; only
+    the surrounding marketing copy gets translated.
     """
     db = supabase_admin or supabase
     try:
+        # SELECT * picks up the ES columns (title_es / tagline_es /
+        # palette_es / application_steps_es) added in migration
+        # 20260512000002 automatically — no column list maintenance.
         templates = (
             db.table("templates").select("*").execute().data or []
         )
@@ -568,17 +653,23 @@ def get_templates(user: UserPayload = Depends(verify_token)):
                     id=tid,
                     archetype_id=row.get("archetype_id"),
                     is_primary=tid in primary_ids,
-                    title=row.get("title") or row.get("display_name") or "",
-                    tagline=row.get("tagline") or "",
+                    # title: localized → display_name → "". The
+                    # display_name fallback only fires for very old
+                    # template rows that pre-date the curation layer.
+                    title=_pick_text(row, "title", locale)
+                          or row.get("display_name")
+                          or "",
+                    tagline=_pick_text(row, "tagline", locale),
                     image_asset=img,
                     palette=[
                         res_models.LookPaletteSwatch(**p)
-                        for p in (row.get("palette") or [])
+                        for p in _pick_jsonb(row, "palette", locale, [])
                     ],
                     application_steps=[
                         res_models.LookApplicationStep(**s)
-                        for s in (row.get("application_steps") or [])
+                        for s in _pick_jsonb(row, "application_steps", locale, [])
                     ],
+                    # picks NOT localized — see docstring.
                     picks=[
                         res_models.LookProductPick(**pk)
                         for pk in (row.get("picks") or [])

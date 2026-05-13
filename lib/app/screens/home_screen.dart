@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/look_bundle.dart';
@@ -192,7 +193,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (displayName != null && displayName!.isNotEmpty)
         ? displayName!
-        : 'there';
+        : AppLocalizations.of(context)!.homeNameFallback;
     // Hidden dev affordance: double-tap Lumi → reset local profile +
     // jump back to onboarding. Replaces the visible "DEV · reset" pill
     // that used to live top-right of this header — 2026-04-29:
@@ -224,7 +225,7 @@ class _Header extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Hello',
+                AppLocalizations.of(context)!.homeGreeting,
                 style: AppText.body().copyWith(
                   fontSize: 16,
                   color: brand.inkSoft,
@@ -272,10 +273,12 @@ class _BigHeadline extends StatelessWidget {
         style: base.copyWith(color: brand.ink),
         children: [
           TextSpan(
-            text: "Let's explore your ",
+            text: AppLocalizations.of(context)!.homeHeadlinePrefix,
             style: base.copyWith(color: brand.inkSoft),
           ),
-          const TextSpan(text: 'beauty secrets'),
+          TextSpan(
+            text: AppLocalizations.of(context)!.homeHeadlineSuffix,
+          ),
         ],
       ),
     );
@@ -331,7 +334,7 @@ class _TodaysLookCard extends StatelessWidget {
             // text lines (eyebrow → title → tagline) read as a
             // single centered stack.
             Text(
-              "TODAY'S EDIT",
+              AppLocalizations.of(context)!.homeTodaysEditEyebrow,
               textAlign: TextAlign.center,
               style: AppText.eyebrow().copyWith(color: brand.accent),
             ),
@@ -391,7 +394,7 @@ class _TodaysLookCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
-                  'Try this on',
+                  AppLocalizations.of(context)!.homeTodaysEditCta,
                   style: GoogleFonts.urbanist(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -476,17 +479,23 @@ class _EmptyHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('NO PERSONA YET', style: AppText.eyebrow()),
+          Text(
+            AppLocalizations.of(context)!.homeEmptyPersonaEyebrow,
+            style: AppText.eyebrow(),
+          ),
           const SizedBox(height: AppSpace.sm),
-          Text('Take the quiz', style: AppText.title()),
+          Text(
+            AppLocalizations.of(context)!.homeEmptyPersonaTitle,
+            style: AppText.title(),
+          ),
           const SizedBox(height: AppSpace.xs),
           Text(
-            'Six quick questions to surface your current beauty persona.',
+            AppLocalizations.of(context)!.homeEmptyPersonaBody,
             style: AppText.bodySoft(),
           ),
           const SizedBox(height: AppSpace.lg),
           PillButton(
-            label: 'Start the quiz',
+            label: AppLocalizations.of(context)!.homeEmptyPersonaCta,
             trailingIcon: Icons.arrow_forward_rounded,
             onPressed: onStart,
           ),
@@ -518,7 +527,7 @@ class _RecentCreationsStrip extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionLabel(
-          label: 'RECENT CREATIONS',
+          label: AppLocalizations.of(context)!.homeRecentCreationsEyebrow,
           count: items.length,
           trailing: shell == null
               ? null
@@ -529,7 +538,7 @@ class _RecentCreationsStrip extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'View all',
+                        AppLocalizations.of(context)!.homeViewAll,
                         style: AppText.labelStrong().copyWith(
                           color: brand.accent,
                           fontSize: 12,
@@ -705,7 +714,9 @@ class _ProductPicksStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionLabel(label: 'RECENT PRODUCTS'),
+        _SectionLabel(
+          label: AppLocalizations.of(context)!.homeRecentProductsEyebrow,
+        ),
         SizedBox(
           height: 244,
           child: ListView.separated(
@@ -819,7 +830,7 @@ class _ProductCard extends StatelessWidget {
                   item.purchaseLink!.isNotEmpty) ...[
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  'Shop →',
+                  AppLocalizations.of(context)!.homeShopArrow,
                   style: GoogleFonts.urbanist(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,

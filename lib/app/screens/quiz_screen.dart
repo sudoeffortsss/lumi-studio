@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../../l10n/app_localizations.dart';
 import '../data/archetype_repository.dart';
 import '../models/persona_result.dart';
 import '../models/quiz.dart';
@@ -256,7 +257,7 @@ class _TopBar extends StatelessWidget {
         ),
         const SizedBox(width: AppSpace.sm),
         Text(
-          'Question ${index + 1} of $total',
+          AppLocalizations.of(context)!.quizProgressLabel(index + 1, total),
           style: AppText.labelStrong().copyWith(
             fontSize: 15,
             letterSpacing: 0.3,

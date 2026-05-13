@@ -1,0 +1,696 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "Lumi Studio",
+  "@appTitle": {
+    "description": "App title shown in the OS task switcher (Android) / a11y label (iOS). Used by MaterialApp.onGenerateTitle."
+  },
+
+  "paywallHeadlineDefault": "Become your\nmost radiant",
+  "@paywallHeadlineDefault": {
+    "description": "Default 2-line paywall headline. The second line gets the brand-accent color treatment. Newline is intentional — translators should keep the line break."
+  },
+
+  "paywallLumiQueenLabel": "LUMI QUEEN",
+  "@paywallLumiQueenLabel": {
+    "description": "All-caps eyebrow label rendered under the mascot. Brand name — translators should keep 'LUMI QUEEN' as-is even in es."
+  },
+
+  "paywallRestoreLink": "Restore",
+  "@paywallRestoreLink": {
+    "description": "Top-bar text link, opens the Restore Purchases flow. Required by Apple 3.1.2."
+  },
+
+  "paywallTermsLink": "Terms",
+  "@paywallTermsLink": {
+    "description": "Top-bar text link, opens the Terms of Service screen. Required by Apple 3.1.2."
+  },
+
+  "paywallPrivacyLink": "Privacy",
+  "@paywallPrivacyLink": {
+    "description": "Top-bar text link, opens the Privacy Policy screen. Required by Apple 3.1.2."
+  },
+
+  "legalTermsOfServiceTitle": "Terms of Service",
+  "@legalTermsOfServiceTitle": {
+    "description": "App bar title for the Terms of Service screen. Shared across paywall + onboarding link callers."
+  },
+
+  "legalPrivacyPolicyTitle": "Privacy Policy",
+  "@legalPrivacyPolicyTitle": {
+    "description": "App bar title for the Privacy Policy screen. Shared across paywall + onboarding link callers."
+  },
+
+  "paywallPlanAnnual": "Annual",
+  "@paywallPlanAnnual": {
+    "description": "Annual subscription tier label (eyebrow text on the tier row)."
+  },
+
+  "paywallPlanMonthly": "Monthly",
+  "@paywallPlanMonthly": {
+    "description": "Monthly subscription tier label."
+  },
+
+  "paywallPlanWeekly": "Weekly",
+  "@paywallPlanWeekly": {
+    "description": "Weekly subscription tier label."
+  },
+
+  "paywallCadenceSuffixYearly": "/year",
+  "@paywallCadenceSuffixYearly": {
+    "description": "Suffix appended to the price on the yearly tier card (e.g. $59.99/year)."
+  },
+
+  "paywallCadenceSuffixMonthly": "/month",
+  "@paywallCadenceSuffixMonthly": {
+    "description": "Suffix appended to the price on the monthly tier card."
+  },
+
+  "paywallCadenceSuffixWeekly": "/week",
+  "@paywallCadenceSuffixWeekly": {
+    "description": "Suffix appended to the price on the weekly tier card."
+  },
+
+  "paywallBilledAnnually": "Billed annually · cancel anytime",
+  "@paywallBilledAnnually": {
+    "description": "Subordinate billing disclosure inside the annual tier card. Used as fallback when per-month equivalent isn't available."
+  },
+
+  "paywallBilledMonthly": "Billed monthly · cancel anytime",
+  "@paywallBilledMonthly": {
+    "description": "Subordinate billing disclosure inside the monthly tier card."
+  },
+
+  "paywallBilledWeekly": "Billed weekly · cancel anytime",
+  "@paywallBilledWeekly": {
+    "description": "Subordinate billing disclosure inside the weekly tier card."
+  },
+
+  "paywallMonthlyEquiv": "Just {amount}/month, billed annually",
+  "@paywallMonthlyEquiv": {
+    "description": "Annual tier subordinate copy showing the per-month equivalent price.",
+    "placeholders": {
+      "amount": {
+        "type": "String",
+        "example": "$5.00"
+      }
+    }
+  },
+
+  "paywallSaveBadge": "SAVE {percent}%",
+  "@paywallSaveBadge": {
+    "description": "Savings badge on the yearly tier (vs. paying monthly for a full year).",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "50"
+      }
+    }
+  },
+
+  "paywallContinueButton": "Continue",
+  "@paywallContinueButton": {
+    "description": "Primary CTA at bottom of paywall when no tier is currently resolved (fallback label)."
+  },
+
+  "paywallContinueWithPlan": "Continue with {planName}",
+  "@paywallContinueWithPlan": {
+    "description": "Primary CTA at bottom of paywall, includes the selected tier's name.",
+    "placeholders": {
+      "planName": {
+        "type": "String",
+        "example": "Annual"
+      }
+    }
+  },
+
+  "paywallDisclaimerYearly": "{price} billed yearly · cancel anytime",
+  "@paywallDisclaimerYearly": {
+    "description": "Centered disclaimer below the Continue button when yearly is the selected tier.",
+    "placeholders": {
+      "price": {
+        "type": "String",
+        "example": "$59.99"
+      }
+    }
+  },
+
+  "paywallDisclaimerMonthly": "{price} billed monthly · cancel anytime",
+  "@paywallDisclaimerMonthly": {
+    "description": "Centered disclaimer below the Continue button when monthly is the selected tier.",
+    "placeholders": {
+      "price": {
+        "type": "String",
+        "example": "$9.99"
+      }
+    }
+  },
+
+  "paywallDisclaimerWeekly": "{price} billed weekly · cancel anytime",
+  "@paywallDisclaimerWeekly": {
+    "description": "Centered disclaimer below the Continue button when weekly is the selected tier.",
+    "placeholders": {
+      "price": {
+        "type": "String",
+        "example": "$6.99"
+      }
+    }
+  },
+
+  "paywallLoadError": "Couldn't load subscription options. Check your connection and try again.",
+  "@paywallLoadError": {
+    "description": "Shown in place of the tier list when RevenueCat fails to return offerings (timeout or error)."
+  },
+
+  "paywallNoProductsError": "No subscription products available. Make sure your products are configured in App Store Connect AND attached to an Offering in RevenueCat.",
+  "@paywallNoProductsError": {
+    "description": "Shown when RC returned offerings but no usable packages found. Primarily a dev-misconfig signal — Apple reviewer should never see this on a properly configured build."
+  },
+
+  "paywallTryAgain": "Try again",
+  "@paywallTryAgain": {
+    "description": "Retry button label inside the error state."
+  },
+
+  "paywallWelcomeQueen": "Welcome to Lumi Queen",
+  "@paywallWelcomeQueen": {
+    "description": "Snackbar shown immediately after a successful subscription purchase."
+  },
+
+  "paywallPurchaseFailed": "Purchase failed",
+  "@paywallPurchaseFailed": {
+    "description": "Fallback snackbar text when RC returns an unrecognized purchase error (most purchases include their own failureMessage)."
+  },
+
+  "paywallSubscriptionRestored": "Subscription restored ✨",
+  "@paywallSubscriptionRestored": {
+    "description": "Snackbar shown after a successful Restore Purchases that re-entitles the user. The sparkle emoji is intentional — keep it."
+  },
+
+  "paywallNoPriorSubscription": "No prior subscription found on this Apple ID.",
+  "@paywallNoPriorSubscription": {
+    "description": "Snackbar shown when Restore returns OK but no entitled subscription was found on the Apple ID."
+  },
+
+  "paywallRestoreFailed": "Restore failed",
+  "@paywallRestoreFailed": {
+    "description": "Fallback snackbar text when Restore returns an unrecognized error."
+  },
+
+  "onboardingNameSaveError": "Couldn't save your name: {error}",
+  "@onboardingNameSaveError": {
+    "description": "Snackbar shown when ProfileStore.save() throws while persisting the display name. The error string is the underlying exception message — UX nicety, not user-actionable.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "PostgrestException(...)"
+      }
+    }
+  },
+
+  "onboardingNameGreetingPrefix": "Hi, I'm ",
+  "@onboardingNameGreetingPrefix": {
+    "description": "First part of the conversational greeting on the Name screen. Followed by the brand name 'Lumi' (rendered in accent color, NOT localized) and the suffix punctuation. Keep the trailing space."
+  },
+
+  "onboardingNameGreetingSuffix": ".",
+  "@onboardingNameGreetingSuffix": {
+    "description": "Trailing punctuation after the brand name in the Name-screen greeting. Most Latin-alphabet languages keep '.'; CJK languages may swap to '。'."
+  },
+
+  "onboardingNameQuestion": "What shall we call you?",
+  "@onboardingNameQuestion": {
+    "description": "The actual prompt asking for the user's display name, rendered below the greeting line."
+  },
+
+  "onboardingNamePlaceholder": "Your name",
+  "@onboardingNamePlaceholder": {
+    "description": "TextField hint text inside the glass-pill input on the Name screen."
+  },
+
+  "selfieTitleLine1": "Now smile,",
+  "@selfieTitleLine1": {
+    "description": "First line of the Selfie screen title (rendered above the viewfinder). Trailing comma intentional — line 2 continues the sentence."
+  },
+
+  "selfieTitleLine2": "I'll paint you.",
+  "@selfieTitleLine2": {
+    "description": "Second line of the Selfie screen title, continuing line 1."
+  },
+
+  "selfieErrorNoCamera": "No camera available on this device.",
+  "@selfieErrorNoCamera": {
+    "description": "Shown when the device exposes no usable camera at all (rare on phones, common on some simulators)."
+  },
+
+  "selfieErrorCameraUnavailable": "Camera unavailable. Check permissions in Settings.",
+  "@selfieErrorCameraUnavailable": {
+    "description": "Shown when camera initialization throws (denied permission, simulator failure, etc). Shared between onboarding_selfie and try_on screens — harmonized 2026-05-12 to drop the 'and tap Retake' phrasing since try_on has no Retake button at this state."
+  },
+
+  "selfieErrorCaptureFailed": "Capture failed. Try again.",
+  "@selfieErrorCaptureFailed": {
+    "description": "Shown when CameraController.takePicture() throws."
+  },
+
+  "selfieErrorPhotoAccessDenied": "Photo access denied. Check Settings.",
+  "@selfieErrorPhotoAccessDenied": {
+    "description": "Shown when iOS gallery picker reports a PlatformException for denied photo-library permission."
+  },
+
+  "selfieErrorGalleryOpen": "Couldn't open library. Try again.",
+  "@selfieErrorGalleryOpen": {
+    "description": "Shown when the gallery picker fails for any reason other than permission denial."
+  },
+
+  "selfieErrorNoFaceDetected": "No face detected. Please retake with your face clearly visible.",
+  "@selfieErrorNoFaceDetected": {
+    "description": "Shown when ML Kit's on-device face detection finds no face in the selected/captured image. Forces a retake before upload."
+  },
+
+  "selfieErrorUploadFailed": "Upload failed. Please try again.",
+  "@selfieErrorUploadFailed": {
+    "description": "Shown when the selfie upload to Supabase Storage throws."
+  },
+
+  "selfieErrorProfileUpdate": "Saved upload but profile update failed. Try again.",
+  "@selfieErrorProfileUpdate": {
+    "description": "Shown when upload succeeds but the subsequent ProfileStore.save() fails — partial-failure state."
+  },
+
+  "selfieErrorLibraryNotReady": "Look library isn't ready yet. Try again from the Gallery.",
+  "@selfieErrorLibraryNotReady": {
+    "description": "Shown when LookBundleScope hasn't loaded the user's primary template by the time they finished onboarding selfie. Indicates a slow backend / cache state."
+  },
+
+  "homeGreeting": "Hello",
+  "@homeGreeting": {
+    "description": "Single-line greeting at the top of the Home screen, above the user's display name."
+  },
+
+  "homeNameFallback": "there",
+  "@homeNameFallback": {
+    "description": "Replacement for the user's display name when they haven't set one. Renders as the second line of the greeting (e.g. 'Hello / there')."
+  },
+
+  "homeHeadlinePrefix": "Let's explore your ",
+  "@homeHeadlinePrefix": {
+    "description": "Soft-grey lead of the home headline. Followed in-line by homeHeadlineSuffix (rendered in full-strength ink) to make a two-tone phrase. Keep the trailing space."
+  },
+
+  "homeHeadlineSuffix": "beauty secrets",
+  "@homeHeadlineSuffix": {
+    "description": "Full-strength ink portion of the home headline (the part that pops). Joined inline with homeHeadlinePrefix."
+  },
+
+  "homeTodaysEditEyebrow": "TODAY'S EDIT",
+  "@homeTodaysEditEyebrow": {
+    "description": "All-caps eyebrow above the daily look hero card."
+  },
+
+  "homeTodaysEditCta": "Try this on",
+  "@homeTodaysEditCta": {
+    "description": "Small all-caps-ish label next to the arrow chip on the Today's Edit card. Tapping (or tapping anywhere on the card) opens the per-template try-on."
+  },
+
+  "homeEmptyPersonaEyebrow": "NO PERSONA YET",
+  "@homeEmptyPersonaEyebrow": {
+    "description": "Eyebrow on the first-run empty-state card (shown when the user hasn't completed the quiz yet)."
+  },
+
+  "homeEmptyPersonaTitle": "Take the quiz",
+  "@homeEmptyPersonaTitle": {
+    "description": "Title of the first-run empty-state card."
+  },
+
+  "homeEmptyPersonaBody": "Six quick questions to surface your current beauty persona.",
+  "@homeEmptyPersonaBody": {
+    "description": "Body copy of the first-run empty-state card, explaining what the quiz does."
+  },
+
+  "homeEmptyPersonaCta": "Start the quiz",
+  "@homeEmptyPersonaCta": {
+    "description": "Primary CTA on the first-run empty-state card."
+  },
+
+  "homeRecentCreationsEyebrow": "RECENT CREATIONS",
+  "@homeRecentCreationsEyebrow": {
+    "description": "Eyebrow above the horizontal strip of the user's 3 most-recent generations."
+  },
+
+  "homeViewAll": "View all",
+  "@homeViewAll": {
+    "description": "Right-aligned link next to RECENT CREATIONS eyebrow. Tap routes to the Wardrobe tab."
+  },
+
+  "homeRecentProductsEyebrow": "RECENT PRODUCTS",
+  "@homeRecentProductsEyebrow": {
+    "description": "Eyebrow above the horizontal strip of Sephora products recommended by the latest generation."
+  },
+
+  "homeShopArrow": "Shop →",
+  "@homeShopArrow": {
+    "description": "Tap-through label inside each product card on the RECENT PRODUCTS strip. Opens the Sephora purchase link in an external browser. Arrow character is intentional (matches existing visual)."
+  },
+
+  "galleryEyebrow": "GALLERY",
+  "@galleryEyebrow": {
+    "description": "All-caps eyebrow above the Gallery tab title."
+  },
+
+  "galleryTitle": "All looks",
+  "@galleryTitle": {
+    "description": "Title of the Gallery tab. Also used inside the empty-state card when the look library hasn't loaded."
+  },
+
+  "galleryEmptyError": "Looks haven't loaded yet. Pull to refresh or restart the app.",
+  "@galleryEmptyError": {
+    "description": "Body of the empty-state card on the Gallery tab when the LookBundle repository has 0 entries (asset registration regression or repository failure)."
+  },
+
+  "wardrobeEyebrow": "WARDROBE",
+  "@wardrobeEyebrow": {
+    "description": "All-caps eyebrow above the Wardrobe tab title."
+  },
+
+  "wardrobeTitle": "Your creations",
+  "@wardrobeTitle": {
+    "description": "Title of the Wardrobe tab (the user's personal portfolio of generations)."
+  },
+
+  "wardrobeOpenError": "Look details aren't ready yet. Restart the app.",
+  "@wardrobeOpenError": {
+    "description": "Snackbar shown when the user taps a creation thumbnail but the LookBundleRepository hasn't resolved the underlying template yet."
+  },
+
+  "wardrobeFavoriteSaveFailed": "Save failed. Try again.",
+  "@wardrobeFavoriteSaveFailed": {
+    "description": "Snackbar shown when toggling the favorite heart on a creation fails (backend write threw)."
+  },
+
+  "wardrobeDeleteDialogTitle": "Delete this creation?",
+  "@wardrobeDeleteDialogTitle": {
+    "description": "Confirmation dialog title for deleting a generation from the user's library."
+  },
+
+  "wardrobeDeleteDialogBody": "This removes the photo from your library. You can't undo this.",
+  "@wardrobeDeleteDialogBody": {
+    "description": "Confirmation dialog body explaining the destructive action."
+  },
+
+  "wardrobeDeleteDialogKeep": "Keep",
+  "@wardrobeDeleteDialogKeep": {
+    "description": "Cancel action on the delete-creation dialog. Phrased as 'Keep' rather than 'Cancel' to read as the safer option."
+  },
+
+  "wardrobeDeleteDialogConfirm": "Delete",
+  "@wardrobeDeleteDialogConfirm": {
+    "description": "Destructive confirm action on the delete-creation dialog."
+  },
+
+  "wardrobeDeleteFailed": "Delete failed. Try again.",
+  "@wardrobeDeleteFailed": {
+    "description": "Snackbar shown when delete request fails (backend write threw)."
+  },
+
+  "wardrobeEmptyTitle": "No creations yet",
+  "@wardrobeEmptyTitle": {
+    "description": "Title of the empty-state card on the Wardrobe tab when the user hasn't generated any photos yet."
+  },
+
+  "wardrobeEmptyBody": "Try a look from the Gallery. Every generation lands here.",
+  "@wardrobeEmptyBody": {
+    "description": "Body of the empty-state card on the Wardrobe tab, pointing the user toward the Gallery."
+  },
+
+  "commonClose": "Close",
+  "@commonClose": {
+    "description": "Reusable 'Close' label for bottom-sheet dismiss buttons across the app (Profile feedback sheet, Persona detail sheet, etc.)."
+  },
+
+  "profileSettingsEyebrow": "SETTINGS",
+  "@profileSettingsEyebrow": {
+    "description": "All-caps eyebrow at the top of the Settings bottom-sheet on Profile."
+  },
+
+  "profileSendFeedbackLabel": "Send feedback",
+  "@profileSendFeedbackLabel": {
+    "description": "Settings row label that opens the feedback sheet."
+  },
+
+  "profileFeedbackEyebrow": "SEND FEEDBACK",
+  "@profileFeedbackEyebrow": {
+    "description": "All-caps eyebrow at the top of the feedback sheet."
+  },
+
+  "profileFeedbackBody": "Tell us what works, what breaks, what looks off. Every note shapes the next version.",
+  "@profileFeedbackBody": {
+    "description": "Body copy of the feedback sheet, encouraging the user to send feedback. Followed by the support email address."
+  },
+
+  "profileHelloName": "Hello, {name}",
+  "@profileHelloName": {
+    "description": "Soft greeting above the archetype title on the Identity block. The name placeholder is the user's display name (or 'there' fallback via homeNameFallback when unset).",
+    "placeholders": {
+      "name": { "type": "String", "example": "Ava" }
+    }
+  },
+
+  "profileNoPersonaBody": "Take the quiz to surface your beauty persona. Six quick questions to map you onto one of eight identities.",
+  "@profileNoPersonaBody": {
+    "description": "Body of the empty-state card on Profile when the user hasn't completed the quiz. Different from homeEmptyPersonaBody in that it mentions the 8-identity mapping (Profile context). Eyebrow reuses homeEmptyPersonaEyebrow ('NO PERSONA YET')."
+  },
+
+  "profileBeautyPersonasEyebrow": "BEAUTY PERSONAS",
+  "@profileBeautyPersonasEyebrow": {
+    "description": "All-caps eyebrow above the horizontal persona-explorer strip on Profile."
+  },
+
+  "profileYouBadge": "YOU",
+  "@profileYouBadge": {
+    "description": "Tiny all-caps badge overlaid on the user's own persona card (the one hoisted to position 0 in the persona explorer). Use a very short translation."
+  },
+
+  "profileYouAreEyebrow": "YOU ARE",
+  "@profileYouAreEyebrow": {
+    "description": "Eyebrow above the archetype title in the persona detail sheet, shown only when viewing your own persona."
+  },
+
+  "profileSignatureLooks": "{count, plural, =1{SIGNATURE LOOK} other{SIGNATURE LOOKS}}",
+  "@profileSignatureLooks": {
+    "description": "All-caps eyebrow above the signature-looks carousel in the persona detail sheet. Pluralized — singular when an archetype owns 1 template, plural for 2 (γ cardinality).",
+    "placeholders": {
+      "count": { "type": "int", "example": "2" }
+    }
+  },
+
+  "capDailyHit": "You've made the most of Lumi today! Resets tomorrow ☕",
+  "@capDailyHit": {
+    "description": "Snackbar shown when the user hits their daily generation cap (different limits per subscription tier). Keep the coffee emoji."
+  },
+
+  "capPeriodHit": "You've enjoyed all your Pro looks this month. Resets soon!",
+  "@capPeriodHit": {
+    "description": "Snackbar shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a snackbar, not a paywall."
+  },
+
+  "capUpgradePromptWeekly": "Loving Lumi? Get more with Monthly or Yearly",
+  "@capUpgradePromptWeekly": {
+    "description": "Paywall headline override shown to weekly subscribers when they hit their period cap. Pushes them up the upgrade ladder."
+  },
+
+  "capUpgradePromptMonthly": "You're a Lumi power user! Save $60/year with Annual",
+  "@capUpgradePromptMonthly": {
+    "description": "Paywall headline override shown to monthly subscribers when they hit their period cap. The $60/year saving figure is intentionally part of the EN string; localizers should keep the actual figure (it's the price differential we advertise on the paywall)."
+  },
+
+  "fullLookSaveFailed": "Save failed. Try again.",
+  "@fullLookSaveFailed": {
+    "description": "Snackbar shown when toggling the favorite heart on a generation fails on the Full Look screen."
+  },
+
+  "fullLookShareTitle": "My Lumi Studio look · {lookTitle}",
+  "@fullLookShareTitle": {
+    "description": "Title text appended to the share intent when the user taps Share on a generation. The middle-dot separator (·) is intentional and used elsewhere in the app.",
+    "placeholders": {
+      "lookTitle": { "type": "String", "example": "Editorial Classic" }
+    }
+  },
+
+  "fullLookShareFailed": "Share failed. Try again.",
+  "@fullLookShareFailed": {
+    "description": "Snackbar shown when the iOS share sheet throws (rare — usually a debounce-race issue)."
+  },
+
+  "fullLookUploadingSelfie": "Uploading your selfie…",
+  "@fullLookUploadingSelfie": {
+    "description": "Shimmer placeholder text during the selfie upload phase (before Gemini starts generating)."
+  },
+
+  "fullLookGenerating": "Looking like this on you takes a sec…",
+  "@fullLookGenerating": {
+    "description": "Shimmer placeholder text during the Gemini generation phase (after upload, before the result image is ready). Casual phrasing intentional — users wait ~10-15s here."
+  },
+
+  "fullLookSignaturePalette": "Signature Palette",
+  "@fullLookSignaturePalette": {
+    "description": "Section header above the 4-swatch palette dots on the Full Look bottom panel. Each swatch represents one anatomy area (Brows/Eyes/Cheeks/Lips)."
+  },
+
+  "fullLookHowToWearIt": "How to Wear It",
+  "@fullLookHowToWearIt": {
+    "description": "Section header above the application-steps list on the Full Look bottom panel (4 per-anatomy how-to rows)."
+  },
+
+  "fullLookShopTheVibe": "Shop the Vibe",
+  "@fullLookShopTheVibe": {
+    "description": "Section header above the Sephora shade-precise product cards on the Full Look bottom panel. Walks anatomy-by-anatomy (Brows → Eyes → Cheeks → Lips)."
+  },
+
+  "tryOnEyebrow": "TRY ON",
+  "@tryOnEyebrow": {
+    "description": "All-caps eyebrow at the top of the per-template Try On selfie screen, above the chosen look's title."
+  },
+
+  "tryOnFreeTriesLeft": "{count, plural, =1{1 free try left, make it count} other{{count} free tries left}}",
+  "@tryOnFreeTriesLeft": {
+    "description": "Trial-warning hint shown when the user has <=2 generations remaining in their free trial. Singular form (1) adds 'make it count' urgency; plural form just shows the count.",
+    "placeholders": {
+      "count": { "type": "int", "example": "2" }
+    }
+  },
+
+  "commonCancel": "Cancel",
+  "@commonCancel": {
+    "description": "Reusable 'Cancel' label for dialogs and bottom sheets across the app (selfie picker, AI consent dialog, etc.)."
+  },
+
+  "legalLoadError": "Couldn't load the document. Pull down to retry.",
+  "@legalLoadError": {
+    "description": "Shown on the legal screen (Terms of Service / Privacy Policy) when reading the asset file throws."
+  },
+
+  "selfiePickerCamera": "Take a photo",
+  "@selfiePickerCamera": {
+    "description": "First option in the selfie source picker bottom sheet — opens the camera."
+  },
+
+  "selfiePickerLibrary": "Choose from library",
+  "@selfiePickerLibrary": {
+    "description": "Second option in the selfie source picker bottom sheet — opens the photo library."
+  },
+
+  "aiConsentTitle": "AI Processing Notice",
+  "@aiConsentTitle": {
+    "description": "Title of the one-time-per-session consent dialog shown before a selfie is sent to Gemini. Required by Apple Guideline 5.1.2(i)."
+  },
+
+  "aiConsentBody1": "To create your virtual makeup look, Lumi sends your photo to Google for processing by the Gemini AI model.",
+  "@aiConsentBody1": {
+    "description": "Headline paragraph of the consent dialog. Names Google + Gemini explicitly (required by 5.1.2(i))."
+  },
+
+  "aiConsentBody2": "Your photo is used only to generate this result. Google does not use it to train its general AI models under our current agreement.",
+  "@aiConsentBody2": {
+    "description": "Secondary clarifying paragraph addressing the most common 'is my photo used for training' concern."
+  },
+
+  "aiConsentPrivacyLink": "View Privacy Policy",
+  "@aiConsentPrivacyLink": {
+    "description": "Inline link inside the consent dialog that opens the Privacy Policy in a new screen."
+  },
+
+  "aiConsentAgree": "I Agree, Continue",
+  "@aiConsentAgree": {
+    "description": "Primary CTA on the consent dialog. Apple requires an affirmative-tap consent action."
+  },
+
+  "dimensionPresence": "Presence",
+  "@dimensionPresence": {
+    "description": "Label for the Presence ring (one of 3 PSR dimensions) in the result + profile dimension cards."
+  },
+
+  "dimensionSoftness": "Softness",
+  "@dimensionSoftness": {
+    "description": "Label for the Softness ring."
+  },
+
+  "dimensionRefinement": "Refinement",
+  "@dimensionRefinement": {
+    "description": "Label for the Refinement ring."
+  },
+
+  "generationBannerUploading": "Uploading selfie…",
+  "@generationBannerUploading": {
+    "description": "Status text in the persistent generation banner (overlay above MaterialApp) during selfie upload phase."
+  },
+
+  "generationBannerCreating": "Creating your look…",
+  "@generationBannerCreating": {
+    "description": "Status text in the generation banner during Gemini generation phase."
+  },
+
+  "generationBannerReady": "Your look is ready",
+  "@generationBannerReady": {
+    "description": "Status text in the generation banner when the result image is ready. Tap-to-resume to FullLookScreen."
+  },
+
+  "generationBannerFailed": "Generation failed",
+  "@generationBannerFailed": {
+    "description": "Status text in the generation banner on failure."
+  },
+
+  "settingsLanguageRow": "Language",
+  "@settingsLanguageRow": {
+    "description": "Row label in the Profile Settings sheet that opens the language switcher."
+  },
+
+  "languageEyebrow": "LANGUAGE",
+  "@languageEyebrow": {
+    "description": "All-caps eyebrow at the top of the language picker bottom sheet."
+  },
+
+  "languageSystemDefault": "System default",
+  "@languageSystemDefault": {
+    "description": "First option in the language picker — follow the device's OS-level language preference. Picked when no manual override is set."
+  },
+
+  "quizProgressLabel": "Question {current} of {total}",
+  "@quizProgressLabel": {
+    "description": "Label next to the progress bar at the top of the Quiz screen.",
+    "placeholders": {
+      "current": { "type": "int", "example": "3" },
+      "total": { "type": "int", "example": "6" }
+    }
+  },
+
+  "resultLibraryNotReady": "Look library isn't ready. Pull to refresh or restart.",
+  "@resultLibraryNotReady": {
+    "description": "Snackbar shown when LookBundleScope has no template for the user's archetype at the moment they tap the result CTA. Fires from two paths (_openLook + _pushFullLook) — same copy both times."
+  },
+
+  "resultYourPersonaEyebrow": "YOUR PERSONA",
+  "@resultYourPersonaEyebrow": {
+    "description": "All-caps eyebrow label above the persona name on the Hero card. Use existing all-caps tradition in the target locale where appropriate."
+  },
+
+  "resultAboutYouEyebrow": "ABOUT YOU",
+  "@resultAboutYouEyebrow": {
+    "description": "All-caps eyebrow label above the about-you paragraph in the FrostedCard."
+  },
+
+  "resultCtaTryLookOnMe": "Try this look on me",
+  "@resultCtaTryLookOnMe": {
+    "description": "Primary CTA on the result screen when the user just finished the quiz (isFreshResult=true). Pushes the selfie capture screen."
+  },
+
+  "resultCtaMaybeLater": "Maybe later",
+  "@resultCtaMaybeLater": {
+    "description": "Secondary action under the primary CTA on a fresh result screen. Exits the post-quiz flow into MainShell without capturing a selfie — the persona is still saved."
+  },
+
+  "resultCtaGetFullLook": "Get your full look",
+  "@resultCtaGetFullLook": {
+    "description": "Primary CTA on the result screen when viewing a past result from history (isFreshResult=false). Reuses the stored selfie and jumps to FullLookScreen."
+  }
+}

@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../state/generations_store.dart';
@@ -66,13 +67,19 @@ class _WardrobeScreenState extends State<WardrobeScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('WARDROBE', style: AppText.eyebrow()),
+                  Text(
+                    AppLocalizations.of(context)!.wardrobeEyebrow,
+                    style: AppText.eyebrow(),
+                  ),
                   const SizedBox(height: 4),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text('Your creations', style: AppText.title()),
+                      Text(
+                        AppLocalizations.of(context)!.wardrobeTitle,
+                        style: AppText.title(),
+                      ),
                       const SizedBox(width: AppSpace.sm),
                       if (items.isNotEmpty)
                         Text(
@@ -234,8 +241,10 @@ class _CreationCellState extends State<_CreationCell> {
         '(templateId=${widget.item.templateId}, archetypeId=${widget.item.archetypeId})',
       );
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Look details aren't ready yet — restart the app."),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.wardrobeOpenError,
+          ),
         ),
       );
       return;
@@ -259,9 +268,13 @@ class _CreationCellState extends State<_CreationCell> {
       await store.toggleHistoryFavorite(widget.item.id);
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Save failed — try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.wardrobeFavoriteSaveFailed,
+          ),
+        ),
+      );
     } finally {
       _toggling = false;
     }
@@ -275,19 +288,25 @@ class _CreationCellState extends State<_CreationCell> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Delete this creation?'),
-          content: const Text(
-            "This removes the photo from your library — you can't undo this.",
+          title: Text(
+            AppLocalizations.of(context)!.wardrobeDeleteDialogTitle,
+          ),
+          content: Text(
+            AppLocalizations.of(context)!.wardrobeDeleteDialogBody,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Keep'),
+              child: Text(
+                AppLocalizations.of(context)!.wardrobeDeleteDialogKeep,
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
               style: TextButton.styleFrom(foregroundColor: brand.error),
-              child: const Text('Delete'),
+              child: Text(
+                AppLocalizations.of(context)!.wardrobeDeleteDialogConfirm,
+              ),
             ),
           ],
         ),
@@ -299,7 +318,11 @@ class _CreationCellState extends State<_CreationCell> {
       } catch (_) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Delete failed — try again.')),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)!.wardrobeDeleteFailed,
+            ),
+          ),
         );
       }
     } finally {
@@ -436,10 +459,13 @@ class _EmptyWardrobe extends StatelessWidget {
           children: [
             Icon(Icons.collections_outlined, size: 56, color: brand.accent),
             const SizedBox(height: AppSpace.md),
-            Text('No creations yet', style: AppText.subtitle()),
+            Text(
+              AppLocalizations.of(context)!.wardrobeEmptyTitle,
+              style: AppText.subtitle(),
+            ),
             const SizedBox(height: AppSpace.xs),
             Text(
-              'Try a look from the Gallery — every generation lands here.',
+              AppLocalizations.of(context)!.wardrobeEmptyBody,
               textAlign: TextAlign.center,
               style: AppText.bodySoft(),
             ),

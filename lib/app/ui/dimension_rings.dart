@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../models/persona_result.dart';
 import 'frosted_card.dart';
 import 'tokens.dart';
@@ -21,17 +22,18 @@ class DimensionRings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return FrostedCard(
       padding: const EdgeInsets.symmetric(
           horizontal: AppSpace.md, vertical: AppSpace.lg),
       child: Row(
         children: [
           Expanded(
-              child: _Ring(label: 'Presence', value: result.presence)),
+              child: _Ring(label: l10n.dimensionPresence, value: result.presence)),
           Expanded(
-              child: _Ring(label: 'Softness', value: result.softness)),
+              child: _Ring(label: l10n.dimensionSoftness, value: result.softness)),
           Expanded(
-              child: _Ring(label: 'Refinement', value: result.refinement)),
+              child: _Ring(label: l10n.dimensionRefinement, value: result.refinement)),
         ],
       ),
     );

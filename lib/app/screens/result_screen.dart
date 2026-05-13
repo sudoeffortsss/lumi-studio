@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../l10n/app_localizations.dart';
 import '../data/archetype_repository.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/persona_result.dart';
@@ -119,11 +120,11 @@ class _ResultScreenState extends State<ResultScreen> {
     final primaryTemplateId = repo.primaryBundleFor(result.archetypeId)?.id;
     if (primaryTemplateId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "Look library isn't ready — pull-to-refresh or restart.",
+            AppLocalizations.of(context)!.resultLibraryNotReady,
           ),
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -183,11 +184,11 @@ class _ResultScreenState extends State<ResultScreen> {
         '${LookBundleScope.of(context).all.length} bundles in memory.',
       );
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            "Look library isn't ready — pull-to-refresh or restart.",
+            AppLocalizations.of(context)!.resultLibraryNotReady,
           ),
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -257,7 +258,12 @@ class _ResultScreenState extends State<ResultScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('ABOUT YOU', style: AppText.eyebrow()),
+                              Text(
+                                AppLocalizations.of(
+                                  context,
+                                )!.resultAboutYouEyebrow,
+                                style: AppText.eyebrow(),
+                              ),
                               const SizedBox(height: AppSpace.xs),
                               Text(
                                 aboutYou,
@@ -278,7 +284,9 @@ class _ResultScreenState extends State<ResultScreen> {
                     const Spacer(),
                     if (isFreshResult) ...[
                       PillButton(
-                        label: 'Try this look on me',
+                        label: AppLocalizations.of(
+                          context,
+                        )!.resultCtaTryLookOnMe,
                         onPressed: () => _onPrimaryCta(context),
                         trailingIcon: Icons.arrow_forward_rounded,
                       ).animate().fadeIn(delay: 360.ms, duration: 420.ms),
@@ -295,7 +303,7 @@ class _ResultScreenState extends State<ResultScreen> {
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           child: Text(
-                            'Maybe later',
+                            AppLocalizations.of(context)!.resultCtaMaybeLater,
                             style: GoogleFonts.urbanist(
                               color: brand.inkSoft,
                               fontSize: 13,
@@ -316,7 +324,9 @@ class _ResultScreenState extends State<ResultScreen> {
                             crossAxisAlignment: CrossAxisAlignment.center,
                             children: [
                               Text(
-                                'Get your full look',
+                                AppLocalizations.of(
+                                  context,
+                                )!.resultCtaGetFullLook,
                                 style: GoogleFonts.urbanist(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w500,
@@ -370,7 +380,7 @@ class _Hero extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
-            'YOUR PERSONA',
+            AppLocalizations.of(context)!.resultYourPersonaEyebrow,
             style: AppText.eyebrow().copyWith(color: brand.accentHi),
           ),
           const SizedBox(height: AppSpace.xs),

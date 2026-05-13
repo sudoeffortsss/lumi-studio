@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../models/generation_job.dart';
 import '../screens/full_look_screen.dart';
 import '../state/generations_store.dart';
@@ -60,15 +61,16 @@ class _JobChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final (label, icon, tone) = switch (job.status) {
       GenerationStatus.uploading =>
-        ('Uploading selfie…', Icons.cloud_upload_outlined, _Tone.working),
+        (l10n.generationBannerUploading, Icons.cloud_upload_outlined, _Tone.working),
       GenerationStatus.generating =>
-        ('Creating your look…', Icons.brush_outlined, _Tone.working),
+        (l10n.generationBannerCreating, Icons.brush_outlined, _Tone.working),
       GenerationStatus.complete =>
-        ('Your look is ready', Icons.check_circle_outline, _Tone.done),
+        (l10n.generationBannerReady, Icons.check_circle_outline, _Tone.done),
       GenerationStatus.failed =>
-        ('Generation failed', Icons.error_outline, _Tone.error),
+        (l10n.generationBannerFailed, Icons.error_outline, _Tone.error),
     };
 
     final bg = switch (tone) {

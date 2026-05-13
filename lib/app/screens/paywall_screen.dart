@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../state/entitlement_store.dart';
 import '../ui/crown_icon.dart';
 import '../ui/glass_chip.dart';
@@ -217,9 +218,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       _loadingOfferings = false;
       _offerings = offerings;
       if (offerings == null) {
-        _errorMessage =
-            "Couldn't load subscription options. Check your connection "
-            "and try again.";
+        _errorMessage = AppLocalizations.of(context)!.paywallLoadError;
       }
     });
   }
@@ -255,7 +254,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
             children: [
               CrownIcon(size: 16, color: Colors.white),
               const SizedBox(width: 8),
-              const Text('Welcome to Lumi Queen'),
+              Text(AppLocalizations.of(context)!.paywallWelcomeQueen),
             ],
           ),
           duration: const Duration(seconds: 2),
@@ -266,7 +265,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.failureMessage ?? 'Purchase failed'),
+          content: Text(
+            result.failureMessage ??
+                AppLocalizations.of(context)!.paywallPurchaseFailed,
+          ),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -298,22 +300,29 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (result.ok && result.restoredPro) {
       _safePopFromPaywall(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Subscription restored ✨'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.paywallSubscriptionRestored,
+          ),
+          duration: const Duration(seconds: 2),
         ),
       );
     } else if (result.ok && !result.restoredPro) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No prior subscription found on this Apple ID.'),
-          duration: Duration(seconds: 3),
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context)!.paywallNoPriorSubscription,
+          ),
+          duration: const Duration(seconds: 3),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.errorMessage ?? 'Restore failed'),
+          content: Text(
+            result.errorMessage ??
+                AppLocalizations.of(context)!.paywallRestoreFailed,
+          ),
           duration: const Duration(seconds: 3),
         ),
       );
@@ -322,7 +331,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final headline = widget.contextHeadline ?? 'Become your\nmost radiant';
+    final headline = widget.contextHeadline ??
+        AppLocalizations.of(context)!.paywallHeadlineDefault;
     final headlineParts = headline.split('\n');
     final headlineBase = AppText.display().copyWith(
       fontSize: 36,
@@ -335,7 +345,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     // for whichever row is currently selected. Mock mode renders
     // hardcoded V1 prices so the layout works for ASC review
     // screenshots even before live RC products land.
-    final resolution = _resolveCards();
+    final resolution = _resolveCards(context);
 
     return Scaffold(
       body: Stack(
@@ -448,41 +458,54 @@ class _PaywallScreenState extends State<PaywallScreen> {
   /// nothing usable, this returns an empty map — the build branch
   /// above gates that case with the error state, so _TierStack only
   /// ever receives a populated map in non-mock mode.
-  Map<SubscriptionPeriod, _PlanCardData> _resolveCards() {
+  ///
+  /// Takes [context] so localized strings (plan name, cadence suffix,
+  /// billed-copy disclosure, save badge) can be resolved here at
+  /// construction time, rather than threading AppLocalizations down
+  /// through every _PlanCardData consumer widget.
+  Map<SubscriptionPeriod, _PlanCardData> _resolveCards(BuildContext context) {
     if (widget.mockMode) {
-      return _mockCards();
+      return _mockCards(context);
     }
     final offerings = _offerings;
     if (offerings == null) return const {};
-    return _resolveFromOfferings(offerings);
+    return _resolveFromOfferings(context, offerings);
   }
 
-  Map<SubscriptionPeriod, _PlanCardData> _mockCards() => {
-    SubscriptionPeriod.yearly: const _PlanCardData(
-      name: 'Annual',
-      price: r'$59.99',
-      cadenceSuffix: '/year',
-      billedCopy: r'Just $5.00/month, billed annually',
-      saveBadge: 'SAVE 50%',
-      isFeatured: true,
-    ),
-    SubscriptionPeriod.monthly: const _PlanCardData(
-      name: 'Monthly',
-      price: r'$9.99',
-      cadenceSuffix: '/month',
-      billedCopy: 'Billed monthly · cancel anytime',
-    ),
-    SubscriptionPeriod.weekly: const _PlanCardData(
-      name: 'Weekly',
-      price: r'$6.99',
-      cadenceSuffix: '/week',
-      billedCopy: 'Billed weekly · cancel anytime',
-    ),
-  };
+  Map<SubscriptionPeriod, _PlanCardData> _mockCards(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    // Mock prices stay USD-hardcoded — these cards exist only for the
+    // ASC review-screenshot capture path (DevOnly-gated). Real prices
+    // come from RC's storeProduct.priceString which is locale-aware.
+    return {
+      SubscriptionPeriod.yearly: _PlanCardData(
+        name: l10n.paywallPlanAnnual,
+        price: r'$59.99',
+        cadenceSuffix: l10n.paywallCadenceSuffixYearly,
+        billedCopy: l10n.paywallMonthlyEquiv(r'$5.00'),
+        saveBadge: l10n.paywallSaveBadge(50),
+        isFeatured: true,
+      ),
+      SubscriptionPeriod.monthly: _PlanCardData(
+        name: l10n.paywallPlanMonthly,
+        price: r'$9.99',
+        cadenceSuffix: l10n.paywallCadenceSuffixMonthly,
+        billedCopy: l10n.paywallBilledMonthly,
+      ),
+      SubscriptionPeriod.weekly: _PlanCardData(
+        name: l10n.paywallPlanWeekly,
+        price: r'$6.99',
+        cadenceSuffix: l10n.paywallCadenceSuffixWeekly,
+        billedCopy: l10n.paywallBilledWeekly,
+      ),
+    };
+  }
 
   Map<SubscriptionPeriod, _PlanCardData> _resolveFromOfferings(
+    BuildContext context,
     Offerings offerings,
   ) {
+    final l10n = AppLocalizations.of(context)!;
     final current = offerings.current;
     if (current == null) return const {};
     Package? weekly;
@@ -519,7 +542,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
           (1 - yearly.storeProduct.price / (monthly.storeProduct.price * 12)) *
           100;
       if (saved <= 0) return null;
-      return 'SAVE ${saved.round()}%';
+      return l10n.paywallSaveBadge(saved.round());
     }
 
     String? monthlyEquivLine() {
@@ -528,7 +551,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       final priceStr = yearly.storeProduct.priceString;
       final symbol =
           RegExp(r'^[^\d\-\s]+').firstMatch(priceStr)?.group(0) ?? '';
-      return 'Just $symbol${m.toStringAsFixed(2)}/month, billed annually';
+      return l10n.paywallMonthlyEquiv('$symbol${m.toStringAsFixed(2)}');
     }
 
     final restrict = widget.restrictToTiers;
@@ -537,10 +560,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
     final result = <SubscriptionPeriod, _PlanCardData>{};
     if (yearly != null && show(SubscriptionPeriod.yearly)) {
       result[SubscriptionPeriod.yearly] = _PlanCardData(
-        name: 'Annual',
+        name: l10n.paywallPlanAnnual,
         price: yearly.storeProduct.priceString,
-        cadenceSuffix: '/year',
-        billedCopy: monthlyEquivLine() ?? 'Billed annually · cancel anytime',
+        cadenceSuffix: l10n.paywallCadenceSuffixYearly,
+        billedCopy: monthlyEquivLine() ?? l10n.paywallBilledAnnually,
         saveBadge: saveBadgeForYearly(),
         isFeatured: true,
         onSubscribe: () => _purchase(yearly!),
@@ -548,19 +571,19 @@ class _PaywallScreenState extends State<PaywallScreen> {
     }
     if (monthly != null && show(SubscriptionPeriod.monthly)) {
       result[SubscriptionPeriod.monthly] = _PlanCardData(
-        name: 'Monthly',
+        name: l10n.paywallPlanMonthly,
         price: monthly.storeProduct.priceString,
-        cadenceSuffix: '/month',
-        billedCopy: 'Billed monthly · cancel anytime',
+        cadenceSuffix: l10n.paywallCadenceSuffixMonthly,
+        billedCopy: l10n.paywallBilledMonthly,
         onSubscribe: () => _purchase(monthly!),
       );
     }
     if (weekly != null && show(SubscriptionPeriod.weekly)) {
       result[SubscriptionPeriod.weekly] = _PlanCardData(
-        name: 'Weekly',
+        name: l10n.paywallPlanWeekly,
         price: weekly.storeProduct.priceString,
-        cadenceSuffix: '/week',
-        billedCopy: 'Billed weekly · cancel anytime',
+        cadenceSuffix: l10n.paywallCadenceSuffixWeekly,
+        billedCopy: l10n.paywallBilledWeekly,
         onSubscribe: () => _purchase(weekly!),
       );
     }
@@ -605,7 +628,7 @@ class _QueenMascotHero extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.xs),
           Text(
-            'LUMI QUEEN',
+            AppLocalizations.of(context)!.paywallLumiQueenLabel,
             textAlign: TextAlign.center,
             style: GoogleFonts.urbanist(
               fontSize: 13,
@@ -673,23 +696,26 @@ class _TopBar extends StatelessWidget {
           const Spacer(),
           // Compact link cluster: Restore · Terms · Privacy.
           if (onRestore != null) ...[
-            _TopBarLink(label: 'Restore', onTap: onRestore!),
+            _TopBarLink(
+              label: AppLocalizations.of(context)!.paywallRestoreLink,
+              onTap: onRestore!,
+            ),
             _TopBarSep(),
           ],
           _TopBarLink(
-            label: 'Terms',
+            label: AppLocalizations.of(context)!.paywallTermsLink,
             onTap: () => _openLegal(
               context,
-              'Terms of Service',
+              AppLocalizations.of(context)!.legalTermsOfServiceTitle,
               'assets/legal/terms_of_service.txt',
             ),
           ),
           _TopBarSep(),
           _TopBarLink(
-            label: 'Privacy',
+            label: AppLocalizations.of(context)!.paywallPrivacyLink,
             onTap: () => _openLegal(
               context,
-              'Privacy Policy',
+              AppLocalizations.of(context)!.legalPrivacyPolicyTitle,
               'assets/legal/privacy_policy.txt',
             ),
           ),
@@ -826,10 +852,7 @@ class _TierStack extends StatelessWidget {
 
     if (visible.isEmpty) {
       return _ErrorState(
-        message:
-            'No subscription products available. Make sure your products '
-            'are configured in App Store Connect AND attached to an '
-            'Offering in RevenueCat.',
+        message: AppLocalizations.of(context)!.paywallNoProductsError,
         onRetry: null,
       );
     }
@@ -1028,7 +1051,10 @@ class _ContinueButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = cards[selected];
-    final label = card == null ? 'Continue' : 'Continue with ${card.name}';
+    final l10n = AppLocalizations.of(context)!;
+    final label = card == null
+        ? l10n.paywallContinueButton
+        : l10n.paywallContinueWithPlan(card.name);
     // PillButton is the existing brand-gradient primary CTA. onPressed
     // is the card's own purchase callback (set by _resolveFromOfferings)
     // — null in mock mode or while purchasing, which puts the button
@@ -1061,13 +1087,19 @@ class _BillingDisclaimer extends StatelessWidget {
   Widget build(BuildContext context) {
     final card = cards[selected];
     if (card == null) return const SizedBox.shrink();
-    final cadence = switch (selected) {
-      SubscriptionPeriod.yearly => 'yearly',
-      SubscriptionPeriod.monthly => 'monthly',
-      SubscriptionPeriod.weekly => 'weekly',
+    final l10n = AppLocalizations.of(context)!;
+    // Cadence-specific full sentence selected by ARB key (rather than
+    // composing "billed $cadence"), so translators produce idiomatic
+    // phrasing per language ("facturado anualmente" / "mensualmente" /
+    // "semanalmente" in es) instead of us interpolating an
+    // unlocalized adverb.
+    final text = switch (selected) {
+      SubscriptionPeriod.yearly => l10n.paywallDisclaimerYearly(card.price),
+      SubscriptionPeriod.monthly => l10n.paywallDisclaimerMonthly(card.price),
+      SubscriptionPeriod.weekly => l10n.paywallDisclaimerWeekly(card.price),
     };
     return Text(
-      '${card.price} billed $cadence · cancel anytime',
+      text,
       textAlign: TextAlign.center,
       style: GoogleFonts.urbanist(
         fontSize: 11,
@@ -1122,7 +1154,10 @@ class _ErrorState extends StatelessWidget {
           Text(message, textAlign: TextAlign.center, style: AppText.bodySoft()),
           if (onRetry != null) ...[
             const SizedBox(height: AppSpace.md),
-            GhostButton(label: 'Try again', onPressed: onRetry),
+            GhostButton(
+              label: AppLocalizations.of(context)!.paywallTryAgain,
+              onPressed: onRetry,
+            ),
           ],
         ],
       ),
