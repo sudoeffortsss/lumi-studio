@@ -247,13 +247,18 @@ def record_generation(user_id: str) -> None:
         (race-free, atomic per row).
 
     Analytics counters (added 2026-05-13 migration
-    20260513000002, maintained for both trial + subscribed):
-      - daily_generations: cached count of today's gens (UTC day).
-        Lazily reset to 1 when last_generation_at falls on an
-        earlier UTC date.
-      - total_generations: lifetime cumulative count.
-      - last_generation_at: timestamp of this generation, drives
-        the daily reset + DAU/WAU/activity dashboards.
+    20260513000002):
+      - total_generations: lifetime cumulative. Bumps every gen
+        (trial + subscription).
+      - last_generation_at: timestamp of this gen. Drives DAU/WAU,
+        last-active dashboards. Bumps every gen.
+      - daily_generations: subscription-only daily counter. Mirrors
+        period_generations' scope — only bumps when the user is
+        currently subscribed. Stays at 0 during trial (during trial
+        the meaningful per-day question is "how much trial credit
+        left", which is `TRIAL_GEN_CAP - trial_generations_used`,
+        not a daily metric). Lazily reset to 1 on UTC date
+        rollover within an active subscription.
 
     Idempotent-on-failure: a DB write error is logged but doesn't
     raise; counter drift is preferable to losing the user's image.
@@ -265,37 +270,40 @@ def record_generation(user_id: str) -> None:
             return
 
         now = datetime.now(timezone.utc)
-
-        # Lazy reset of daily_generations on UTC date rollover. If
-        # the previous last_generation_at is on a different UTC date
-        # than today, reset to 1 — no cron job needed.
-        last_gen = _parse_ts(user.get("last_generation_at"))
-        if last_gen is not None and last_gen.date() == now.date():
-            new_daily = int(user.get("daily_generations") or 0) + 1
-        else:
-            new_daily = 1
-
-        analytics_payload = {
-            "daily_generations": new_daily,
-            "total_generations": int(user.get("total_generations") or 0) + 1,
-            "last_generation_at": now.isoformat(),
-        }
+        new_total = int(user.get("total_generations") or 0) + 1
 
         if _is_subscription_active(user):
             period = user.get("subscription_period") or "monthly"
             period_started, period_used = _resolve_current_period(
                 user_id, user, period
             )
+
+            # Lazy reset of daily_generations on UTC date rollover.
+            # If last_generation_at is None (first ever sub gen) OR
+            # falls on an earlier UTC date, reset to 1; otherwise
+            # increment the cached daily count.
+            last_gen = _parse_ts(user.get("last_generation_at"))
+            if last_gen is not None and last_gen.date() == now.date():
+                new_daily = int(user.get("daily_generations") or 0) + 1
+            else:
+                new_daily = 1
+
             db.table("users").update({
                 "period_started_at": period_started.isoformat(),
                 "period_generations": period_used + 1,
-                **analytics_payload,
+                "daily_generations": new_daily,
+                "total_generations": new_total,
+                "last_generation_at": now.isoformat(),
             }).eq("id", user_id).execute()
         else:
-            # Trial counter — no period; just bump the running count.
+            # Trial branch: only the trial counter + lifetime/activity
+            # analytics fields. daily_generations is intentionally
+            # NOT touched here — by design it tracks subscription-day
+            # usage only, mirroring period_generations' scope.
             db.table("users").update({
                 "trial_generations_used": int(user.get("trial_generations_used") or 0) + 1,
-                **analytics_payload,
+                "total_generations": new_total,
+                "last_generation_at": now.isoformat(),
             }).eq("id", user_id).execute()
     except Exception as e:
         print(f"EntitlementManager.record_generation failed: {e}")
