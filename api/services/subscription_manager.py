@@ -1,5 +1,7 @@
 import requests
 from datetime import datetime, timezone
+from typing import Optional
+
 from api.core.database import supabase_admin as supabase
 from api.core.config import settings
 
@@ -195,26 +197,42 @@ class SubscriptionManager:
         for i, it in enumerate(items):
             print(f"[Sync][V2] item[{i}] raw: {json.dumps(it)[:500]}")
 
-        # Pick the entitlement for `pro`. RC V2's schema labels the
-        # entitlement key under different names across endpoints +
-        # SDK versions — try the documented ones in priority order.
+        # Pick the active entitlement. RC V2's /active_entitlements
+        # schema (verified live 2026-05-13) returns:
+        #   {"entitlement_id": "entl...", "expires_at": <epoch_ms>,
+        #    "object": "customer.active_entitlement"}
+        # NO lookup_key (so a "pro" string match always misses) and
+        # NO product_identifier (so period must be inferred from
+        # duration). Strategy: this app declares a single entitlement,
+        # so any active item IS our pro entitlement — take the first.
+        # The named-lookup branch is preserved for forward-compat in
+        # case RC ever returns lookup_key on this endpoint.
         def _ent_key(it: dict) -> str:
             return (
                 it.get("lookup_key")
                 or it.get("entitlement_identifier")
                 or it.get("identifier")
                 or it.get("key")
-                or it.get("id")
                 or ""
             )
 
-        def _ent_expires(it: dict):
-            return (
+        def _ent_expires_iso(it: dict) -> Optional[str]:
+            """Normalize expires to ISO 8601. V2 currently returns
+            epoch-ms numbers under `expires_at`; older docs / V1
+            returns ISO strings under `expires_date`. Handle both."""
+            raw = (
                 it.get("expires_date")
                 or it.get("expires_at")
                 or it.get("expiration_at")
                 or it.get("expiration_date")
             )
+            if raw is None:
+                return None
+            if isinstance(raw, (int, float)):
+                return datetime.fromtimestamp(
+                    raw / 1000, tz=timezone.utc
+                ).isoformat()
+            return str(raw)
 
         def _ent_product(it: dict) -> str:
             return (
@@ -226,37 +244,80 @@ class SubscriptionManager:
                 or ""
             )
 
-        pro_item = next(
+        named_match = next(
             (it for it in items if _ent_key(it).lower() == "pro"),
             None,
         )
-        if not pro_item:
-            # Defensive — if items exist but none match 'pro' it's
-            # almost certainly a schema we don't grok. Treat as
-            # subscribed (count > 0) but flag period as None so
-            # entitlement_manager falls back to monthly caps. Better
-            # to over-serve than block a paying user.
+        active_item = named_match or (items[0] if items else None)
+        if active_item is None:
+            return False, None, None
+        if named_match is None and items:
             print(
-                f"[Sync][V2] no 'pro' entitlement in active list — "
-                f"keys seen: {[_ent_key(it) for it in items]}"
+                f"[Sync][V2] no 'pro' lookup_key match; using first active "
+                f"item as the pro entitlement (entitlement_id="
+                f"{active_item.get('entitlement_id')})"
             )
-            return len(items) > 0, None, None
 
-        expires_str = _ent_expires(pro_item)
+        expires_str = _ent_expires_iso(active_item)
         is_active = self._is_expires_active(expires_str, "[Sync][V2] pro")
 
         period = None
         if is_active:
-            pid = _ent_product(pro_item).lower()
-            if "week" in pid or "wk" in pid:
-                period = "weekly"
-            elif "year" in pid or "annual" in pid or "yr" in pid:
-                period = "yearly"
-            elif "month" in pid or "mo" in pid:
-                period = "monthly"
-            print(f"[Sync][V2] detected period={period} from product_id={pid}")
+            pid = _ent_product(active_item).lower()
+            if pid:
+                if "week" in pid or "wk" in pid:
+                    period = "weekly"
+                elif "year" in pid or "annual" in pid or "yr" in pid:
+                    period = "yearly"
+                elif "month" in pid or "mo" in pid:
+                    period = "monthly"
+                print(f"[Sync][V2] detected period={period} from product_id={pid}")
+            if period is None:
+                period = self._infer_period_from_expires(expires_str)
+                print(
+                    f"[Sync][V2] no product_id in V2 response; inferred "
+                    f"period={period} from expires={expires_str}"
+                )
 
         return is_active, expires_str, period
+
+    def _infer_period_from_expires(
+        self, expires_str: Optional[str]
+    ) -> Optional[str]:
+        """Infer subscription cadence from time-to-expiry. Used when
+        RC V2 /active_entitlements doesn't return product_id.
+
+        Bucket strategy handles both Apple sandbox (compressed time:
+        weekly→3min, monthly→5min, yearly→1hr) and production
+        durations (weekly→7d, monthly→30d, yearly→365d) by switching
+        bucket scale based on whether remaining < 1 day.
+        """
+        if not expires_str:
+            return None
+        try:
+            expires_dt = datetime.fromisoformat(
+                expires_str.replace("Z", "+00:00")
+            )
+        except ValueError:
+            return None
+        remaining = (expires_dt - datetime.now(timezone.utc)).total_seconds()
+        if remaining <= 0:
+            return None
+        if remaining < 86400:
+            # Sandbox bucket. Sandbox times: 180s/300s/3600s for
+            # weekly/monthly/yearly.
+            if remaining < 240:
+                return "weekly"
+            if remaining < 1800:
+                return "monthly"
+            return "yearly"
+        # Production bucket.
+        days = remaining / 86400.0
+        if days < 14:
+            return "weekly"
+        if days < 200:
+            return "monthly"
+        return "yearly"
 
     def _is_expires_active(self, expires_str, tag: str) -> bool:
         """Parse an RC expires_date string. Returns True iff it's in
