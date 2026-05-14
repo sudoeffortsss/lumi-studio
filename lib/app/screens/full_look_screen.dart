@@ -586,6 +586,28 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
+  /// Gallery / Wardrobe history use a normal [Navigator.pop]. After a
+  /// rare race (Next on TryOnSelfie + immediate edge-swipe), the stack
+  /// can land in a state where [Navigator.canPop] is false while the
+  /// screen is still visible — [maybePop] silently no-ops. Recover by
+  /// hard-resetting to [MainShell] (same escape path as `_goHome`
+  /// without the Gallery initial tab).
+  void _popBackFromLook() {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    debugPrint(
+      '[FullLook] canPop=false — recovering with MainShell '
+      '(try edge-swipe during TryOn→FullLook transition)',
+    );
+    nav.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainShell()),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // Subscribe through ArchetypeScope-style InheritedNotifier so this
@@ -787,7 +809,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                     )
                   : GlassChip(
                       icon: Icons.arrow_back_rounded,
-                      onTap: () => Navigator.of(context).maybePop(),
+                      onTap: _popBackFromLook,
                       // App-wide back-chip standard: 44/20 matches the
                       // fromFreshFlow Home chip above, the try-on /
                       // onboarding-selfie / quiz / legal back chips —

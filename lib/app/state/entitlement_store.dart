@@ -350,41 +350,77 @@ class EntitlementStore extends ChangeNotifier {
   }
 
   /// Defense-in-depth check at any tap-site about to push
-  /// PaywallScreen. Catches the failure mode where RC SDK says the
-  /// user is pro (auto-refreshed from RC cloud on foreground) but
-  /// our cached backend gate state still says paywall (because the
-  /// RENEWAL or INITIAL_PURCHASE webhook to backend was dropped
-  /// somewhere on the wire).
+  /// PaywallScreen. Resolves the two-way divergence between RC SDK's
+  /// CustomerInfo cache and our backend's cached gate state:
+  ///
+  ///   (A) Backend says paywall, RC SDK says pro:
+  ///       e.g. sub expired → webhook updated Supabase → cached
+  ///       reason is trial_exhausted; but RC SDK's 5-min CustomerInfo
+  ///       cache hasn't refreshed yet so isPro still reports true.
+  ///       Without force-refresh of RC SDK, the `shouldShowPaywall`
+  ///       getter's `!_subscription.isPro` clause makes it false, and
+  ///       a naive early-return would skip the paywall entirely —
+  ///       generation proceeds, backend correctly 402s, user lands
+  ///       on FullLook with the "Couldn't create your look" error
+  ///       placeholder instead of the paywall they should have seen.
+  ///       (Caught 2026-05-14 in sandbox: user canceled sub, waited
+  ///       for expiry, tapped template at the expiry moment.)
+  ///
+  ///   (B) RC SDK says pro, backend says paywall:
+  ///       e.g. user just paid → RC SDK got the CustomerInfo update →
+  ///       but RC's webhook to our backend hasn't landed and the
+  ///       client-triggered /api/subscription/sync is in flight.
+  ///       Without a backend sync round-trip, a naive "trust RC SDK"
+  ///       would skip the paywall — correct here — but only because
+  ///       backend will eventually agree, not because backend's
+  ///       paywall reason was wrong.
+  ///
+  /// Strategy: if the backend's cached `_reason` implies paywall, we
+  /// trust THAT signal as authoritative and force BOTH sides to
+  /// refresh (RC SDK cache invalidation + backend sync). After both
+  /// settle, re-read `shouldShowPaywall` and return that.
   ///
   /// Returns:
-  ///   - `true`  → push paywall (genuine: RC also says not pro, OR
-  ///               RC says pro but backend STILL refused after sync)
-  ///   - `false` → don't push paywall; after force-sync the backend
-  ///               now agrees user is pro
+  ///   - `true`  → push paywall
+  ///   - `false` → don't push paywall (user is genuinely pro)
   ///
   /// Caller pattern:
   ///   ```dart
   ///   if (await entitlement.confirmShouldShowPaywall()) {
   ///     await PaywallScreen.show(context, ...);
   ///   } else {
-  ///     // user IS pro after sync — retry whatever they were doing
+  ///     // user IS pro after refresh — retry whatever they were doing
   ///   }
   ///   ```
   Future<bool> confirmShouldShowPaywall() async {
-    // Synchronous fast-path: cached state agrees no paywall needed.
-    if (!shouldShowPaywall) return false;
-    // Synchronous fast-path: RC SDK also says not pro → genuine
-    // paywall, skip the sync round-trip.
+    // Backend's cached reason is the authoritative paywall signal.
+    // If it doesn't say paywall, we're done — no paywall regardless
+    // of what RC SDK thinks.
+    final reasonImpliesPaywall =
+        _reason.shouldShowPaywallFor(_subscriptionPeriod);
+    if (!reasonImpliesPaywall) return false;
+
+    // Backend says paywall. If RC SDK also agrees (not pro), fast-
+    // path the decision — no need to round-trip.
     if (!_subscription.isPro) return true;
-    // Divergence: RC says pro, backend says paywall. Force sync to
-    // close the gap. If backend now agrees user is pro, skip paywall.
+
+    // Divergence: backend says paywall but RC SDK still reports pro.
+    // Force RC SDK to bust its CustomerInfo cache (5-min TTL) and
+    // re-fetch from RC cloud; in parallel, sync backend so it's also
+    // current. After both settle, the cached state on both sides
+    // reflects RC cloud's actual current entitlement state.
     debugPrint(
-      '[EntitlementStore] divergence detected: RC.isPro=true but '
-      'backend reason=$_reason; forcing sync before paywall',
+      '[EntitlementStore] paywall divergence: backend reason=$_reason '
+      '(paywall-implying) but RC SDK.isPro=true; forcing both sides '
+      'to refresh from RC cloud before deciding',
     );
-    await syncSubscriptionAndRefresh();
-    // Re-read after sync. shouldShowPaywall now incorporates the
-    // freshly-updated backend state.
+    await Future.wait([
+      _subscription.forceRefreshCustomerInfo(),
+      syncSubscriptionAndRefresh(),
+    ]);
+
+    // Re-read after both refresh paths landed. shouldShowPaywall now
+    // reflects RC cloud's truth on both sides.
     return shouldShowPaywall;
   }
 

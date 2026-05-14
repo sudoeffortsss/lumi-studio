@@ -258,6 +258,10 @@ class SubscriptionManager extends ChangeNotifier {
   /// Refresh the cached CustomerInfo from the SDK. Useful after
   /// returning from background (entitlement may have expired) or
   /// when implementing pull-to-refresh on Profile.
+  ///
+  /// Respects the RC SDK's CustomerInfo cache (5-min TTL by default).
+  /// If called within the cache window, returns the cached value
+  /// without hitting RC cloud. Cheap.
   Future<void> refreshCustomerInfo() async {
     if (!_configured) return;
     try {
@@ -265,6 +269,42 @@ class SubscriptionManager extends ChangeNotifier {
       _onCustomerInfoUpdate(info);
     } catch (e) {
       debugPrint('SubscriptionManager.refreshCustomerInfo failed: $e');
+    }
+  }
+
+  /// Force-fetch CustomerInfo from RC cloud, bypassing the SDK's
+  /// 5-min cache. Use this when there's a known divergence between
+  /// backend state and SDK state — e.g. backend just learned (via
+  /// webhook or self-heal) that the user's subscription expired, but
+  /// `isPro` here still reports `true` because the SDK hasn't yet
+  /// hit its periodic refresh.
+  ///
+  /// Implementation: `invalidateCustomerInfoCache` clears the SDK's
+  /// in-memory cache, so the immediately-following `getCustomerInfo`
+  /// HAS to hit RC cloud over the network.
+  ///
+  /// Caught 2026-05-14: at the precise moment a sandbox weekly sub
+  /// expired, user tapped a template. Backend (via self-heal) knew
+  /// sub was expired and returned `trial_exhausted`. But RC SDK's
+  /// 5-min cache still said `isPro=true`. `confirmShouldShowPaywall`
+  /// took the early-return on `!shouldShowPaywall` because the
+  /// `&&` required RC SDK to agree — so no paywall was shown.
+  /// Generation proceeded, backend correctly 402'd, FullLookScreen
+  /// rendered the "Couldn't create your look" error placeholder
+  /// (correct visually for the failed-job branch) — but the user
+  /// SHOULD have seen the paywall, not the error message.
+  Future<void> forceRefreshCustomerInfo() async {
+    if (!_configured) return;
+    try {
+      await Purchases.invalidateCustomerInfoCache();
+      final info = await Purchases.getCustomerInfo();
+      _onCustomerInfoUpdate(info);
+      debugPrint(
+        '[SubscriptionManager] force-refreshed CustomerInfo — '
+        'isPro=${info.entitlements.active.containsKey(proEntitlement)}',
+      );
+    } catch (e) {
+      debugPrint('SubscriptionManager.forceRefreshCustomerInfo failed: $e');
     }
   }
 

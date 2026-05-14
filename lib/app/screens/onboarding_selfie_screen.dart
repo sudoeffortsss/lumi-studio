@@ -384,13 +384,18 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         userImagePath: path,
       );
 
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) =>
-              FullLookScreen(lookBundleId: primary.id, fromFreshFlow: true),
-        ),
-        (_) => false,
-      );
+      // Same one-frame defer as TryOnSelfie → FullLook: avoids a pop on
+      // this screen racing pushAndRemoveUntil under MOCK_AI / fast path.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (_) =>
+                FullLookScreen(lookBundleId: primary.id, fromFreshFlow: true),
+          ),
+          (_) => false,
+        );
+      });
       return;
     }
 

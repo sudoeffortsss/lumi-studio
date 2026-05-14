@@ -585,11 +585,18 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       selfie: _picked!,
     );
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => FullLookScreen(lookBundleId: widget.templateId),
-      ),
-    );
+    // Defer one frame so a simultaneous iOS edge-swipe on TryOn can
+    // finish before we replace the route. Otherwise pushReplacement
+    // races the pop gesture and the navigator can end up with FullLook
+    // on screen but canPop == false (dead back chip / swipe).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => FullLookScreen(lookBundleId: widget.templateId),
+        ),
+      );
+    });
   }
 
   @override
@@ -600,7 +607,15 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final lookTitle = look?.title ?? '';
 
-    return Scaffold(
+    // PopScope blocks pop while `_busy` + [_continue] defers
+    // `pushReplacement` by one frame after the Next tap. Together
+    // they address MOCK_AI-fast paths where an iOS edge-swipe on TryOn
+    // races the route swap — the navigator can otherwise land in a
+    // half-state: FullLook visible and interactive but `canPop` false
+    // (dead back chip / edge swipe on FullLook).
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
       body: EdgeFadeMask(
         child: Stack(
           fit: StackFit.expand,
@@ -766,6 +781,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
             ),
           ],
         ),
+      ),
       ),
     );
   }
