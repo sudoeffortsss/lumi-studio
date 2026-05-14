@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
@@ -61,6 +62,35 @@ class TryOnSelfieScreen extends StatefulWidget {
     required String templateId,
   }) async {
     final entitlement = EntitlementScope.of(context);
+
+    // Force a fresh state read before deciding routing. Without this
+    // await, the synchronous reads below would race against an
+    // in-flight refresh kicked off by _onSubscriptionChanged (which
+    // fires on RC SDK foreground auto-refresh) and silently land on
+    // stale cached state. Caught 2026-05-14 in sandbox: user
+    // backgrounded the app while subbed + daily-capped, sub expired
+    // during background, user returned and tapped a tile — first tap
+    // showed stale dailyCapHit snackbar, second tap (a few seconds
+    // later, after the async sync landed) correctly showed paywall.
+    //
+    // refresh() coalesces — if an in-flight refresh exists (most
+    // likely the one started by _onSubscriptionChanged), this await
+    // joins the same future and returns once it lands. 800ms timeout
+    // bounds the wait so a slow network doesn't make the tap feel
+    // dead; on timeout we fall back to cached state and rely on
+    // _bailIfBlocked + confirmShouldShowPaywall as defense in depth.
+    try {
+      await entitlement
+          .refresh()
+          .timeout(const Duration(milliseconds: 800));
+    } on TimeoutException {
+      debugPrint(
+        'TryOnSelfieScreen.open: entitlement.refresh() timed out after '
+        '800ms, falling back to cached state',
+      );
+    }
+    if (!context.mounted) return;
+
     final reason = entitlement.reason;
     final period = entitlement.subscriptionPeriod;
     final navigator = Navigator.of(context);

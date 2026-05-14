@@ -172,6 +172,28 @@ class EntitlementStore extends ChangeNotifier {
   // foreground bounce).
   bool _syncing = false;
 
+  // Shared in-flight futures for coalescing concurrent callers.
+  //
+  // Without these, the old `if (_refreshing) return;` early-return
+  // silently broke explicit `await refresh()` callers: they thought
+  // they were waiting for the refresh to land, but actually just
+  // received an immediate no-op and read stale cached state on the
+  // next line.
+  //
+  // Caught 2026-05-14 in sandbox testing: user returned from
+  // background after sub expired via webhook → _onSubscriptionChanged
+  // fired an unawaited syncSubscriptionAndRefresh → user tapped a
+  // tile within the in-flight window → TryOnSelfieScreen.open's
+  // upcoming `await refresh()` would early-return → cached
+  // `_reason = dailyCapHit` (from before sub expired) was read →
+  // wrong snackbar shown. Second tap a couple seconds later saw the
+  // correct (fresh) state because by then sync had landed.
+  //
+  // Fix: coalesce concurrent callers onto a single in-flight future
+  // and have all callers actually await that future's completion.
+  Future<void>? _refreshFuture;
+  Future<void>? _syncFuture;
+
   /// True if the most recent backend / RC check says generate is
   /// allowed. Optimistic on first boot — flips to false once
   /// /api/entitlement returns a blocking reason.
@@ -230,10 +252,27 @@ class EntitlementStore extends ChangeNotifier {
   ///     but explicit refresh closes the race with backend webhook
   ///     latency)
   ///
+  /// **Coalescing semantic (post-2026-05-14):** if another caller has
+  /// already kicked off a refresh, this await joins the same future
+  /// and returns once that operation lands. Earlier behavior was
+  /// `if (_refreshing) return;` which gave awaiters a silent no-op,
+  /// causing them to read stale cached state on the next line.
+  ///
   /// Failures are swallowed — the store keeps its previous state
   /// rather than flapping to a "blocked" UI on a network blip.
   Future<void> refresh() async {
-    if (_refreshing) return;
+    final pending = _refreshFuture;
+    if (pending != null) return pending;
+    final future = _doRefresh();
+    _refreshFuture = future;
+    try {
+      await future;
+    } finally {
+      _refreshFuture = null;
+    }
+  }
+
+  Future<void> _doRefresh() async {
     _refreshing = true;
     try {
       final body = await _api.getJson('/api/entitlement');
@@ -274,12 +313,29 @@ class EntitlementStore extends ChangeNotifier {
   ///    [confirmShouldShowPaywall]. Last-mile defense against
   ///    "paying user got paywalled by stale backend state".
   ///
-  /// `_syncing` lock debounces rapid callers — if a sync is already
-  /// in flight, additional calls return immediately rather than
-  /// queueing another RC REST round-trip. Failures are swallowed
-  /// (logged); the subsequent `refresh()` runs regardless.
+  /// **Coalescing semantic (post-2026-05-14):** concurrent callers
+  /// share a single in-flight future — if one is already running,
+  /// this await joins it rather than early-returning. This guarantees
+  /// `await syncSubscriptionAndRefresh()` actually waits for the
+  /// sync to land before the caller's next line reads cached state.
+  /// (Earlier `if (_syncing) return;` early-return was the same
+  /// silent-noop trap as `refresh()`.)
+  ///
+  /// Failures are swallowed (logged); the subsequent `refresh()`
+  /// runs regardless.
   Future<void> syncSubscriptionAndRefresh() async {
-    if (_syncing) return;
+    final pending = _syncFuture;
+    if (pending != null) return pending;
+    final future = _doSyncAndRefresh();
+    _syncFuture = future;
+    try {
+      await future;
+    } finally {
+      _syncFuture = null;
+    }
+  }
+
+  Future<void> _doSyncAndRefresh() async {
     _syncing = true;
     try {
       try {
