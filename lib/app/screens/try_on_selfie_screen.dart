@@ -33,6 +33,36 @@ import 'paywall_screen.dart';
 /// album + camera chips below, retake + continue chips after capture.
 /// Differs only in the after-tap routing — pushes (not replaces) so
 /// the user can pop back to Gallery and try a different look.
+
+// Module-level guard against concurrent `TryOnSelfieScreen.open` calls.
+//
+// The static `open()` method awaits an entitlement refresh (~200ms cold,
+// up to 800ms cap) before deciding whether to push. The Gallery tile's
+// `GestureDetector.onTap` does NOT debounce or disable itself during
+// that async gap. So a user double-tapping the same tile within the
+// window queues two `open()` invocations, both await the same coalesced
+// refresh future, both reach `navigator.push(TryOnSelfieScreen)`, and
+// the navigator ends up with two stacked TryOn screens.
+//
+// Symptom (caught 2026-05-14 in sandbox): user double-tapped a tile,
+// took photo, generated. The pushReplacement to FullLookScreen replaces
+// only the topmost TryOn (TryOn-2). FullLook → swipe back → pops to
+// TryOn-1, which looks like a stuck viewfinder ("the frame doesn't
+// even appear" because its camera was initializing in the background).
+// User reads it as "back gesture didn't work".
+//
+// Fix: a tiny module-level flag, set at the very top of `open()` (sync,
+// before any await), checked at the very top of `open()`. Concurrent
+// callers within the await window see the flag and return early.
+// Cleared in finally so subsequent taps after the first push completes
+// can re-fire the flow.
+//
+// Why module-level (not class-static): the State class doesn't exist
+// yet when `open()` runs (it's the entry point that creates the State).
+// A static class field would work but the visibility is the same — and
+// module-level keeps the guard out of the public API surface.
+bool _openingTryOn = false;
+
 class TryOnSelfieScreen extends StatefulWidget {
   /// The template the user wants to try on. id matches a row in
   /// `assets/look_bundles.json` AND `templates.id` in Supabase.
@@ -61,39 +91,53 @@ class TryOnSelfieScreen extends StatefulWidget {
     BuildContext context, {
     required String templateId,
   }) async {
-    final entitlement = EntitlementScope.of(context);
-
-    // Force a fresh state read before deciding routing. Without this
-    // await, the synchronous reads below would race against an
-    // in-flight refresh kicked off by _onSubscriptionChanged (which
-    // fires on RC SDK foreground auto-refresh) and silently land on
-    // stale cached state. Caught 2026-05-14 in sandbox: user
-    // backgrounded the app while subbed + daily-capped, sub expired
-    // during background, user returned and tapped a tile — first tap
-    // showed stale dailyCapHit snackbar, second tap (a few seconds
-    // later, after the async sync landed) correctly showed paywall.
-    //
-    // refresh() coalesces — if an in-flight refresh exists (most
-    // likely the one started by _onSubscriptionChanged), this await
-    // joins the same future and returns once it lands. 800ms timeout
-    // bounds the wait so a slow network doesn't make the tap feel
-    // dead; on timeout we fall back to cached state and rely on
-    // _bailIfBlocked + confirmShouldShowPaywall as defense in depth.
-    try {
-      await entitlement
-          .refresh()
-          .timeout(const Duration(milliseconds: 800));
-    } on TimeoutException {
+    // Concurrency guard — see the comment on the `_openingTryOn` flag
+    // declaration above. A double-tap on the Gallery tile during the
+    // upcoming `await entitlement.refresh()` would otherwise queue
+    // two pushes and leave the navigator with two stacked TryOn
+    // screens.
+    if (_openingTryOn) {
       debugPrint(
-        'TryOnSelfieScreen.open: entitlement.refresh() timed out after '
-        '800ms, falling back to cached state',
+        'TryOnSelfieScreen.open: another open() is in flight, '
+        'ignoring concurrent tap (templateId=$templateId)',
       );
+      return;
     }
-    if (!context.mounted) return;
+    _openingTryOn = true;
+    try {
+      final entitlement = EntitlementScope.of(context);
 
-    final reason = entitlement.reason;
-    final period = entitlement.subscriptionPeriod;
-    final navigator = Navigator.of(context);
+      // Force a fresh state read before deciding routing. Without this
+      // await, the synchronous reads below would race against an
+      // in-flight refresh kicked off by _onSubscriptionChanged (which
+      // fires on RC SDK foreground auto-refresh) and silently land on
+      // stale cached state. Caught 2026-05-14 in sandbox: user
+      // backgrounded the app while subbed + daily-capped, sub expired
+      // during background, user returned and tapped a tile — first tap
+      // showed stale dailyCapHit snackbar, second tap (a few seconds
+      // later, after the async sync landed) correctly showed paywall.
+      //
+      // refresh() coalesces — if an in-flight refresh exists (most
+      // likely the one started by _onSubscriptionChanged), this await
+      // joins the same future and returns once it lands. 800ms timeout
+      // bounds the wait so a slow network doesn't make the tap feel
+      // dead; on timeout we fall back to cached state and rely on
+      // _bailIfBlocked + confirmShouldShowPaywall as defense in depth.
+      try {
+        await entitlement
+            .refresh()
+            .timeout(const Duration(milliseconds: 800));
+      } on TimeoutException {
+        debugPrint(
+          'TryOnSelfieScreen.open: entitlement.refresh() timed out after '
+          '800ms, falling back to cached state',
+        );
+      }
+      if (!context.mounted) return;
+
+      final reason = entitlement.reason;
+      final period = entitlement.subscriptionPeriod;
+      final navigator = Navigator.of(context);
 
     if (reason == EntitlementReason.dailyCapHit) {
       showCapHitSnackBar(
@@ -143,6 +187,15 @@ class TryOnSelfieScreen extends StatefulWidget {
         builder: (_) => TryOnSelfieScreen(templateId: templateId),
       ),
     );
+    } finally {
+      // Always reset the guard, even on early-returns above. Set in
+      // `finally` so the flag is cleared once this open() has either
+      // pushed a TryOnSelfieScreen OR routed to paywall/snackbar OR
+      // early-returned via context.mounted=false. Subsequent tile
+      // taps on Gallery (after the user returns from FullLook or
+      // dismisses paywall) get a fresh chance.
+      _openingTryOn = false;
+    }
   }
 
   @override
