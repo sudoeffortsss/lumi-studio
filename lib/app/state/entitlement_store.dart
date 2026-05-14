@@ -166,6 +166,11 @@ class EntitlementStore extends ChangeNotifier {
   SubscriptionPeriod? _subscriptionPeriod;
   bool _loaded = false;
   bool _refreshing = false;
+  // Separate lock from _refreshing so a sync (which is heavier — extra
+  // RC REST round-trip) doesn't pile up if RC SDK fires CustomerInfo
+  // updates rapidly (e.g. listener storms during a quick background-
+  // foreground bounce).
+  bool _syncing = false;
 
   /// True if the most recent backend / RC check says generate is
   /// allowed. Optimistic on first boot — flips to false once
@@ -250,19 +255,81 @@ class EntitlementStore extends ChangeNotifier {
 
   /// Force the backend to query RevenueCat for this user's current
   /// entitlement state and write it through to the `users` table,
-  /// then refresh the cached gate. Use this immediately after a
-  /// successful RC purchase or restore — the RC webhook to our
-  /// backend can lag 1-10s, and any `/api/generate` call inside that
-  /// window otherwise re-fires the trial-exhausted 402 even though
-  /// the user just paid. Calling `/api/subscription/sync` short-
-  /// circuits that race by having the backend ask RC directly.
+  /// then refresh the cached gate. Use this:
+  ///
+  /// 1. Immediately after a successful RC purchase or restore — the
+  ///    RC webhook to our backend can lag 1-10s, and any
+  ///    `/api/generate` call inside that window otherwise re-fires
+  ///    the trial-exhausted 402 even though the user just paid.
+  ///
+  /// 2. On any RC SDK CustomerInfo update (auto-fired by the SDK on
+  ///    app foreground after a 5-min cache TTL, see
+  ///    [_onSubscriptionChanged]). This propagates the SDK-side
+  ///    state freshness to backend Supabase, closing the gap when a
+  ///    RENEWAL/EXPIRATION webhook to our backend was dropped but
+  ///    RC SDK picked up the state from RC cloud directly.
+  ///
+  /// 3. Before pushing PaywallScreen if RC SDK reports `isPro=true`
+  ///    but cached gate state says paywall — see
+  ///    [confirmShouldShowPaywall]. Last-mile defense against
+  ///    "paying user got paywalled by stale backend state".
+  ///
+  /// `_syncing` lock debounces rapid callers — if a sync is already
+  /// in flight, additional calls return immediately rather than
+  /// queueing another RC REST round-trip. Failures are swallowed
+  /// (logged); the subsequent `refresh()` runs regardless.
   Future<void> syncSubscriptionAndRefresh() async {
+    if (_syncing) return;
+    _syncing = true;
     try {
-      await _api.postJson('/api/subscription/sync', body: const {});
-    } catch (e) {
-      debugPrint('EntitlementStore.syncSubscriptionAndRefresh sync failed: $e');
+      try {
+        await _api.postJson('/api/subscription/sync', body: const {});
+      } catch (e) {
+        debugPrint('EntitlementStore.syncSubscriptionAndRefresh sync failed: $e');
+      }
+      await refresh();
+    } finally {
+      _syncing = false;
     }
-    await refresh();
+  }
+
+  /// Defense-in-depth check at any tap-site about to push
+  /// PaywallScreen. Catches the failure mode where RC SDK says the
+  /// user is pro (auto-refreshed from RC cloud on foreground) but
+  /// our cached backend gate state still says paywall (because the
+  /// RENEWAL or INITIAL_PURCHASE webhook to backend was dropped
+  /// somewhere on the wire).
+  ///
+  /// Returns:
+  ///   - `true`  → push paywall (genuine: RC also says not pro, OR
+  ///               RC says pro but backend STILL refused after sync)
+  ///   - `false` → don't push paywall; after force-sync the backend
+  ///               now agrees user is pro
+  ///
+  /// Caller pattern:
+  ///   ```dart
+  ///   if (await entitlement.confirmShouldShowPaywall()) {
+  ///     await PaywallScreen.show(context, ...);
+  ///   } else {
+  ///     // user IS pro after sync — retry whatever they were doing
+  ///   }
+  ///   ```
+  Future<bool> confirmShouldShowPaywall() async {
+    // Synchronous fast-path: cached state agrees no paywall needed.
+    if (!shouldShowPaywall) return false;
+    // Synchronous fast-path: RC SDK also says not pro → genuine
+    // paywall, skip the sync round-trip.
+    if (!_subscription.isPro) return true;
+    // Divergence: RC says pro, backend says paywall. Force sync to
+    // close the gap. If backend now agrees user is pro, skip paywall.
+    debugPrint(
+      '[EntitlementStore] divergence detected: RC.isPro=true but '
+      'backend reason=$_reason; forcing sync before paywall',
+    );
+    await syncSubscriptionAndRefresh();
+    // Re-read after sync. shouldShowPaywall now incorporates the
+    // freshly-updated backend state.
+    return shouldShowPaywall;
   }
 
   /// Report a 402 outcome from /api/generate. Some calls might
@@ -289,12 +356,32 @@ class EntitlementStore extends ChangeNotifier {
   }
 
   void _onSubscriptionChanged() {
-    // RC state changed (purchase / restore / expiration). Refresh
-    // backend so /api/entitlement reflects the new pro state.
-    // Webhook usually delivers within seconds; this refresh closes
-    // the gap for users actively in the paywall flow.
+    // RC SDK CustomerInfo update. Fires on:
+    //   - successful purchase / restore (post-2026-05-14 PaywallScreen
+    //     already calls syncSubscriptionAndRefresh explicitly before
+    //     control returns, but doing it again here is harmless via
+    //     the _syncing lock)
+    //   - app foreground after the SDK's 5-min cache TTL has elapsed
+    //     (RC SDK auto-refreshes CustomerInfo from RC cloud, then
+    //     fires this listener)
+    //   - server-pushed CustomerInfo updates from RC (rare)
+    //
+    // Why we call syncSubscriptionAndRefresh (not just refresh):
+    // RC SDK state and our backend's cached Supabase state are
+    // independent caches of the same underlying RC truth. If the
+    // RENEWAL/EXPIRATION webhook to backend was dropped, RC SDK
+    // can still pick up the change from RC cloud directly on its
+    // periodic foreground refresh. Without propagating that to
+    // backend, the next /api/generate sees stale Supabase state
+    // and returns a wrong 402 to a user RC SDK already knows is
+    // pro. The sync closes that gap deterministically.
+    //
+    // Cost: ~200ms extra per CustomerInfo update (one POST to
+    // /api/subscription/sync triggers one backend RC REST call).
+    // Throttled by _syncing lock, so rapid SDK listener storms
+    // collapse to one round-trip.
     notifyListeners(); // immediate UI flip via [isPro] / [allowed]
-    unawaited(refresh());
+    unawaited(syncSubscriptionAndRefresh());
   }
 
   @override

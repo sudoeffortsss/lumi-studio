@@ -342,7 +342,27 @@ def apply_subscription_event(
     product_id: Optional[str] = None,
     expiration_at_ms: Optional[int] = None,
 ) -> None:
-    """Webhook entrypoint. Maps a RevenueCat event onto users row.
+    """**DEPRECATED 2026-05-14.** Kept for reference / rollback.
+
+    The webhook handler at `/api/webhooks/revenuecat` now follows
+    RC's canonical pattern: webhook as trigger → call
+    `subscription_manager.sync_with_revenuecat(user_id)` → write
+    full normalized state from RC REST API. This event-payload-
+    diff function is no longer called anywhere in production code.
+
+    Why we moved off this function:
+      - Each RC event type has different payload shape; this code
+        only handled a hardcoded subset (GRANT/REVOKE sets), so any
+        new RC event type would silently no-op
+      - Diff-based state mutation drifts on dropped events; full-
+        snapshot pull is naturally self-correcting
+      - sync_with_revenuecat already existed for the client-triggered
+        `/api/subscription/sync` path, so unifying on it removes
+        two-codepath divergence risk
+
+    Original docstring follows:
+
+    Webhook entrypoint. Maps a RevenueCat event onto users row.
 
     Idempotent: replays of the same event leave state correct (the
     event's expiration_at is authoritative — we don't accumulate).

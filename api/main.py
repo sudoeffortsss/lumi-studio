@@ -470,18 +470,42 @@ async def revenuecat_webhook(
       Authorization header: <REVENUECAT_WEBHOOK_AUTH from api/.env>
 
     Event spec: https://www.revenuecat.com/docs/webhooks
-    Body shape (what we read):
-        {
-          "event": {
-            "type": "INITIAL_PURCHASE" | "RENEWAL" | ...,
-            "app_user_id": "<supabase user uuid>",
-            "product_id": "lumi_monthly_999" | "lumi_yearly_5999",
-            "expiration_at_ms": 1735689600000  // ms epoch, may be null
-          }
-        }
+
+    Canonical RC pattern (followed here): treat the webhook ONLY as a
+    "this user's state changed" trigger. Don't parse the event body
+    and apply diffs — instead fire a fresh `sync_with_revenuecat`,
+    which calls RC's GET /v1/subscribers/{user_id} REST API and
+    writes the complete normalized entitlement state back to
+    Supabase. This is RC's official recommendation
+    (https://community.revenuecat.com/sdks-51/should-i-rely-on-both-
+    webhooks-and-the-api-for-latest-purchases-7051) — and gives us:
+
+      1. Schema independence — we don't have to maintain a list of
+         which RC event types are "grant" vs "revoke" (RC adds new
+         event types over time); the REST response is the same shape
+         regardless of which webhook triggered the pull.
+      2. Natural idempotency — duplicate webhook deliveries (which
+         RC retries up to 5 times with exponential backoff) all
+         converge to the same final state from the REST GET.
+      3. Self-correcting — if a prior webhook was dropped or 503'd,
+         the next successful webhook full-syncs the user, picking up
+         any missed state transitions in the same call.
+      4. Path-B parity — client-triggered `/api/subscription/sync`
+         (after PaywallScreen purchase/restore) walks the exact same
+         code path. One set of behaviors to reason about, not two.
 
     Returns 200 even on unrecognized event types so RC stops
-    retrying. Logs the unknown type for later investigation.
+    retrying. RC's webhook retry policy:
+      - up to 5 retries with delay 5/10/20/40/80 minutes
+      - manual retry available in RC dashboard's Recent Deliveries
+
+    Body shape we read (defensive minimum — anything else is ignored):
+        {
+          "event": {
+            "type": "<any RC event type>",
+            "app_user_id": "<supabase user uuid>"
+          }
+        }
     """
     expected_auth = settings.REVENUECAT_WEBHOOK_AUTH
     if not expected_auth:
@@ -496,23 +520,36 @@ async def revenuecat_webhook(
         raise HTTPException(status_code=401, detail="Invalid webhook auth")
 
     event = payload.get("event") or {}
-    event_type = event.get("type") or ""
+    event_type = event.get("type") or "<unknown>"
     user_id = event.get("app_user_id") or ""
-    product_id = event.get("product_id")
-    expiration_at_ms = event.get("expiration_at_ms")
 
     if not user_id:
         # Idempotent: malformed event swallowed, RC won't retry-storm.
         print(f"⚠️ RC webhook missing app_user_id: {event}")
         return {"status": "ignored", "reason": "missing app_user_id"}
 
-    entitlement_manager.apply_subscription_event(
-        user_id=user_id,
-        event_type=event_type,
-        product_id=product_id,
-        expiration_at_ms=expiration_at_ms,
+    # TEST events from RC dashboard's "Send test event" use synthetic
+    # user_ids that don't exist in our users table. sync_with_revenuecat
+    # would 404 from RC and write nothing — harmless, but log clearly so
+    # operators can tell test events apart from real ones.
+    print(
+        f"[RC webhook] user={user_id} event_type={event_type} → "
+        f"firing sync_with_revenuecat (canonical pattern)"
     )
-    return {"status": "ok", "event_type": event_type, "user_id": user_id}
+    result = subscription_manager.sync_with_revenuecat(user_id)
+    print(
+        f"[RC webhook] user={user_id} sync result: "
+        f"success={result.get('success')} "
+        f"is_subscribed={result.get('is_subscribed')} "
+        f"period={result.get('subscription_period')} "
+        f"end_date={result.get('subscription_end_date')}"
+    )
+    return {
+        "status": "ok",
+        "event_type": event_type,
+        "user_id": user_id,
+        "sync_result": result.get("success", False),
+    }
 
 
 # ==================================================================

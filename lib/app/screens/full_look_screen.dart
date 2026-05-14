@@ -17,6 +17,7 @@ import '../models/look_bundle.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/cap_hit_snackbar.dart';
 import '../ui/glass_chip.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
@@ -272,31 +273,41 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       if (reason == EntitlementReason.dailyCapHit) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context)!.capDailyHit,
-              ),
-              duration: const Duration(seconds: 3),
-            ),
+          showCapHitSnackBar(
+            context,
+            AppLocalizations.of(context)!.capDailyHit,
           );
         });
       } else if (reason == EntitlementReason.periodCapHit &&
           period == SubscriptionPeriod.yearly) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context)!.capPeriodHit,
-              ),
-              duration: const Duration(seconds: 4),
-            ),
+          showCapHitSnackBar(
+            context,
+            AppLocalizations.of(context)!.capPeriodHit,
+            duration: const Duration(seconds: 4),
           );
         });
       } else if (reason.shouldShowPaywallFor(period)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted) return;
+          // Divergence-aware pre-paywall check (added 2026-05-14).
+          // The job carries paywallReason from the backend's 402,
+          // but the backend's state may be stale if the RENEWAL
+          // webhook was dropped — RC SDK could still know the user
+          // is pro. confirmShouldShowPaywall forces a backend sync
+          // when there's a divergence; if backend then agrees user
+          // is pro, retry the generation rather than paywalling a
+          // paying customer.
+          final stillPaywall =
+              await entitlement.confirmShouldShowPaywall();
+          if (!mounted) return;
+          if (!stillPaywall) {
+            // Sync revealed the user is actually pro. Retry the
+            // generation against the same uploaded selfie path.
+            _retryGeneration();
+            return;
+          }
           // Only override the headline for upgrade-ladder cases —
           // trial_exhausted falls through to the default headline,
           // matching the Profile-preview paywall.

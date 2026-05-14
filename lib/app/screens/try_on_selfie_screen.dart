@@ -13,6 +13,7 @@ import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
+import '../ui/cap_hit_snackbar.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -65,31 +66,30 @@ class TryOnSelfieScreen extends StatefulWidget {
     final navigator = Navigator.of(context);
 
     if (reason == EntitlementReason.dailyCapHit) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capDailyHit,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
       );
       return;
     }
 
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capPeriodHit,
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        duration: const Duration(seconds: 4),
       );
       return;
     }
 
-    if (entitlement.shouldShowPaywall) {
+    // confirmShouldShowPaywall is the divergence-aware variant of
+    // `shouldShowPaywall` — if RC SDK reports the user as pro but our
+    // cached gate says paywall (which happens when a RENEWAL webhook
+    // to backend was dropped), it forces a backend sync first and
+    // re-checks. Returns false when sync closes the gap → caller
+    // proceeds straight to the viewfinder, same as a pro user would.
+    if (await entitlement.confirmShouldShowPaywall()) {
       // Seeing a paywall === user intended to generate. After a
       // successful purchase, seamlessly continue into the try-on
       // viewfinder for the template they tapped — no need to re-tap
@@ -164,7 +164,6 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   /// dead-end Continue button.
   Future<bool> _bailIfBlocked() async {
     final entitlement = EntitlementScope.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     await entitlement.refresh();
     if (!mounted) return false;
@@ -177,13 +176,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // land back on Gallery/Home where the snackbar surfaces.
     if (reason == EntitlementReason.dailyCapHit) {
       navigator.pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capDailyHit,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
       );
       return true;
     }
@@ -193,13 +188,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
       navigator.pop();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capPeriodHit,
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        duration: const Duration(seconds: 4),
       );
       return true;
     }
@@ -208,7 +200,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // swap this route for PaywallScreen. pushReplacement so back-
     // navigating from paywall lands on Gallery/Home, not back on
     // the dead-end TryOnSelfieScreen.
-    if (entitlement.shouldShowPaywall) {
+    //
+    // confirmShouldShowPaywall instead of shouldShowPaywall: divergence-
+    // aware (force-syncs if RC SDK says pro but cached gate says paywall).
+    if (await entitlement.confirmShouldShowPaywall()) {
+      if (!mounted) return true;
       navigator.pushReplacement(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -436,13 +432,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // Daily cap — friendly snackbar, NOT a paywall (user already pays).
     if (entitlement.reason == EntitlementReason.dailyCapHit) {
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capDailyHit,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
       );
       return;
     }
@@ -452,13 +444,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (entitlement.reason == EntitlementReason.periodCapHit &&
         entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.capPeriodHit,
-          ),
-          duration: const Duration(seconds: 4),
-        ),
+      showCapHitSnackBar(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        duration: const Duration(seconds: 4),
       );
       return;
     }
@@ -466,7 +455,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // All other blocked states → paywall, possibly filtered to the
     // upgrade ladder (weekly cap-hit → monthly+yearly only;
     // monthly cap-hit → yearly only).
-    if (entitlement.shouldShowPaywall) {
+    //
+    // confirmShouldShowPaywall: divergence-aware. If RC SDK actually
+    // says the user is pro, sync backend first; if backend then
+    // agrees, fall through to startGeneration instead of paywalling
+    // a paying customer.
+    if (await entitlement.confirmShouldShowPaywall()) {
+      if (!mounted) return;
       setState(() => _busy = false);
       final reason = entitlement.reason;
       final period = entitlement.subscriptionPeriod;
