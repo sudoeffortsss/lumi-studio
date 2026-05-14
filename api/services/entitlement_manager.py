@@ -175,18 +175,30 @@ def can_generate(user_id: str) -> EntitlementCheck:
         # If period_started_at is NULL — which happens when the user
         # transitioned trial → sub via the sync path before that
         # path knew to seed period state — _resolve_current_period
-        # writes back (now, 0) and returns it. We need this before
-        # the daily-cap check, because the daily count is floored at
-        # period_started_at to exclude pre-subscription trial gens.
-        period_started, period_used = _resolve_current_period(
-            user_id, user, period
-        )
+        # writes back (now, 0) and returns it.
+        _, period_used = _resolve_current_period(user_id, user, period)
 
-        # Daily cap first (more user-facing — friendlier reset).
-        # Floor at period_started_at so trial-era generations made
-        # earlier today don't count against a brand-new subscription's
-        # daily cap (the trial→sub same-day transition).
-        daily_used = _count_today_generations(user_id, period_started)
+        # Daily cap — read from cached users.daily_generations + apply
+        # lazy UTC-date reset (same rule record_generation uses on the
+        # write side, kept symmetric). Two-way benefits:
+        #   1. Immune to manual deletion of generations rows — the
+        #      counter only moves on a successful /api/generate, so a
+        #      user can't restore their daily quota by deleting photos.
+        #   2. Trial → sub transition is naturally clean — trial gens
+        #      never bump daily_generations (by design in record_gen),
+        #      so a brand-new subscription always starts the day at 0
+        #      without needing a period_started_at floor.
+        # Known limitation (Fixed-Window-Counter algorithm trait):
+        # generations done in the last few minutes before UTC midnight
+        # don't count against the next day's cap, allowing up to 2x
+        # cap inside a tight window straddling 00:00 UTC. Industry-
+        # standard tradeoff for this algorithm class — accepted.
+        now = datetime.now(timezone.utc)
+        last_gen = _parse_ts(user.get("last_generation_at"))
+        if last_gen is not None and last_gen.date() == now.date():
+            daily_used = int(user.get("daily_generations") or 0)
+        else:
+            daily_used = 0
         daily_remaining = max(0, daily_cap - daily_used)
         if daily_used >= daily_cap:
             return EntitlementCheck(
@@ -251,27 +263,29 @@ def can_generate(user_id: str) -> EntitlementCheck:
 def record_generation(user_id: str) -> None:
     """Increment counters after a successful generation.
 
-    Cap-enforcement counters:
-      - period_generations: bumped on subscribed users (vs cycle cap).
-        Cap-enforcement reads this on next can_generate.
-      - trial_generations_used: bumped on trial users (vs TRIAL_GEN_CAP).
-      - daily count for cap enforcement is NOT stored here; it's
-        head-counted from `generations` on each can_generate call
-        (race-free, atomic per row).
+    All counters are cached on users (one row per user) and bumped
+    in a single UPDATE per successful gen. can_generate reads them
+    directly — no head-count fallback against the generations table,
+    which means manual deletion of generation rows by the user does
+    NOT restore quota.
 
-    Analytics counters (added 2026-05-13 migration
-    20260513000002):
+    Cap-enforcement counters (all read by can_generate vs constants):
+      - daily_generations: per-UTC-day count for the daily cap.
+        Lazily reset to 1 on the first gen of a new UTC date (see
+        last_gen.date() check below). Subscription-scope only —
+        stays at 0 throughout trial because the trial gate uses
+        trial_generations_used, not a daily metric.
+      - period_generations: per-subscription-cycle count for the
+        period cap. Lazy-reset by _resolve_current_period.
+      - trial_generations_used: lifetime trial-gen count vs
+        TRIAL_GEN_CAP. Never reset.
+
+    Analytics counters:
       - total_generations: lifetime cumulative. Bumps every gen
         (trial + subscription).
       - last_generation_at: timestamp of this gen. Drives DAU/WAU,
-        last-active dashboards. Bumps every gen.
-      - daily_generations: subscription-only daily counter. Mirrors
-        period_generations' scope — only bumps when the user is
-        currently subscribed. Stays at 0 during trial (during trial
-        the meaningful per-day question is "how much trial credit
-        left", which is `TRIAL_GEN_CAP - trial_generations_used`,
-        not a daily metric). Lazily reset to 1 on UTC date
-        rollover within an active subscription.
+        last-active dashboards, AND the daily_generations cross-day
+        reset decision in both this function and can_generate.
 
     Idempotent-on-failure: a DB write error is logged but doesn't
     raise; counter drift is preferable to losing the user's image.
@@ -439,51 +453,6 @@ def _is_subscription_active(user: dict) -> bool:
         # webhooks will eventually correct this if it's wrong.
         return True
     return end > datetime.now(timezone.utc)
-
-
-def _count_today_generations(
-    user_id: str, period_started_at: Optional[datetime] = None
-) -> int:
-    """Count this user's successful generations toward today's daily cap.
-
-    Lower bound is `max(today_utc_midnight, period_started_at)` —
-    the period_started_at floor ensures trial-era generations made
-    earlier in the same UTC day don't count against a brand-new
-    subscription's daily cap. Without it, a user who burns 10 trial
-    gens then subscribes to weekly (also 10/day cap) gets locked out
-    of their first paid generation until UTC midnight.
-
-    Implementation: head-count over the `generations` table filtered
-    by user_id + created_at >= since. Cheap (~1ms) given the
-    usual user-day row count is < 20.
-
-    Why not a stored counter on users? Because a daily counter would
-    need a cron job to reset at midnight, OR a "last reset day"
-    column that complicates the rollover logic. Counting from the
-    canonical `generations` table avoids both — the data is already
-    there, the query is fast, and it's always accurate.
-    """
-    try:
-        today_start = datetime.now(timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
-        since = today_start
-        if period_started_at is not None and period_started_at > today_start:
-            since = period_started_at
-        resp = (
-            _db()
-            .table("generations")
-            .select("id", count="exact")
-            .eq("user_id", user_id)
-            .gte("created_at", since.isoformat())
-            .execute()
-        )
-        return int(getattr(resp, "count", 0) or 0)
-    except Exception as e:
-        print(f"EntitlementManager._count_today_generations failed: {e}")
-        # Fail-open: if we can't count, allow the generation. Better
-        # to over-serve once than block a paying user on a DB blip.
-        return 0
 
 
 def _resolve_current_period(
