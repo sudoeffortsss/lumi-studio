@@ -448,6 +448,44 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
+  /// Tapped from the failed-job error placeholder in [_HeroPhoto].
+  /// Re-fires `/api/generate` against the same template + the user's
+  /// already-uploaded selfie path. No new selfie upload needed —
+  /// `startGenerationFromPath` reuses `users_uploads/<path>` directly.
+  ///
+  /// Pre-conditions enforced upstream (in [_HeroPhoto]'s build):
+  ///   - failure must NOT carry a paywallReason (those are routed to
+  ///     paywall/snackbar by didChangeDependencies, retry would
+  ///     guarantee another 402)
+  ///   - job must have a non-empty storagePath (upload completed,
+  ///     so the path is reusable; if upload itself failed there's
+  ///     no path to reuse and the user must retake)
+  ///
+  /// Defense-in-depth: re-check the live job here too in case the
+  /// store's `_current` flipped between the `_HeroPhoto` build and
+  /// this tap (e.g. another tab pushed a new generation).
+  void _retryGeneration() {
+    if (!mounted) return;
+    final store = GenerationsScope.of(context);
+    final failedJob = store.current;
+    if (failedJob == null || !failedJob.isFailed) return;
+    if (failedJob.paywallReason != null) return;
+    final selfiePath = failedJob.storagePath;
+    if (selfiePath == null || selfiePath.isEmpty) return;
+    debugPrint(
+      '[FullLook] retrying generation · templateId=${failedJob.templateId} '
+      '· selfiePath=$selfiePath',
+    );
+    // Reset hero-load retry counter — the new job's signedUrl will be
+    // a fresh artifact, any prior URL-decoding failures don't apply.
+    _heroRetryCount = 0;
+    store.startGenerationFromPath(
+      templateId: failedJob.templateId,
+      archetypeId: failedJob.archetypeId,
+      userImagePath: selfiePath,
+    );
+  }
+
   Future<void> _toggleFavorite() async {
     if (_togglingFavorite) return;
     _togglingFavorite = true;
@@ -603,6 +641,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   job: isThisLook ? job : null,
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHeroLoadFailed,
+                  onRetry: _retryGeneration,
                 ),
               // BEFORE photo — always mounted, only visible while
               // peeking. maintainState + maintainAnimation +
@@ -916,7 +955,20 @@ class _HeroPhoto extends StatelessWidget {
   /// can re-mint the live-job signed URL via the history fallback.
   /// See [_FullLookLayoutState._onHeroLoadFailed].
   final VoidCallback? onLoadFailed;
-  const _HeroPhoto({this.job, required this.fallbackAsset, this.onLoadFailed});
+
+  /// Tapped from the failed-job error placeholder. Re-fires
+  /// `/api/generate` against the same `templateId` + uploaded selfie
+  /// path. Null when retry isn't meaningful here (e.g. the failure
+  /// was an entitlement 402 — paywall/snackbar already routed by
+  /// `_FullLookLayoutState.didChangeDependencies`, and a retry CTA
+  /// would mislead the user into hammering a guaranteed-fail call).
+  final VoidCallback? onRetry;
+  const _HeroPhoto({
+    this.job,
+    required this.fallbackAsset,
+    this.onLoadFailed,
+    this.onRetry,
+  });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
@@ -960,11 +1012,34 @@ class _HeroPhoto extends StatelessWidget {
         },
       );
     } else if (job!.isFailed) {
-      // Generation failed (Gemini error, network drop). MVP behaviour
-      // per docs/TODO.md item 4a: show the V1 template image instead
-      // of a hard error scrim — user still gets a visible look. P1
-      // will layer a quiet retry affordance on top.
-      content = _assetImage();
+      // Generation failed (Gemini error, network drop, 5xx, or 402
+      // entitlement gate). Prior to 2026-05-14 this branch rendered
+      // the V1 template's pre-baked model image. That MVP behaviour
+      // shipped under a "user still gets a visible look" rationale,
+      // but in practice it read as "the AI generated a stranger's
+      // face" — the worst user-trust outcome possible after a paid
+      // generation request. A sandbox test caught it cleanly:
+      // user paid for a new weekly sub, hit daily_cap_hit due to the
+      // counter-reset bug, and saw the template model image
+      // back as if that were their generated selfie.
+      //
+      // New behaviour: explicit error placeholder. When the failure
+      // is NOT an entitlement 402 (i.e. paywallReason is null), the
+      // placeholder is tappable and re-fires the generation against
+      // the same uploaded selfie path. When paywallReason IS set,
+      // the screen's didChangeDependencies has already routed to
+      // paywall/snackbar — surface only the message, no retry CTA.
+      final l10n = AppLocalizations.of(context)!;
+      final hasUpload = (job!.storagePath ?? '').isNotEmpty;
+      final canRetry =
+          job!.paywallReason == null && hasUpload && onRetry != null;
+      content = _ShimmerPlaceholder(
+        tone: _PlaceholderTone.error,
+        message: l10n.fullLookGenerationFailed,
+        secondaryMessage:
+            canRetry ? l10n.fullLookGenerationFailedRetry : null,
+        onTap: canRetry ? onRetry : null,
+      );
     } else {
       // uploading / generating — actively in progress, the only state
       // where the shimmer earns its keep (signals work-in-flight).
@@ -981,18 +1056,35 @@ class _HeroPhoto extends StatelessWidget {
 /// Soft amber shimmer while Gemini is baking. Matches the Apricot Glow
 /// brand; avoids the hard edges a plain CircularProgressIndicator would
 /// introduce on this otherwise photographic screen.
+///
+/// Three render modes:
+///   - neutral (default) — spinner + single message. Used during upload
+///     and Gemini generation.
+///   - error — error icon + headline + optional secondary "tap to retry"
+///     subhead. Replaces the prior V1 template-model fallback in
+///     [_HeroPhoto] when a generation fails (the model fallback was
+///     shipping a stranger's face to users who'd just paid).
+///
+/// When [onTap] is provided, the whole placeholder becomes tappable
+/// (used for the retry CTA in error mode). HitTestBehavior.opaque so
+/// the tap registers even on the gradient background, not just the
+/// text.
 class _ShimmerPlaceholder extends StatelessWidget {
   final String message;
+  final String? secondaryMessage;
+  final VoidCallback? onTap;
   final _PlaceholderTone tone;
   const _ShimmerPlaceholder({
     required this.message,
+    this.secondaryMessage,
+    this.onTap,
     this.tone = _PlaceholderTone.neutral,
   });
 
   @override
   Widget build(BuildContext context) {
     final isError = tone == _PlaceholderTone.error;
-    return DecoratedBox(
+    final body = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -1001,31 +1093,57 @@ class _ShimmerPlaceholder extends StatelessWidget {
         ),
       ),
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!isError)
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!isError)
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
+                  ),
+                )
+              else
+                Icon(
+                  Icons.error_outline_rounded,
+                  color: brand.accent,
+                  size: 44,
                 ),
-              )
-            else
-              Icon(Icons.error_outline_rounded, color: brand.accent, size: 44),
-            const SizedBox(height: AppSpace.md),
-            Text(
-              message,
-              style: AppText.bodySoft().copyWith(
-                color: brand.ink,
-                fontSize: 15,
+              const SizedBox(height: AppSpace.md),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: AppText.bodySoft().copyWith(
+                  color: brand.ink,
+                  fontSize: 15,
+                ),
               ),
-            ),
-          ],
+              if (secondaryMessage != null) ...[
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  secondaryMessage!,
+                  textAlign: TextAlign.center,
+                  style: AppText.bodySoft().copyWith(
+                    color: brand.accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
+    );
+    if (onTap == null) return body;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: body,
     );
   }
 }

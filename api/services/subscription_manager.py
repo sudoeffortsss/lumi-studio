@@ -407,7 +407,7 @@ class SubscriptionManager:
                 ).data or {}
                 was_active = self._row_is_active(existing)
                 missing_period = existing.get("period_started_at") is None
-                # Two cases that need period reset:
+                # Period reset triggers (rolling-window window for cap):
                 #   1. non-sub → sub transition (matches webhook path)
                 #   2. already-sub but period_started_at is NULL — a
                 #      self-heal for users who subscribed before
@@ -422,6 +422,35 @@ class SubscriptionManager:
                     print(
                         f"[Sync] user={user_id} resetting period_started_at "
                         f"(was_active={was_active}, missing_period={missing_period})"
+                    )
+                # Daily counter reset triggers (separate from period):
+                # ONLY on true non-sub → sub transition. Same-day
+                # re-subscribe after expiry (sandbox: 3 min; prod:
+                # billing-issue then payment-fixed, or cancel→resub
+                # within one UTC day) otherwise inherits the prior
+                # subscription's `daily_generations` value, immediately
+                # tripping the daily cap on the first paid generation
+                # post-resubscribe (caught 2026-05-13 in a sandbox
+                # test — user paid for new weekly and got daily_cap_hit
+                # 402 on the very next /api/generate call).
+                #
+                # NOT triggered on missing_period self-heal because the
+                # user was already active in that branch; their
+                # `daily_generations` value reflects today's actual
+                # usage, not a stale prior subscription's count.
+                #
+                # `last_generation_at` is intentionally NOT cleared —
+                # it drives DAU/WAU analytics and would briefly orphan
+                # the user from "recently active" rollups. Daily reset
+                # works correctly without touching it: can_generate
+                # reads `daily_generations` cached value (now 0), and
+                # record_generation will increment from 0 → 1 on the
+                # next gen via its UTC-date-equality branch.
+                if not was_active:
+                    payload["daily_generations"] = 0
+                    print(
+                        f"[Sync] user={user_id} resetting daily_generations=0 "
+                        f"(was_active=False, true reactivation)"
                     )
 
             result = (

@@ -342,6 +342,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fullLookGenerating => 'Looking like this on you takes a sec…';
 
   @override
+  String get fullLookGenerationFailed => "Couldn't create your look";
+
+  @override
+  String get fullLookGenerationFailedRetry => 'Tap to try again';
+
+  @override
   String get fullLookSignaturePalette => 'Signature Palette';
 
   @override

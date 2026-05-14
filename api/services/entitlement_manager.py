@@ -359,10 +359,21 @@ def apply_subscription_event(
         # New subscription opens a fresh usage-cap period at grant
         # time. Existing subscribers renewing keep their period
         # (don't penalize the calendar boundary).
+        #
+        # Same-day-re-subscribe symmetry with subscription_manager.py:
+        # also reset `daily_generations` on a true non-sub → sub
+        # transition. Without this a user who expires + resubscribes
+        # within the same UTC day inherits the prior subscription's
+        # daily counter and gets daily_cap_hit on the very next
+        # generation. last_generation_at intentionally left alone to
+        # preserve DAU/WAU analytics — daily_generations=0 plus the
+        # existing UTC-date-equality branch in record_generation is
+        # sufficient to make the next gen increment from 0 → 1.
         existing = _load_user(user_id)
         if existing and not _is_subscription_active(existing):
             payload["period_started_at"] = datetime.now(timezone.utc).isoformat()
             payload["period_generations"] = 0
+            payload["daily_generations"] = 0
     elif event_type in RC_REVOKE_EVENTS:
         # CANCELLATION ≠ EXPIRATION in RC's model: cancellation just
         # sets won't-renew, the user stays subscribed until
@@ -445,6 +456,24 @@ def _load_user(user_id: str) -> Optional[dict]:
 
 
 def _is_subscription_active(user: dict) -> bool:
+    """Single decision: is this user's subscription currently active?
+
+    Reads BOTH `is_subscribed` AND `subscription_end_date`. The
+    end_date check is the final defense — even if `is_subscribed`
+    is stale-true (e.g. because RC EXPIRATION webhook never reached
+    us), an end_date in the past correctly returns False.
+
+    Stale-state self-heal (added 2026-05-14): when this function
+    detects is_subscribed=true with end_date in the past, fire a
+    write-back to flip is_subscribed=false. Without this, the
+    `users.is_subscribed` column drifts permanently true for any
+    user whose EXPIRATION webhook was dropped (which was every user
+    until the RC dashboard webhook was provisioned), corrupting
+    every BI query that filters on `where is_subscribed=true`.
+    Functional gating already worked via this very check; the
+    write-back is purely data-hygiene. Mirrors the same pattern in
+    subscription_manager.check_status_local.
+    """
     if not user.get("is_subscribed"):
         return False
     end = _parse_ts(user.get("subscription_end_date"))
@@ -452,7 +481,29 @@ def _is_subscription_active(user: dict) -> bool:
         # is_subscribed=true but no end date — treat as active. RC
         # webhooks will eventually correct this if it's wrong.
         return True
-    return end > datetime.now(timezone.utc)
+    if end > datetime.now(timezone.utc):
+        return True
+    # is_subscribed=true but end_date passed → stale state, heal it.
+    user_id = user.get("id")
+    if user_id:
+        try:
+            _db().table("users").update({
+                "is_subscribed": False,
+                "subscription_period": None,
+            }).eq("id", user_id).execute()
+            print(
+                f"[EntitlementManager] self-heal user={user_id} "
+                f"is_subscribed: True → False "
+                f"(end_date {end.isoformat()} is past)"
+            )
+        except Exception as e:
+            # Non-fatal: failing to update the cached flag doesn't
+            # affect this call's correctness (we still return False).
+            print(
+                f"[EntitlementManager] self-heal write failed "
+                f"user={user_id}: {e}"
+            )
+    return False
 
 
 def _resolve_current_period(

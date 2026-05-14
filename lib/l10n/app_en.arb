@@ -532,6 +532,16 @@
     "description": "Shimmer placeholder text during the Gemini generation phase (after upload, before the result image is ready). Casual phrasing intentional — users wait ~10-15s here."
   },
 
+  "fullLookGenerationFailed": "Couldn't create your look",
+  "@fullLookGenerationFailed": {
+    "description": "Hero-area headline when /api/generate failed (Gemini error, network drop, or entitlement 402). Replaces the previous template-model-image fallback which misled users into thinking the AI had returned a stranger's face."
+  },
+
+  "fullLookGenerationFailedRetry": "Tap to try again",
+  "@fullLookGenerationFailedRetry": {
+    "description": "Hero-area subheadline below fullLookGenerationFailed — instructs the user to tap the placeholder to re-fire /api/generate."
+  },
+
   "fullLookSignaturePalette": "Signature Palette",
   "@fullLookSignaturePalette": {
     "description": "Section header above the 4-swatch palette dots on the Full Look bottom panel. Each swatch represents one anatomy area (Brows/Eyes/Cheeks/Lips)."

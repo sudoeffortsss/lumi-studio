@@ -34,7 +34,22 @@ steps:
       # api/core/config.py; this file only carries values that need
       # production overrides.
       - '--update-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT'
-      - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest'
+      # Secrets pulled from Secret Manager — keep grouped by source.
+      # REVENUECAT_WEBHOOK_AUTH + CRON_TOKEN added 2026-05-14: both
+      # were missing from this list pre-launch and from .env.example
+      # too, so neither value was being injected into prod Cloud
+      # Run. Symptom: RC dashboard webhook fired EXPIRATION events
+      # that hit the 503 branch in `main.py:revenuecat_webhook`,
+      # which made RC give up retrying, which made `users.is_
+      # subscribed` permanently stale-true after every sandbox/prod
+      # subscription expiry. (Caught 2026-05-14 in a sandbox
+      # test.) The secret entries themselves must exist in
+      # Secret Manager before this deploy will succeed; create with:
+      #   echo -n "<value>" | gcloud secrets create \
+      #     revenuecat-webhook-auth --data-file=-
+      #   echo -n "<value>" | gcloud secrets create \
+      #     cron-token --data-file=-
+      - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest,REVENUECAT_WEBHOOK_AUTH=revenuecat-webhook-auth:latest,CRON_TOKEN=cron-token:latest'
       - '--quiet'
 
 images:

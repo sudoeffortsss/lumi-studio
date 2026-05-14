@@ -674,6 +674,18 @@ abstract class AppLocalizations {
   /// **'Looking like this on you takes a sec…'**
   String get fullLookGenerating;
 
+  /// Hero-area headline when /api/generate failed (Gemini error, network drop, or entitlement 402). Replaces the previous template-model-image fallback which misled users into thinking the AI had returned a stranger's face.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t create your look'**
+  String get fullLookGenerationFailed;
+
+  /// Hero-area subheadline below fullLookGenerationFailed — instructs the user to tap the placeholder to re-fire /api/generate.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to try again'**
+  String get fullLookGenerationFailedRetry;
+
   /// Section header above the 4-swatch palette dots on the Full Look bottom panel. Each swatch represents one anatomy area (Brows/Eyes/Cheeks/Lips).
   ///
   /// In en, this message translates to:

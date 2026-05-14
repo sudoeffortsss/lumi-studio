@@ -118,6 +118,8 @@
   "fullLookShareFailed": "No se pudo compartir. Inténtalo de nuevo.",
   "fullLookUploadingSelfie": "Subiendo tu selfie…",
   "fullLookGenerating": "Verte así toma un segundo…",
+  "fullLookGenerationFailed": "No pudimos crear tu look",
+  "fullLookGenerationFailedRetry": "Toca para intentar de nuevo",
   "fullLookSignaturePalette": "Paleta Insignia",
   "fullLookHowToWearIt": "Cómo Usarlo",
   "fullLookShopTheVibe": "Compra el Vibe",
