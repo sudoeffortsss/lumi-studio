@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
@@ -128,18 +127,19 @@ class _CreationGrid extends StatelessWidget {
         childAspectRatio: 0.78,
       ),
       itemCount: items.length,
-      itemBuilder: (context, i) => _CreationCell(
-        item: items[i],
-        animationDelay: Duration(milliseconds: 40 * i),
-      ),
+      // Cascade entrance animation killed entirely 2026-05-14. See
+      // the comment at the bottom of _CreationCell.build for why.
+      // Cells render instantly without fade or slide; avoids the
+      // off-screen-recycle-replays-animation jank that's visible
+      // on a long history (user has many generations).
+      itemBuilder: (context, i) => _CreationCell(item: items[i]),
     );
   }
 }
 
 class _CreationCell extends StatefulWidget {
   final GenerationItem item;
-  final Duration animationDelay;
-  const _CreationCell({required this.item, required this.animationDelay});
+  const _CreationCell({required this.item});
 
   @override
   State<_CreationCell> createState() => _CreationCellState();
@@ -399,10 +399,16 @@ class _CreationCellState extends State<_CreationCell> {
               ),
             ),
           ),
-        )
-        .animate(delay: widget.animationDelay)
-        .fadeIn(duration: 320.ms)
-        .slideY(begin: 0.06, end: 0, duration: 320.ms, curve: Curves.easeOut);
+        );
+    // The .animate().fadeIn(320ms).slideY() chain was removed 2026-
+    // 05-14 (round 2 of the cascade-jank fix). animationDelay was
+    // zeroed in round 1 but the 320ms uniform fadeIn still played
+    // on every re-mount of an off-screen cell — visible as a "white
+    // flash" when the user scrolled back and CachedNetworkImage
+    // was already cached. Cell now renders instantly with no
+    // entrance animation. CachedNetworkImage handles the image
+    // decode delay via its in-memory + disk cache; no re-mount
+    // jank possible because there's no animation to replay.
   }
 }
 

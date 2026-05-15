@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -111,27 +110,19 @@ class _LookGrid extends StatelessWidget {
         childAspectRatio: 0.78,
       ),
       itemCount: looks.length,
-      itemBuilder: (context, i) {
-        final look = looks[i];
-        return _LookCell(
-          look: look,
-          // Stagger entrance so the grid feels assembled rather than
-          // popped into place. 50ms per index plays the whole 10-card
-          // grid in under half a second.
-          animationDelay: Duration(milliseconds: 50 * i),
-        );
-      },
+      // Cascade entrance animation killed entirely 2026-05-14. See
+      // the comment on _LookCell.build's bottom for the why. Cells
+      // render instantly without fade or slide; this avoids the
+      // off-screen-recycle-replays-animation jank that surfaces on
+      // longer grids (template catalog grows via daily pipeline).
+      itemBuilder: (context, i) => _LookCell(look: looks[i]),
     );
   }
 }
 
 class _LookCell extends StatelessWidget {
   final LookBundle look;
-  final Duration animationDelay;
-  const _LookCell({
-    required this.look,
-    required this.animationDelay,
-  });
+  const _LookCell({required this.look});
 
   void _open(BuildContext context) {
     // Gallery → TryOnSelfieScreen (camera/library/saved-selfie chooser)
@@ -211,15 +202,21 @@ class _LookCell extends StatelessWidget {
           ],
         ),
       ),
-    )
-        .animate(delay: animationDelay)
-        .fadeIn(duration: 320.ms)
-        .slideY(
-          begin: 0.06,
-          end: 0,
-          duration: 320.ms,
-          curve: Curves.easeOut,
-        );
+    );
+    // The .animate().fadeIn(320ms).slideY() chain was removed
+    // 2026-05-14 (round 2 of the cascade-jank fix). Setting
+    // animationDelay to zero in round 1 killed the index-based
+    // stagger but the 320ms uniform fadeIn still played on every
+    // re-mount of an off-screen cell — visible as a "white flash"
+    // when the user scrolled back and CachedNetworkImage was
+    // already cached. flutter_animate replays from opacity-0 on
+    // each new widget instance, and GridView.builder destroys/re-
+    // creates cells as they leave/enter the viewport.
+    //
+    // Cell now renders instantly with no entrance animation —
+    // image decode is the only delay, which CachedNetworkImage
+    // handles via its in-memory + disk cache. No re-mount jank
+    // possible because there's no animation to replay.
   }
 }
 
