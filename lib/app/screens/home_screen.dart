@@ -703,7 +703,9 @@ Widget fadeInImageFrame(
 /// cache so it persists across cold starts; rewritten each time a
 /// new generation completes. Hidden only when the user has never
 /// finished a try-on. Tapping a card opens the Sephora product page
-/// via the default browser (url_launcher).
+/// in an in-app browser (SFSafariViewController on iOS, Custom Tabs
+/// on Android — matching FullLookScreen's product cards). Closing
+/// the browser returns the user to Lumi, not to the iOS home screen.
 class _ProductPicksStrip extends StatelessWidget {
   const _ProductPicksStrip();
 
@@ -740,18 +742,54 @@ class _ProductPicksStrip extends StatelessWidget {
 /// the dark frosted bottom panel and uses white text on white@0.14
 /// fill; here we keep the same fill alpha but swap text + border to
 /// ink-toned so it reads against the cream GlowBackdrop.
-class _ProductCard extends StatelessWidget {
+class _ProductCard extends StatefulWidget {
   final ProductRecommendation item;
   const _ProductCard({required this.item});
 
   @override
+  State<_ProductCard> createState() => _ProductCardState();
+}
+
+class _ProductCardState extends State<_ProductCard> {
+  /// Re-entry guard. Rapid taps on a product card otherwise queue
+  /// concurrent `launchUrl` calls — iOS attempts to present a second
+  /// SFSafariViewController while the first is still animating in,
+  /// which throws "Application tried to present modal view controller
+  /// whose view is not in the window hierarchy" and leaves both
+  /// presentations half-rendered. Mirrors the same guard used on
+  /// FullLookScreen's `_AlternativeCard`.
+  bool _opening = false;
+
+  Future<void> _openInApp() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      final link = widget.item.purchaseLink;
+      if (link == null || link.isEmpty) return;
+      final uri = Uri.tryParse(link);
+      if (uri == null) return;
+      // `inAppBrowserView` on iOS routes through SFSafariViewController
+      // (cookies sandboxed, native chrome, "Done" dismiss); on Android
+      // it uses Custom Tabs. If neither is available the launcher falls
+      // back to the system default — never silently no-ops.
+      //
+      // Pre-2026-05-14 this used LaunchMode.externalApplication, which
+      // bounced the user out to the Sephora native app — closing
+      // Sephora returned them to the iOS home screen, not back to
+      // Lumi. The full-look product cards used inAppBrowserView for
+      // exactly this reason; unifying the two paths fixes the
+      // navigation asymmetry.
+      await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     return GestureDetector(
-      onTap: () {
-        final link = item.purchaseLink;
-        if (link == null || link.isEmpty) return;
-        launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-      },
+      onTap: _openInApp,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
         width: 140,
