@@ -316,12 +316,10 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get capDailyHit =>
-      '¡Ya aprovechaste Lumi al máximo hoy! Se reinicia mañana ☕';
+  String get capDailyHit => 'Límite diario alcanzado. Vuelve mañana.';
 
   @override
-  String get capPeriodHit =>
-      '¡Ya disfrutaste todos tus looks Pro este mes! Se reinicia pronto.';
+  String get capPeriodHit => 'Límite mensual alcanzado. Vuelve pronto.';
 
   @override
   String get capUpgradePromptWeekly =>

@@ -620,16 +620,16 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{SIGNATURE LOOK} other{SIGNATURE LOOKS}}'**
   String profileSignatureLooks(int count);
 
-  /// Snackbar shown when the user hits their daily generation cap (different limits per subscription tier). Keep the coffee emoji.
+  /// Top capsule shown when the user hits their daily generation cap (different limits per subscription tier). Kept short for single-line fit in the LumiCapsule pill.
   ///
   /// In en, this message translates to:
-  /// **'You\'ve made the most of Lumi today! Resets tomorrow ☕'**
+  /// **'Daily limit reached. Resets tomorrow.'**
   String get capDailyHit;
 
-  /// Snackbar shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a snackbar, not a paywall.
+  /// Top capsule shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a capsule, not a paywall.
   ///
   /// In en, this message translates to:
-  /// **'You\'ve enjoyed all your Pro looks this month. Resets soon!'**
+  /// **'Monthly limit reached. Resets soon.'**
   String get capPeriodHit;
 
   /// Paywall headline override shown to weekly subscribers when they hit their period cap. Pushes them up the upgrade ladder.

@@ -382,12 +382,25 @@ class GlobalAppBanner extends StatelessWidget {
     return null;
   }
 
-  /// Mirrors prior `GenerationBanner.showBanner` logic — suppress
-  /// the "ready" success state (discoverable via FullLook return) and
-  /// suppress the paywall-routing failure (PaywallScreen already
-  /// covers the user's view).
+  /// Decide whether to render a generation-state capsule for this job.
+  ///
+  /// Suppress in these cases:
+  ///   - `bannerDismissed` flag set: user (or auto-dismiss timer)
+  ///     acknowledged the success/failure capsule. The job data
+  ///     itself stays in `_current` (so FullLookScreen keeps its
+  ///     hero) — only the banner hides.
+  ///   - Paywall-routing failure: PaywallScreen is already covering
+  ///     the user's view; a red "Generation failed" toast on top of
+  ///     it reads like a real AI failure (which it isn't — entitlement
+  ///     gating succeeded as designed).
+  ///
+  /// Everything else gets a capsule:
+  ///   - uploading / generating: working state with spinner
+  ///   - complete: success state with check icon + tap-to-view
+  ///     (auto-dismisses after 3s via `_scheduleCompleteAutoDismiss`)
+  ///   - failed (non-paywall): error state with retry-via-tap
   bool _shouldShowGenerationBanner(GenerationJob job) {
-    if (job.status == GenerationStatus.complete) return false;
+    if (job.bannerDismissed) return false;
     if (job.status == GenerationStatus.failed && job.paywallReason != null) {
       return false;
     }

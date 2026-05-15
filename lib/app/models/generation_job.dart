@@ -23,6 +23,7 @@ class GenerationJob {
     this.errorMessage,
     this.paywallReason,
     this.isFavorite = false,
+    this.bannerDismissed = false,
     List<ProductRecommendation>? recommendations,
   }) : recommendations = recommendations ?? [];
 
@@ -54,6 +55,17 @@ class GenerationJob {
   /// uses this to push PaywallScreen instead of the generic error.
   String? paywallReason;
   bool isFavorite;       // mirrors generations.is_favorite, toggled via API
+
+  /// True once the user (or the auto-dismiss timer) has acknowledged
+  /// the success/failure capsule for this job. The banner reads this
+  /// to decide whether to render. **Critically separate from
+  /// `_current = null`**: the job data itself stays alive so
+  /// FullLookScreen can keep rendering the hero photo from
+  /// `signedUrl`. (Caught 2026-05-14: auto-dismiss timer was nulling
+  /// `_current` after 3s, which made FullLook fall back to the
+  /// template model image because its rendering branch reads
+  /// `GenerationsScope.of(context).current`.)
+  bool bannerDismissed;
   List<ProductRecommendation> recommendations; // product picks from templates.picks
 
   bool get isInFlight =>

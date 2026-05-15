@@ -484,14 +484,14 @@
     }
   },
 
-  "capDailyHit": "You've made the most of Lumi today! Resets tomorrow ☕",
+  "capDailyHit": "Daily limit reached. Resets tomorrow.",
   "@capDailyHit": {
-    "description": "Snackbar shown when the user hits their daily generation cap (different limits per subscription tier). Keep the coffee emoji."
+    "description": "Top capsule shown when the user hits their daily generation cap (different limits per subscription tier). Kept short for single-line fit in the LumiCapsule pill."
   },
 
-  "capPeriodHit": "You've enjoyed all your Pro looks this month. Resets soon!",
+  "capPeriodHit": "Monthly limit reached. Resets soon.",
   "@capPeriodHit": {
-    "description": "Snackbar shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a snackbar, not a paywall."
+    "description": "Top capsule shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a capsule, not a paywall."
   },
 
   "capUpgradePromptWeekly": "Loving Lumi? Get more with Monthly or Yearly",

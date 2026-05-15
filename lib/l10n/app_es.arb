@@ -108,8 +108,8 @@
   "profileYouAreEyebrow": "ERES",
   "profileSignatureLooks": "{count, plural, =1{LOOK INSIGNIA} other{LOOKS INSIGNIA}}",
 
-  "capDailyHit": "¡Ya aprovechaste Lumi al máximo hoy! Se reinicia mañana ☕",
-  "capPeriodHit": "¡Ya disfrutaste todos tus looks Pro este mes! Se reinicia pronto.",
+  "capDailyHit": "Límite diario alcanzado. Vuelve mañana.",
+  "capPeriodHit": "Límite mensual alcanzado. Vuelve pronto.",
   "capUpgradePromptWeekly": "¿Te encanta Lumi? Obtén más con Mensual o Anual",
   "capUpgradePromptMonthly": "¡Eres una power user de Lumi! Ahorra $60/año con Anual",
 

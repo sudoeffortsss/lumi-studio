@@ -410,6 +410,7 @@ class GenerationsStore extends ChangeNotifier {
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.
       unawaited(loadHistory());
+      _scheduleCompleteAutoDismiss(job);
     } catch (e, st) {
       debugPrint('🔥 generation failed: $e');
       debugPrint('$st');
@@ -418,6 +419,26 @@ class GenerationsStore extends ChangeNotifier {
       _annotatePaywallReason(job, e);
       notifyListeners();
     }
+  }
+
+  /// Auto-dismiss the "Your look is ready" capsule after 3 seconds.
+  /// The user shouldn't have to manually tap the close X each time —
+  /// completion is a momentary event, not a persistent state.
+  ///
+  /// Identity check on `startedAt`: if a new generation kicked off
+  /// during the 3-second window, `_current` will be that new job
+  /// (with a different `startedAt`) and the dismiss is skipped so we
+  /// don't accidentally cancel the new job's banner. `dismiss()` is
+  /// also internally idempotent — it only nulls `_current` when the
+  /// job is not in-flight.
+  void _scheduleCompleteAutoDismiss(GenerationJob job) {
+    final completedAt = job.startedAt;
+    Timer(const Duration(seconds: 3), () {
+      if (_current?.startedAt == completedAt &&
+          _current?.status == GenerationStatus.complete) {
+        dismiss();
+      }
+    });
   }
 
   /// Fresh-capture path: takes a selfie File from the picker, uploads
@@ -474,6 +495,7 @@ class GenerationsStore extends ChangeNotifier {
       // Fire-and-forget refresh so the new row shows up in Wardrobe
       // without waiting for the next app boot.
       unawaited(loadHistory());
+      _scheduleCompleteAutoDismiss(job);
     } catch (e, st) {
       debugPrint('🔥 generation failed at status=${job.status.name}: $e');
       debugPrint('$st');
@@ -694,10 +716,23 @@ class GenerationsStore extends ChangeNotifier {
     unawaited(_persistHistoryCache());
   }
 
-  /// Clear the finished (or failed) job once its result has been acknowledged.
+  /// Acknowledge the finished (or failed) job's success/failure
+  /// capsule. Sets `bannerDismissed=true` on the job so the global
+  /// top capsule hides — but **does NOT null out `_current`**.
+  /// FullLookScreen reads `_current` to render the hero photo from
+  /// `signedUrl`; nulling it here would make FullLook fall back to
+  /// the template model image (caught 2026-05-14 when the
+  /// post-complete 3-second auto-dismiss timer first shipped).
+  ///
+  /// `_current` is replaced (not nulled) when the next generation
+  /// starts. If no next generation ever starts, the completed job
+  /// stays in memory — harmless, it's a tiny dict; and FullLook's
+  /// `isThisLook` guard (`job.templateId == widget.look.id`) prevents
+  /// it from polluting other looks' hero rendering.
   void dismiss() {
-    if (_current != null && !_current!.isInFlight) {
-      _current = null;
+    final job = _current;
+    if (job != null && !job.isInFlight && !job.bannerDismissed) {
+      job.bannerDismissed = true;
       notifyListeners();
     }
   }
