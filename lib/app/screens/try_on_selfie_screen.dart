@@ -14,7 +14,6 @@ import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
-import '../ui/cap_hit_snackbar.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -139,21 +138,15 @@ class TryOnSelfieScreen extends StatefulWidget {
       final period = entitlement.subscriptionPeriod;
       final navigator = Navigator.of(context);
 
-    if (reason == EntitlementReason.dailyCapHit) {
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capDailyHit,
-      );
-      return;
-    }
+    // Cap-hit states no longer fire a snackbar here — the GlobalAppBanner
+    // (wired via MaterialApp.builder) renders a persistent top capsule
+    // whenever reason==dailyCapHit / periodCapHit-yearly, so the user
+    // already sees the message before tapping. We just early-return
+    // to keep them off the dead-end TryOn screen.
+    if (reason == EntitlementReason.dailyCapHit) return;
 
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capPeriodHit,
-        duration: const Duration(seconds: 4),
-      );
       return;
     }
 
@@ -254,28 +247,15 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final reason = entitlement.reason;
     final period = entitlement.subscriptionPeriod;
 
-    // Daily cap (subscribed user blew today's quota) — friendly
-    // snackbar, no paywall (they already pay). Pop self so they
-    // land back on Gallery/Home where the snackbar surfaces.
+    // Cap-hit states: GlobalAppBanner shows the persistent message;
+    // we just pop back so user isn't stuck on a dead-end viewfinder.
     if (reason == EntitlementReason.dailyCapHit) {
       navigator.pop();
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capDailyHit,
-      );
       return true;
     }
-
-    // Yearly subscriber hit period cap — no upgrade tier in V1, so
-    // friendly snackbar instead of paywall.
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
       navigator.pop();
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capPeriodHit,
-        duration: const Duration(seconds: 4),
-      );
       return true;
     }
 
@@ -512,26 +492,15 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     await entitlement.refresh();
     if (!mounted) return;
 
-    // Daily cap — friendly snackbar, NOT a paywall (user already pays).
+    // Cap-hit states: GlobalAppBanner shows the persistent message
+    // at top of screen; we just abort the generation flow.
     if (entitlement.reason == EntitlementReason.dailyCapHit) {
       setState(() => _busy = false);
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capDailyHit,
-      );
       return;
     }
-
-    // Period cap on a yearly subscriber — no upgrade tier left in V1,
-    // friendly snackbar (V1.1 will swap to Credit Pack offer).
     if (entitlement.reason == EntitlementReason.periodCapHit &&
         entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
       setState(() => _busy = false);
-      showCapHitSnackBar(
-        context,
-        AppLocalizations.of(context)!.capPeriodHit,
-        duration: const Duration(seconds: 4),
-      );
       return;
     }
 
@@ -767,18 +736,6 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                 ),
               ),
             ),
-
-            // Top-of-screen trial-credit banner. Mirrors GenerationBanner's
-            // placement (status-bar inset + 8pt) and visual language so the
-            // user reads it as a system-level notification, not part of the
-            // try-on flow chrome. Renders nothing when remaining > 2 — see
-            // _TrialCreditBanner for the state machine.
-            Positioned(
-              top: MediaQuery.of(context).padding.top + 8,
-              left: 12,
-              right: 12,
-              child: const SafeArea(bottom: false, child: _TrialCreditBanner()),
-            ),
           ],
         ),
       ),
@@ -881,86 +838,7 @@ class _MirroredCameraPreview extends StatelessWidget {
   }
 }
 
-/// Top-of-screen trial-credit banner. Renders when the user is about
-/// to consume the 9th or 10th gen of their 10-gen trial
-/// (`trialGensRemaining` ∈ {1, 2}). Pro users and exhausted users see
-/// nothing. After the 10th gen completes the user enters
-/// `trialExhausted` and the paywall takes over on the next attempt
-/// (the 11th).
-///
-/// Visual language is intentionally identical to [GenerationBanner]'s
-/// _JobChip (solid `brand.accentHi` + white text + soft drop shadow)
-/// so the user reads this as a system-level notification rather than
-/// part of the try-on chrome. Positioning is mirrored too: status-bar
-/// inset + 8pt, edge-to-edge minus 12pt gutters. The Positioned
-/// wrapper lives on the parent Stack in build(); this widget is just
-/// the pill itself.
-///
-/// Surfaced on TryOnSelfieScreen because that is the user's last
-/// commit point before /api/generate fires. Warning earlier (gallery
-/// tile, onboarding) would either nag or break the "no paywall talk
-/// during onboarding" rule. Non-blocking by design. The user has
-/// already pressed Try this look; an extra modal here would feel
-/// paternalistic. Banner observes EntitlementScope and rebuilds
-/// automatically when the count changes (e.g. between two retries
-/// in the same session).
-class _TrialCreditBanner extends StatelessWidget {
-  const _TrialCreditBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final entitlement = EntitlementScope.of(context);
-    if (entitlement.isPro) return const SizedBox.shrink();
-    if (entitlement.reason != EntitlementReason.trial) {
-      return const SizedBox.shrink();
-    }
-    final remaining = entitlement.trialGensRemaining;
-    // Show only on the 9th and 10th attempts of the 10-gen trial
-    // (remaining ∈ {1, 2}). After the 10th gen completes the user
-    // hits trialExhausted and is routed to paywall on the 11th
-    // attempt.
-    if (remaining == null || remaining > 2 || remaining <= 0) {
-      return const SizedBox.shrink();
-    }
-
-    // Singular vs. plural + the "make it count" tail only on the very
-    // last free try. ICU plural in ARB handles both forms (see
-    // tryOnFreeTriesLeft in app_en.arb).
-    final label = AppLocalizations.of(context)!.tryOnFreeTriesLeft(remaining);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.md,
-        vertical: AppSpace.sm,
-      ),
-      decoration: BoxDecoration(
-        color: brand.accentHi,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 18),
-          const SizedBox(width: AppSpace.sm),
-          Flexible(
-            child: Text(
-              label,
-              style: AppText.labelStrong().copyWith(
-                color: Colors.white,
-                fontSize: 13,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// _TrialCreditBanner removed 2026-05-14. The trial countdown is now
+// rendered globally by `GlobalAppBanner` in `lumi_top_banner.dart`
+// (wired into MaterialApp.builder), so the user sees the countdown
+// on every screen — Gallery, Home, Profile, here.

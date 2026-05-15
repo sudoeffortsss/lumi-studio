@@ -8,6 +8,7 @@ import '../ui/crown_icon.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'legal_screen.dart';
@@ -246,31 +247,33 @@ class _PaywallScreenState extends State<PaywallScreen> {
     setState(() => _purchasing = false);
 
     if (result.isSuccess) {
+      // Capture the welcome message before pop disposes our context's
+      // localization scope (we pass the message into the overlay-based
+      // notification system which uses the root navigator's context).
+      final welcomeMessage =
+          AppLocalizations.of(context)!.paywallWelcomeQueen;
       _safePopFromPaywall(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CrownIcon(size: 16, color: Colors.white),
-              const SizedBox(width: 8),
-              Text(AppLocalizations.of(context)!.paywallWelcomeQueen),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      if (!mounted) return;
+      // Transient top capsule. Uses workspace_premium (crown-adjacent
+      // Material glyph) since the unified LumiCapsule takes IconData
+      // not the custom CrownIcon widget. Visual continuity with the
+      // rest of the app's notifications is more valuable than the
+      // bespoke crown for a 3-second flash.
+      LumiNotifications.show(
+        context,
+        welcomeMessage,
+        icon: Icons.workspace_premium_rounded,
+        tone: LumiCapsuleTone.success,
       );
     } else if (result.isCancelled) {
       // Silent — Apple sheet was dismissed.
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.failureMessage ??
-                AppLocalizations.of(context)!.paywallPurchaseFailed,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      LumiNotifications.show(
+        context,
+        result.failureMessage ??
+            AppLocalizations.of(context)!.paywallPurchaseFailed,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
     }
   }
@@ -298,33 +301,30 @@ class _PaywallScreenState extends State<PaywallScreen> {
     setState(() => _purchasing = false);
 
     if (result.ok && result.restoredPro) {
+      final restoredMessage =
+          AppLocalizations.of(context)!.paywallSubscriptionRestored;
       _safePopFromPaywall(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.paywallSubscriptionRestored,
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      if (!mounted) return;
+      LumiNotifications.show(
+        context,
+        restoredMessage,
+        icon: Icons.refresh_rounded,
+        tone: LumiCapsuleTone.success,
       );
     } else if (result.ok && !result.restoredPro) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.paywallNoPriorSubscription,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.paywallNoPriorSubscription,
+        icon: Icons.info_outline_rounded,
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.errorMessage ??
-                AppLocalizations.of(context)!.paywallRestoreFailed,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      LumiNotifications.show(
+        context,
+        result.errorMessage ??
+            AppLocalizations.of(context)!.paywallRestoreFailed,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
+        duration: const Duration(seconds: 4),
       );
     }
   }

@@ -1,0 +1,448 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../models/generation_job.dart';
+import '../screens/full_look_screen.dart';
+import '../state/entitlement_store.dart';
+import '../state/generations_store.dart';
+import 'tokens.dart';
+
+/// Unified notification system for Lumi Studio.
+///
+/// Replaces the prior split between (a) bottom Material SnackBars
+/// (showCapHitSnackBar, paywall success toast) and (b) per-screen top
+/// orange capsules (`_TrialCreditBanner` inside TryOnSelfieScreen,
+/// `GenerationBanner` wrapped via MaterialApp.builder). All
+/// notifications now use the top apricot pill — visually consistent
+/// across the app, never conflicts with bottom nav / panel
+/// interactions.
+///
+/// Three pieces in this file:
+///
+///   1. [LumiCapsule] — the visual primitive. Apricot pill, icon +
+///      message, optional close X, optional tap action. Tone variants
+///      (primary / success / error) match the prior GenerationBanner
+///      palette so existing brand tone is preserved.
+///
+///   2. [LumiNotifications] — imperative transient API. Push a
+///      capsule for a fixed duration via `LumiNotifications.show(...)`.
+///      One at a time; new replaces old. Uses OverlayEntry on the
+///      root overlay so it floats above all routes (including
+///      fullscreenDialog modals like PaywallScreen).
+///
+///   3. [GlobalAppBanner] — state-driven persistent banner host.
+///      Inserted via `MaterialApp.builder`, sits above every route.
+///      Priority resolver picks the most-relevant banner from:
+///         (a) in-flight / failed generation
+///         (b) cap-hit gate state (daily / period)
+///         (c) trial countdown (≤2 remaining)
+///      Returns null when none of the above apply (no banner shown).
+///
+/// Layering:
+///   - GlobalAppBanner positioned at top of MaterialApp.builder's Stack
+///   - LumiNotifications uses root Overlay, floats ABOVE GlobalAppBanner
+///   - So a transient notification (e.g. "Welcome to Lumi Queen")
+///     temporarily covers the persistent banner without losing state
+
+// ────────────────────────────────────────────────────────────────────
+// LumiCapsule — the visual primitive
+// ────────────────────────────────────────────────────────────────────
+
+enum LumiCapsuleTone { primary, success, error }
+
+class LumiCapsule extends StatelessWidget {
+  /// Icon shown at the left of the capsule. Defaults to the brand
+  /// sparkle. Pass `null` to suppress the icon entirely (rare —
+  /// usually you want at least a tone-indicating glyph).
+  final IconData? icon;
+
+  /// The message body. Single line; overflowing text ellipsizes.
+  final String message;
+
+  /// Color variant. `primary` (apricot — the default) for trial /
+  /// cap / generation-working states. `success` for completed
+  /// transitions. `error` for failures.
+  final LumiCapsuleTone tone;
+
+  /// Optional whole-capsule tap action. When set, the capsule
+  /// becomes interactive (InkWell ripple). Used by the generation
+  /// banner to resume the in-flight FullLookScreen.
+  final VoidCallback? onTap;
+
+  /// Optional close X at the right. When set, a tappable icon
+  /// appears that dismisses the banner (caller decides what dismiss
+  /// means — typically clears state, e.g. `GenerationsStore.dismiss`).
+  final VoidCallback? onDismiss;
+
+  /// Replace the icon with a spinner (used by the generation banner
+  /// during upload / generating states to signal active work).
+  final bool showSpinner;
+
+  const LumiCapsule({
+    super.key,
+    this.icon = Icons.auto_awesome_rounded,
+    required this.message,
+    this.tone = LumiCapsuleTone.primary,
+    this.onTap,
+    this.onDismiss,
+    this.showSpinner = false,
+  });
+
+  Color get _backgroundColor {
+    switch (tone) {
+      case LumiCapsuleTone.primary:
+        return brand.accentHi;
+      case LumiCapsuleTone.success:
+        return brand.accent;
+      case LumiCapsuleTone.error:
+        return const Color(0xFFC65858);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpace.md,
+        vertical: AppSpace.sm,
+      ),
+      decoration: BoxDecoration(
+        color: _backgroundColor,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showSpinner)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            )
+          else if (icon != null)
+            Icon(icon, color: Colors.white, size: 18),
+          if (showSpinner || icon != null)
+            const SizedBox(width: AppSpace.sm),
+          Flexible(
+            child: Text(
+              message,
+              style: AppText.labelStrong().copyWith(
+                color: Colors.white,
+                fontSize: 13,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (onDismiss != null) ...[
+            const SizedBox(width: AppSpace.sm),
+            GestureDetector(
+              onTap: onDismiss,
+              behavior: HitTestBehavior.opaque,
+              child: const Icon(Icons.close, color: Colors.white, size: 16),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (onTap == null) return body;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        onTap: onTap,
+        child: body,
+      ),
+    );
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// LumiNotifications — imperative transient overlay API
+// ────────────────────────────────────────────────────────────────────
+
+/// Imperative top-capsule notification system. Use for **transient**
+/// status messages that fire on user action — e.g. "Welcome to Lumi
+/// Queen" after paywall purchase, "Save failed. Try again." on a
+/// favorite toggle failure.
+///
+/// **Use [GlobalAppBanner] instead** for **persistent state-driven**
+/// banners (trial countdown, cap-hit, generation in flight). Those
+/// observe state and reflect it as long as the state holds; they
+/// don't need imperative push.
+///
+/// One notification at a time. Calling `show()` while another is
+/// visible immediately replaces it (no queue). This matches the
+/// SnackBar dedup behavior we'd hand-rolled in `cap_hit_snackbar.dart`,
+/// just lifted into the same widget family as the rest of the system.
+class LumiNotifications {
+  // Singleton state — there's only one app, one transient notif at
+  // a time. Module-private; no callers should mutate directly.
+  static OverlayEntry? _entry;
+  static Timer? _timer;
+
+  /// Push a transient notification. If another is showing, the
+  /// existing one is removed immediately and replaced with this one.
+  /// Caller does NOT need to await dismissal — the notif auto-removes
+  /// after [duration].
+  ///
+  /// Uses the **root** overlay (`Overlay.of(context, rootOverlay: true)`)
+  /// so the notification floats above all pushed routes including
+  /// fullscreenDialog modals. If you want a notification scoped to
+  /// a specific route's overlay, pass `rootOverlay: false` —
+  /// pragmatically that's never the right choice for app-level
+  /// notifications, hence not exposed as a parameter.
+  static void show(
+    BuildContext context,
+    String message, {
+    Duration duration = const Duration(seconds: 3),
+    IconData icon = Icons.auto_awesome_rounded,
+    LumiCapsuleTone tone = LumiCapsuleTone.primary,
+  }) {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) {
+      debugPrint(
+        'LumiNotifications.show: no root Overlay in context; '
+        'dropping notification "$message"',
+      );
+      return;
+    }
+
+    // Dismiss any currently-showing notif. Order matters: cancel
+    // the timer first so it doesn't fire on an already-removed entry,
+    // then remove the entry. The single-instance design means we
+    // never have a stale (entry, timer) pair lingering.
+    _timer?.cancel();
+    _timer = null;
+    if (_entry != null && _entry!.mounted) {
+      _entry!.remove();
+    }
+    _entry = null;
+
+    final entry = OverlayEntry(
+      builder: (ctx) => Positioned(
+        top: MediaQuery.of(ctx).padding.top + 8,
+        left: 12,
+        right: 12,
+        child: SafeArea(
+          bottom: false,
+          child: Center(
+            child: LumiCapsule(
+              icon: icon,
+              message: message,
+              tone: tone,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    _entry = entry;
+    overlay.insert(entry);
+
+    _timer = Timer(duration, () {
+      if (_entry == entry && entry.mounted) {
+        entry.remove();
+      }
+      if (_entry == entry) {
+        _entry = null;
+      }
+      _timer = null;
+    });
+  }
+
+  /// Immediately dismiss any active notification. Safe to call when
+  /// nothing is showing. Useful if a calling context wants to clear
+  /// the screen before a critical interaction (e.g. before showing a
+  /// dialog).
+  static void dismiss() {
+    _timer?.cancel();
+    _timer = null;
+    if (_entry != null && _entry!.mounted) {
+      _entry!.remove();
+    }
+    _entry = null;
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// GlobalAppBanner — state-driven persistent banner host
+// ────────────────────────────────────────────────────────────────────
+
+/// App-wide persistent banner. Inserted via `MaterialApp.builder` so
+/// it sits above every route. Resolves which banner (if any) to show
+/// based on the priority order:
+///
+///   1. **Generation in flight / done-not-acked / failed-with-content**
+///      — active work or recent result the user can return to. Tap
+///      to resume to FullLookScreen.
+///
+///   2. **Cap hit (daily / yearly period)** — subscribed user but
+///      blocked from generating. Informational; tells the user why
+///      taps aren't working.
+///
+///   3. **Trial countdown (≤2 remaining)** — soft urgency cue for
+///      users approaching trial exhaustion.
+///
+/// Returns null (no banner) when none of the above apply. The host
+/// uses a `Stack` so the underlying route's content is never
+/// shifted by banner presence — the banner overlays the top inset.
+///
+/// **Note**: Generation banner with paywall-reason failures is
+/// suppressed (the paywall flow handles the user's view). Same as
+/// prior `GenerationBanner` semantics.
+class GlobalAppBanner extends StatelessWidget {
+  final Widget child;
+  const GlobalAppBanner({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final banner = _resolveBanner(context);
+
+    return Stack(
+      children: [
+        child,
+        if (banner != null)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            left: 12,
+            right: 12,
+            child: SafeArea(
+              bottom: false,
+              child: Center(child: banner),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Returns the LumiCapsule to render, or null if no banner applies.
+  Widget? _resolveBanner(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return null;
+
+    // Priority 1: generation in flight / recent result.
+    final generationsStore = GenerationsScope.of(context);
+    final job = generationsStore.current;
+    if (job != null && _shouldShowGenerationBanner(job)) {
+      return _buildGenerationCapsule(context, job, l10n, generationsStore);
+    }
+
+    // Priority 2 & 3: entitlement-driven informational banners.
+    final entitlement = EntitlementScope.of(context);
+    final reason = entitlement.reason;
+    final period = entitlement.subscriptionPeriod;
+
+    // 2a: daily cap hit (subscribed user blew today's quota)
+    if (reason == EntitlementReason.dailyCapHit) {
+      return LumiCapsule(
+        icon: Icons.access_time_rounded,
+        message: l10n.capDailyHit,
+        tone: LumiCapsuleTone.primary,
+      );
+    }
+
+    // 2b: period cap hit on yearly subscriber (no upgrade tier in V1)
+    if (reason == EntitlementReason.periodCapHit &&
+        period == SubscriptionPeriod.yearly) {
+      return LumiCapsule(
+        icon: Icons.access_time_rounded,
+        message: l10n.capPeriodHit,
+        tone: LumiCapsuleTone.primary,
+      );
+    }
+
+    // 3: trial countdown for last 2 generations
+    if (entitlement.isInTrial) {
+      final remaining = entitlement.trialGensRemaining;
+      if (remaining != null && remaining > 0 && remaining <= 2) {
+        return LumiCapsule(
+          icon: Icons.auto_awesome_rounded,
+          message: l10n.tryOnFreeTriesLeft(remaining),
+          tone: LumiCapsuleTone.primary,
+        );
+      }
+    }
+
+    return null;
+  }
+
+  /// Mirrors prior `GenerationBanner.showBanner` logic — suppress
+  /// the "ready" success state (discoverable via FullLook return) and
+  /// suppress the paywall-routing failure (PaywallScreen already
+  /// covers the user's view).
+  bool _shouldShowGenerationBanner(GenerationJob job) {
+    if (job.status == GenerationStatus.complete) return false;
+    if (job.status == GenerationStatus.failed && job.paywallReason != null) {
+      return false;
+    }
+    return true;
+  }
+
+  Widget _buildGenerationCapsule(
+    BuildContext context,
+    GenerationJob job,
+    AppLocalizations l10n,
+    GenerationsStore store,
+  ) {
+    final (label, icon, tone, showSpinner) = switch (job.status) {
+      GenerationStatus.uploading => (
+          l10n.generationBannerUploading,
+          Icons.cloud_upload_outlined,
+          LumiCapsuleTone.primary,
+          true,
+        ),
+      GenerationStatus.generating => (
+          l10n.generationBannerCreating,
+          Icons.brush_outlined,
+          LumiCapsuleTone.primary,
+          true,
+        ),
+      GenerationStatus.complete => (
+          l10n.generationBannerReady,
+          Icons.check_circle_outline,
+          LumiCapsuleTone.success,
+          false,
+        ),
+      GenerationStatus.failed => (
+          l10n.generationBannerFailed,
+          Icons.error_outline,
+          LumiCapsuleTone.error,
+          false,
+        ),
+    };
+
+    return LumiCapsule(
+      icon: icon,
+      message: label,
+      tone: tone,
+      showSpinner: showSpinner,
+      onTap: () => _resumeGeneration(context, job),
+      onDismiss: job.isInFlight ? null : store.dismiss,
+    );
+  }
+
+  void _resumeGeneration(BuildContext context, GenerationJob job) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // Resume the in-flight job's exact look — job.templateId is the
+    // 1:1 stable id (== look bundle id), no need to detour through
+    // archetype's primary lookup. This means γ doubles resume to the
+    // specific variant the user kicked off (Burgundy stays Burgundy,
+    // not Rouge primary).
+    navigator.push(MaterialPageRoute(
+      builder: (_) => FullLookScreen(lookBundleId: job.templateId),
+    ));
+  }
+}

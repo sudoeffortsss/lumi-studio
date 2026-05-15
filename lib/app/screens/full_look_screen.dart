@@ -17,7 +17,6 @@ import '../models/look_bundle.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
-import '../ui/cap_hit_snackbar.dart';
 import '../ui/glass_chip.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
@@ -271,23 +270,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       final period = entitlement.subscriptionPeriod;
 
       if (reason == EntitlementReason.dailyCapHit) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          showCapHitSnackBar(
-            context,
-            AppLocalizations.of(context)!.capDailyHit,
-          );
-        });
+        // GlobalAppBanner shows the persistent capDailyHit capsule;
+        // no per-screen snackbar needed. The failed job's hero shows
+        // _ShimmerPlaceholder(error).
       } else if (reason == EntitlementReason.periodCapHit &&
           period == SubscriptionPeriod.yearly) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          showCapHitSnackBar(
-            context,
-            AppLocalizations.of(context)!.capPeriodHit,
-            duration: const Duration(seconds: 4),
-          );
-        });
+        // GlobalAppBanner shows the persistent capPeriodHit capsule.
       } else if (reason.shouldShowPaywallFor(period)) {
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted) return;
