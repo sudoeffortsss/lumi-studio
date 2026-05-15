@@ -15,6 +15,7 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
 import '../ui/edge_fade_mask.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
@@ -138,15 +139,28 @@ class TryOnSelfieScreen extends StatefulWidget {
       final period = entitlement.subscriptionPeriod;
       final navigator = Navigator.of(context);
 
-    // Cap-hit states no longer fire a snackbar here — the GlobalAppBanner
-    // (wired via MaterialApp.builder) renders a persistent top capsule
-    // whenever reason==dailyCapHit / periodCapHit-yearly, so the user
-    // already sees the message before tapping. We just early-return
-    // to keep them off the dead-end TryOn screen.
-    if (reason == EntitlementReason.dailyCapHit) return;
+    // Cap-hit states: fire a transient top capsule (~4s) so the user
+    // gets feedback that their tap was blocked, then auto-dismiss. No
+    // leading icon (per UX call 2026-05-14) — the message itself is
+    // the content. Early-return keeps the user off the dead-end TryOn.
+    if (reason == EntitlementReason.dailyCapHit) {
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
+      return;
+    }
 
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
       return;
     }
 
@@ -247,15 +261,32 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final reason = entitlement.reason;
     final period = entitlement.subscriptionPeriod;
 
-    // Cap-hit states: GlobalAppBanner shows the persistent message;
-    // we just pop back so user isn't stuck on a dead-end viewfinder.
+    // Cap-hit states: pop back to the source screen, then fire a
+    // transient top capsule (4s) on that screen so the user sees why
+    // they were bounced. Show notification AFTER pop so it lands on
+    // the new top route's overlay (root overlay handles this — same
+    // overlay regardless of route).
     if (reason == EntitlementReason.dailyCapHit) {
       navigator.pop();
+      if (!mounted) return true;
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
       return true;
     }
     if (reason == EntitlementReason.periodCapHit &&
         period == SubscriptionPeriod.yearly) {
       navigator.pop();
+      if (!mounted) return true;
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
       return true;
     }
 
@@ -492,15 +523,28 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     await entitlement.refresh();
     if (!mounted) return;
 
-    // Cap-hit states: GlobalAppBanner shows the persistent message
-    // at top of screen; we just abort the generation flow.
+    // Cap-hit states: abort the generation flow and surface a
+    // transient top capsule (4s) so the user sees why their Next
+    // tap didn't go anywhere.
     if (entitlement.reason == EntitlementReason.dailyCapHit) {
       setState(() => _busy = false);
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
       return;
     }
     if (entitlement.reason == EntitlementReason.periodCapHit &&
         entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
       setState(() => _busy = false);
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
       return;
     }
 

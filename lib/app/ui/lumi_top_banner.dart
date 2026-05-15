@@ -121,6 +121,7 @@ class LumiCapsule extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (showSpinner)
             const SizedBox(
@@ -138,11 +139,22 @@ class LumiCapsule extends StatelessWidget {
           Flexible(
             child: Text(
               message,
+              // No overflow:ellipsis — allow text to wrap onto multiple
+              // lines if it exceeds the available width. The pill grows
+              // vertically to fit. softWrap=true is the default but
+              // explicit here so future edits don't reintroduce the
+              // single-line-truncation bug (caught 2026-05-14: "Resets
+              // tomorrow ☕" ellipsized to "T" on iPhone Pro width).
+              softWrap: true,
               style: AppText.labelStrong().copyWith(
                 color: Colors.white,
                 fontSize: 13,
+                // Explicit `decoration: TextDecoration.none` prevents
+                // Flutter's "no Material ancestor" debug yellow
+                // underline showing through, in case the always-
+                // Material-wrap below somehow gets bypassed.
+                decoration: TextDecoration.none,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (onDismiss != null) ...[
@@ -157,14 +169,21 @@ class LumiCapsule extends StatelessWidget {
       ),
     );
 
-    if (onTap == null) return body;
+    // Always wrap in Material so Text has a proper Material ancestor.
+    // Without this, Flutter's debug build draws a yellow underline
+    // through unparented Text widgets (caught 2026-05-14: visible
+    // underline through "Resets tomorrow" in the cap-hit pill).
+    // `color: transparent` keeps the underlying pill's decoration
+    // showing through; InkWell only added when onTap is wired.
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        onTap: onTap,
-        child: body,
-      ),
+      child: onTap == null
+          ? body
+          : InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              onTap: onTap,
+              child: body,
+            ),
     );
   }
 }
@@ -208,7 +227,7 @@ class LumiNotifications {
     BuildContext context,
     String message, {
     Duration duration = const Duration(seconds: 3),
-    IconData icon = Icons.auto_awesome_rounded,
+    IconData? icon = Icons.auto_awesome_rounded,
     LumiCapsuleTone tone = LumiCapsuleTone.primary,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -329,6 +348,13 @@ class GlobalAppBanner extends StatelessWidget {
   }
 
   /// Returns the LumiCapsule to render, or null if no banner applies.
+  ///
+  /// Cap-hit messages (dailyCapHit / periodCapHit) are NOT in this
+  /// resolver. They're transient — fired via `LumiNotifications.show`
+  /// from each tap-site that blocks on cap-hit, with a ~4s auto-
+  /// dismiss. Pinning them persistently was rejected on UX grounds
+  /// (caught 2026-05-14): the cap-hit state lasts till UTC midnight,
+  /// but a banner that lingers all day is visual noise.
   Widget? _resolveBanner(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     if (l10n == null) return null;
@@ -340,31 +366,8 @@ class GlobalAppBanner extends StatelessWidget {
       return _buildGenerationCapsule(context, job, l10n, generationsStore);
     }
 
-    // Priority 2 & 3: entitlement-driven informational banners.
+    // Priority 2: trial countdown for last 2 generations.
     final entitlement = EntitlementScope.of(context);
-    final reason = entitlement.reason;
-    final period = entitlement.subscriptionPeriod;
-
-    // 2a: daily cap hit (subscribed user blew today's quota)
-    if (reason == EntitlementReason.dailyCapHit) {
-      return LumiCapsule(
-        icon: Icons.access_time_rounded,
-        message: l10n.capDailyHit,
-        tone: LumiCapsuleTone.primary,
-      );
-    }
-
-    // 2b: period cap hit on yearly subscriber (no upgrade tier in V1)
-    if (reason == EntitlementReason.periodCapHit &&
-        period == SubscriptionPeriod.yearly) {
-      return LumiCapsule(
-        icon: Icons.access_time_rounded,
-        message: l10n.capPeriodHit,
-        tone: LumiCapsuleTone.primary,
-      );
-    }
-
-    // 3: trial countdown for last 2 generations
     if (entitlement.isInTrial) {
       final remaining = entitlement.trialGensRemaining;
       if (remaining != null && remaining > 0 && remaining <= 2) {
