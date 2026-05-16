@@ -32,14 +32,23 @@ Why hybrid (daily + period) not just period:
     "Lumi resets tomorrow" message daily, while the period cap
     controls aggregate cost. Whichever hits first.
 
-Upgrade-ladder behavior (v1):
-    weekly user hits cap → frontend shows PaywallScreen filtered to
-        monthly + yearly only (Yearly highlighted as best value)
-    monthly user hits cap → frontend shows PaywallScreen filtered to
-        yearly only ("Save $60/year" badge)
-    yearly user hits cap → frontend shows friendly snackbar
-        ("Resets in X days") — no upgrade in V1
-        (V1.1 will add Credit Pack consumable IAP)
+Cap-hit routing (V1.0.1, post-2026-05-15):
+    Subscriber + cap hit (daily OR period) + credit_balance > 0:
+        ALLOW — funded by credit. consumed_from='credit'.
+        record_generation routes to credit_manager.consume_credit().
+    Subscriber + cap hit + credit_balance == 0:
+        BLOCK with daily_cap_hit / period_cap_hit reason +
+        can_buy_credits=True. Frontend opens the PAYG floating window
+        (3 SKUs: $1.99/5, $4.99/20, $9.99/50). The "Adjust plan →"
+        link inside the window still routes to the upgrade-ladder
+        paywall (Weekly→{M,Y}, Monthly→{Y}).
+    Trial exhausted: existing PaywallScreen (subscribe to start).
+
+    The "friendly snackbar on daily cap" + "upgrade-ladder paywall
+    on period cap" behaviors documented in earlier versions of this
+    file are SUPERSEDED. The orange capsule (lib/app/ui/
+    lumi_top_banner.dart LumiNotifications) is no longer fired on
+    cap-hit — it's reserved for non-paywall notifications.
 
 The manager exposes:
     can_generate(user_id) -> EntitlementCheck
@@ -148,6 +157,21 @@ class EntitlementCheck:
     # routing on the client (e.g. weekly cap-hit → push paywall
     # filtered to monthly+yearly).
     subscription_period: Optional[str] = None
+    # V1.0.1 PAYG (credit pack) additions:
+    #   credit_balance — current users.credit_balance. Informational
+    #     for client UI ("X credits remaining" hints).
+    #   consumed_from — which bucket WILL fund this gen if allowed.
+    #     record_generation routes consumption accordingly:
+    #       "free"   → daily + period counters (subscription happy path)
+    #       "credit" → decrement credit_balance via consume_user_credit RPC
+    #       "trial"  → trial_generations_used counter
+    #     None when allowed=False.
+    #   can_buy_credits — True iff allowed=False AND user is a subscriber
+    #     AND credit_balance == 0. Frontend opens the PAYG floating
+    #     window when this is True instead of the upgrade-ladder paywall.
+    credit_balance: int = 0
+    consumed_from: Optional[str] = None
+    can_buy_credits: bool = False
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -165,11 +189,23 @@ def can_generate(user_id: str) -> EntitlementCheck:
         # treat as needs-paywall rather than crashing).
         return EntitlementCheck(allowed=False, reason="needs_paywall")
 
-    # 1. Active subscription path — daily cap then period cap.
+    # Read credit_balance early — needed by BOTH the active-subscription
+    # cap-fallback branch AND the post-expiry credit-only branch below.
+    # Credits are bought outright, independent of subscription state.
+    credit_balance = int(user.get("credit_balance") or 0)
+
+    # 1. Active subscription path — daily cap then period cap, then
+    #    credit-pack fallback before blocking. V1.0.1 4-way gate:
+    #      (a) subscriber + under both caps          → free
+    #      (b) subscriber + cap hit + credits        → credit
+    #      (c) subscriber + cap hit + no credits     → block (PAYG window)
+    #      (d) [below this if-block] trial path or trial_exhausted
     if _is_subscription_active(user):
         period = user.get("subscription_period") or "monthly"
         daily_cap = DAILY_CAP_BY_PERIOD.get(period, DAILY_CAP_BY_PERIOD["monthly"])
         period_cap = PERIOD_CAP_BY_PERIOD.get(period, PERIOD_CAP_BY_PERIOD["monthly"])
+        # credit_balance already read at function top (used both here and
+        # in the post-expiry credit-only branch).
 
         # Resolve (and lazily heal) the current usage period FIRST.
         # If period_started_at is NULL — which happens when the user
@@ -200,32 +236,89 @@ def can_generate(user_id: str) -> EntitlementCheck:
         else:
             daily_used = 0
         daily_remaining = max(0, daily_cap - daily_used)
+        period_remaining = max(0, period_cap - period_used)
+
+        # (a) Happy path — under both caps, fund from free subscription quota.
+        if daily_used < daily_cap and period_used < period_cap:
+            return EntitlementCheck(
+                allowed=True,
+                reason="subscribed",
+                daily_gens_remaining=daily_remaining,
+                period_gens_remaining=period_remaining,
+                subscription_period=period,
+                credit_balance=credit_balance,
+                consumed_from="free",
+            )
+
+        # (b) At least one cap is hit. Try credit-pack fallback BEFORE
+        #     blocking — PAYG credits are bought to bypass exactly this
+        #     moment. record_generation will see consumed_from='credit'
+        #     and route to credit_manager.consume_credit() (atomic CAS)
+        #     instead of bumping daily/period counters.
+        if credit_balance > 0:
+            return EntitlementCheck(
+                allowed=True,
+                reason="subscribed",
+                daily_gens_remaining=daily_remaining,
+                period_gens_remaining=period_remaining,
+                subscription_period=period,
+                credit_balance=credit_balance,
+                consumed_from="credit",
+            )
+
+        # (c) No credit fallback — return granular cap reason so the
+        #     client opens the PAYG floating window with the right copy
+        #     ("today's quota" vs "this period's quota").
         if daily_used >= daily_cap:
             return EntitlementCheck(
                 allowed=False,
                 reason="daily_cap_hit",
                 daily_gens_remaining=0,
+                period_gens_remaining=period_remaining,
                 subscription_period=period,
+                credit_balance=0,
+                can_buy_credits=True,
             )
+        # period_used >= period_cap
+        return EntitlementCheck(
+            allowed=False,
+            reason="period_cap_hit",
+            daily_gens_remaining=daily_remaining,
+            period_gens_remaining=0,
+            subscription_period=period,
+            credit_balance=0,
+            can_buy_credits=True,
+        )
 
-        # Period cap second (the cost-defense ceiling — already
-        # resolved above so we just apply the ceiling here).
-        period_remaining = max(0, period_cap - period_used)
-        if period_used >= period_cap:
-            return EntitlementCheck(
-                allowed=False,
-                reason="period_cap_hit",
-                daily_gens_remaining=daily_remaining,
-                period_gens_remaining=0,
-                subscription_period=period,
-            )
-
+    # 1.5 Credit-only path: not actively subscribed but has remaining
+    #     credits from a prior purchase. Critical edge case (caught
+    #     2026-05-15): Weekly user buys 50-pack on the last
+    #     day → subscription expires next day → those 50 credits MUST
+    #     stay usable until consumed or per-pack 365-day expiry hits
+    #     (V1.2 sweeper). Credits were bought outright with real money;
+    #     they don't evaporate when subscription does. Mirror principle
+    #     to "you keep your iCloud photos after you stop paying" rather
+    #     than "lose everything on cancellation".
+    #
+    #     reason='subscribed' is a slight semantic stretch (the user is
+    #     not currently subscribed), but it's the cleanest signal to the
+    #     client for "you have paid access, generate freely". The
+    #     consumed_from='credit' ensures record_generation decrements
+    #     the credit balance via consume_user_credit RPC, not any
+    #     subscription counter (which doesn't exist anymore once
+    #     _is_subscription_active flipped to False).
+    #
+    #     Once balance hits 0, this branch falls through and we land in
+    #     the trial path. If trial is already exhausted (the most likely
+    #     case for ex-subscribers — they almost certainly used trial
+    #     before subscribing), the user gets trial_exhausted → client
+    #     routes to the existing subscription paywall to re-subscribe.
+    if credit_balance > 0:
         return EntitlementCheck(
             allowed=True,
             reason="subscribed",
-            daily_gens_remaining=daily_remaining,
-            period_gens_remaining=period_remaining,
-            subscription_period=period,
+            credit_balance=credit_balance,
+            consumed_from="credit",
         )
 
     # 2. Trial path — lifetime 10 gens, no day window.
@@ -260,8 +353,22 @@ def can_generate(user_id: str) -> EntitlementCheck:
     )
 
 
-def record_generation(user_id: str) -> None:
-    """Increment counters after a successful generation.
+def record_generation(user_id: str, consumed_from: str = "free") -> None:
+    """Increment counters (or decrement credit balance) after a
+    successful generation.
+
+    consumed_from determines which bucket gets debited (V1.0.1):
+      "free"   → daily + period counters (subscription happy path)
+      "credit" → atomic decrement of users.credit_balance via the
+                 consume_user_credit Postgres function (PAYG path)
+      "trial"  → trial_generations_used counter
+
+    Caller (api/main.py /api/generate) MUST pass the consumed_from
+    value returned by can_generate(). The default "free" is for
+    legacy safety; new callers should always pass explicit value.
+
+    All paths bump total_generations + last_generation_at so DAU/WAU
+    dashboards stay accurate regardless of which bucket funded the gen.
 
     All counters are cached on users (one row per user) and bumped
     in a single UPDATE per successful gen. can_generate reads them
@@ -279,10 +386,12 @@ def record_generation(user_id: str) -> None:
         period cap. Lazy-reset by _resolve_current_period.
       - trial_generations_used: lifetime trial-gen count vs
         TRIAL_GEN_CAP. Never reset.
+      - credit_balance: PAYG balance, decremented atomically via the
+        consume_user_credit RPC when consumed_from='credit'.
 
     Analytics counters:
       - total_generations: lifetime cumulative. Bumps every gen
-        (trial + subscription).
+        (trial + subscription + credit-funded).
       - last_generation_at: timestamp of this gen. Drives DAU/WAU,
         last-active dashboards, AND the daily_generations cross-day
         reset decision in both this function and can_generate.
@@ -298,6 +407,34 @@ def record_generation(user_id: str) -> None:
 
         now = datetime.now(timezone.utc)
         new_total = int(user.get("total_generations") or 0) + 1
+
+        # V1.0.1 credit-funded path: decrement balance + bump analytics,
+        # skip the daily/period counter dance entirely. The atomic CAS
+        # in consume_user_credit guarantees we don't decrement below
+        # zero or double-consume under concurrency.
+        if consumed_from == "credit":
+            from api.services import credit_manager
+            ok = credit_manager.consume_credit(user_id)
+            if not ok:
+                # Race: balance dropped to 0 between can_generate and
+                # here. Generation already happened — under-charging
+                # is the lesser evil than reversing it. Next
+                # can_generate will correctly block this user.
+                print(
+                    f"[EntitlementManager] credit consume returned "
+                    f"false for user={user_id} — race with cap eviction?"
+                )
+            try:
+                db.table("users").update({
+                    "total_generations": new_total,
+                    "last_generation_at": now.isoformat(),
+                }).eq("id", user_id).execute()
+            except Exception as e:
+                print(
+                    f"EntitlementManager.record_generation credit "
+                    f"analytics update failed: {e}"
+                )
+            return
 
         if _is_subscription_active(user):
             period = user.get("subscription_period") or "monthly"
@@ -432,6 +569,10 @@ def get_state(user_id: str) -> dict:
         "daily_gens_remaining": check.daily_gens_remaining,
         "period_gens_remaining": check.period_gens_remaining,
         "subscription_period": check.subscription_period,
+        # V1.0.1 PAYG fields. consumed_from is intentionally NOT
+        # surfaced — it's internal routing for record_generation only.
+        "credit_balance": check.credit_balance,
+        "can_buy_credits": check.can_buy_credits,
     }
 
 
@@ -463,7 +604,8 @@ def _load_user(user_id: str) -> Optional[dict]:
                 "id, is_subscribed, subscription_period, subscription_end_date, "
                 "trial_started_at, trial_generations_used, "
                 "period_started_at, period_generations, "
-                "daily_generations, total_generations, last_generation_at"
+                "daily_generations, total_generations, last_generation_at, "
+                "credit_balance, credits_oldest_expires_at"
             )
             .eq("id", user_id)
             .single()

@@ -63,6 +63,15 @@ class FrostedMascot extends StatefulWidget {
   /// eye scaleY pinned to 1.0). Combine with [lockGaze] for a "Lumi
   /// is winking right at you" effect on splash / mascot beats.
   final bool wink;
+  /// "Queen idle" mode — eyes drift gently up and down on a slow
+  /// sinusoidal cycle with no horizontal motion. Used by Lumi when
+  /// the crown is on: full Lissajous drift creates the perception of
+  /// head rotation (which makes the crown read as a floating sticker
+  /// since it doesn't follow), while pure `lockGaze` reads as
+  /// deadpan / frozen. Slow vertical-only drift keeps the face
+  /// "alive" without giving the brain any horizontal turn cue.
+  /// Reactive shake / nod still override this when active.
+  final bool queenIdle;
   const FrostedMascot({
     super.key,
     this.size = 160,
@@ -74,6 +83,7 @@ class FrostedMascot extends StatefulWidget {
     this.wink = false,
     this.blinkSpeed = 1.0,
     this.gradientRadius = 0.72,
+    this.queenIdle = false,
   });
 
   @override
@@ -84,6 +94,17 @@ class _FrostedMascotState extends State<FrostedMascot>
     with TickerProviderStateMixin {
   late final AnimationController _gaze;
   late final AnimationController _blink;
+  /// Dedicated controller for queenIdle's vertical eye drift. Kept
+  /// separate from `_gaze` so its period (a slow 6s) doesn't have to
+  /// be an integer multiple of the gaze controller's 3.2s — and,
+  /// critically, so the sine wave completes exactly one cycle per
+  /// controller cycle. That guarantees `sin(2π × value)` is continuous
+  /// in both value (0 → 0) AND derivative (2π → 2π) at the wrap from
+  /// `value = 1` back to `value = 0`, so the eye never jumps or
+  /// reverses direction abruptly. (Earlier we tried piggybacking on
+  /// `_gaze` with frequency 0.4 — value at wrap was ~0.588 → 0, a
+  /// visible stutter every 3.2s.)
+  late final AnimationController _queenIdle;
   final Random _rnd = Random();
   Timer? _blinkTimer;
 
@@ -103,6 +124,10 @@ class _FrostedMascotState extends State<FrostedMascot>
       vsync: this,
       duration: const Duration(milliseconds: 140),
     );
+    _queenIdle = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 6000),
+    )..repeat();
     _scheduleBlink();
   }
 
@@ -130,6 +155,7 @@ class _FrostedMascotState extends State<FrostedMascot>
     _blinkTimer?.cancel();
     _gaze.dispose();
     _blink.dispose();
+    _queenIdle.dispose();
     super.dispose();
   }
 
@@ -187,7 +213,7 @@ class _FrostedMascotState extends State<FrostedMascot>
               ),
             ),
             AnimatedBuilder(
-              animation: Listenable.merge([_gaze, _blink]),
+              animation: Listenable.merge([_gaze, _blink, _queenIdle]),
               builder: (context, _) {
                 final g = _gaze.value;
                 // Reactive override: shake = horizontal sweep + small
@@ -212,6 +238,21 @@ class _FrostedMascotState extends State<FrostedMascot>
                   // affirmation rather than a metronome.
                   dx = face * 0.022 * n;
                   dy = sin(2 * pi * g * freq) * amp;
+                } else if (widget.queenIdle) {
+                  // Queen idle: gentle vertical-only drift. Driven by
+                  // the dedicated 6s _queenIdle controller at
+                  // frequency 1.0, so exactly one sine cycle fits per
+                  // controller cycle. At the controller's 1→0 wrap,
+                  // sin(2π·1)=sin(0)=0 AND cos(2π·1)=cos(0)=1 — both
+                  // position and velocity are continuous, so the eye
+                  // glides up-down forever without a perceptible
+                  // stutter. Amplitude face × 0.04 ≈ 2–4px depending
+                  // on size; horizontal stays at 0 because the brain
+                  // reads horizontal eye drift as head rotation
+                  // (which would un-anchor the crown above), while
+                  // vertical drift does not.
+                  dx = 0;
+                  dy = sin(2 * pi * _queenIdle.value) * face * 0.04;
                 } else if (widget.lockGaze) {
                   // Eyes pinned dead-center, no Lissajous, no offset —
                   // reads as Lumi looking straight at the user. Splash

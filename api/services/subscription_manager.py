@@ -87,6 +87,11 @@ class SubscriptionManager:
             if v1_result is not None:
                 is_active, expires_str, period = v1_result
                 self._update_local_db(user_id, is_active, expires_str, period)
+                # V1.0.1 PAYG: also idempotently grant any new credit
+                # pack transactions RC knows about. Uses the same V1
+                # endpoint (one extra GET — could be merged into a
+                # single fetch later if perf matters).
+                self._reconcile_credits(user_id, rc_key)
                 return {
                     "success": True,
                     "is_subscribed": is_active,
@@ -108,6 +113,12 @@ class SubscriptionManager:
             if v2_result is not None:
                 is_active, expires_str, period = v2_result
                 self._update_local_db(user_id, is_active, expires_str, period)
+                # V1.0.1 PAYG: V2 /active_entitlements doesn't expose
+                # non_subscriptions, so we still hit the V1 subscriber
+                # endpoint for credit reconciliation. If V1 is fully
+                # deprecated by RC later, swap to V2's
+                # /customers/{id}/transactions endpoint.
+                self._reconcile_credits(user_id, rc_key)
                 return {
                     "success": True,
                     "is_subscribed": is_active,
@@ -480,6 +491,98 @@ class SubscriptionManager:
             return end_dt > datetime.now(timezone.utc)
         except ValueError:
             return False
+
+    def _reconcile_credits(self, user_id: str, rc_key: str) -> None:
+        """V1.0.1 PAYG: idempotently grant credit pack transactions
+        RC has on record but our DB hasn't seen yet.
+
+        Strategy: GET /v1/subscribers/{id}, walk
+        subscriber.non_subscriptions (a dict keyed by product_id with
+        per-product transaction history), call
+        credit_manager.grant_credits for each transaction. The UNIQUE
+        constraint on credit_pack_purchases.rc_transaction_id absorbs
+        replays — first call grants, subsequent calls no-op.
+
+        Called from sync_with_revenuecat as a safety net for:
+            (a) client crashing between Apple charge and the
+                /api/credits/purchase POST
+            (b) webhook arriving before the client's POST (race)
+            (c) restore-purchases on a new device (RC has tx, our
+                DB doesn't yet)
+
+        Best-effort: any failure is logged but not raised.
+        Subscription state sync (the primary purpose of the caller)
+        is independent of credit reconcile.
+        """
+        from api.services import credit_manager
+
+        url = f"https://api.revenuecat.com/v1/subscribers/{user_id}"
+        headers = {
+            "Authorization": f"Bearer {rc_key}",
+            "X-Platform": "ios",
+            "Accept": "application/json",
+        }
+        try:
+            response = requests.get(url, headers=headers, timeout=10)
+        except requests.RequestException as e:
+            print(f"[Credits Sync] user={user_id} request error: {e}")
+            return
+        if response.status_code != 200:
+            print(
+                f"[Credits Sync] user={user_id} RC HTTP "
+                f"{response.status_code}, body[:200]: {response.text[:200]}"
+            )
+            return
+
+        non_subs = (
+            response.json().get("subscriber", {}).get("non_subscriptions")
+            or {}
+        )
+        processed = 0
+        for product_id, transactions in non_subs.items():
+            if not credit_manager.is_credit_pack_product(product_id):
+                continue
+            if not isinstance(transactions, list):
+                continue
+            for tx in transactions:
+                if not isinstance(tx, dict):
+                    continue
+                tx_id = (
+                    tx.get("id")
+                    or tx.get("store_transaction_identifier")
+                )
+                if not tx_id:
+                    continue
+                purchase_dt = None
+                purchase_dt_str = tx.get("purchase_date")
+                if purchase_dt_str:
+                    try:
+                        purchase_dt = datetime.fromisoformat(
+                            purchase_dt_str.replace("Z", "+00:00")
+                        )
+                    except ValueError:
+                        pass
+                try:
+                    credit_manager.grant_credits(
+                        user_id=user_id,
+                        product_id=product_id,
+                        rc_transaction_id=str(tx_id),
+                        purchased_at=purchase_dt,
+                        price_paid_local=None,
+                        store="app_store",
+                    )
+                    processed += 1
+                except Exception as e:
+                    print(
+                        f"[Credits Sync] grant failed user={user_id} "
+                        f"product={product_id} tx={tx_id}: {e}"
+                    )
+        if processed:
+            print(
+                f"[Credits Sync] user={user_id} processed {processed} "
+                f"non_subscription tx(s) (idempotent — actual new grants "
+                f"depend on which were already in our ledger)"
+            )
 
 # 单例导出
 subscription_manager = SubscriptionManager()

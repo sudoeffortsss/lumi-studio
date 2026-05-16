@@ -315,6 +315,63 @@ class AppLocalizationsEn extends AppLocalizations {
   String get capPeriodHit => 'Monthly limit reached. Resets soon.';
 
   @override
+  String get creditPackTitleDailyCap => 'Today\'s looks used up';
+
+  @override
+  String get creditPackTitlePeriodCap => 'Period limit reached';
+
+  @override
+  String get creditPackSubtitleDailyCap =>
+      'Resets tomorrow, or unlock more now';
+
+  @override
+  String get creditPackSubtitlePeriodCap =>
+      'Unlock more now, or adjust your plan';
+
+  @override
+  String creditPackUnit(int count) {
+    return '$count more';
+  }
+
+  @override
+  String get creditPackUnitLabel => 'looks';
+
+  @override
+  String creditPackContinueWith(int count) {
+    return 'Continue with $count looks';
+  }
+
+  @override
+  String get creditPackBestValue => 'Best value';
+
+  @override
+  String creditPackSaveBadge(int percent) {
+    return 'SAVE $percent%';
+  }
+
+  @override
+  String get creditPackAdjustPlan => 'Adjust plan';
+
+  @override
+  String creditPackPurchaseSuccess(int count) {
+    return 'Added $count credits';
+  }
+
+  @override
+  String get creditPackPurchaseSuccessGeneric => 'Credits added';
+
+  @override
+  String get creditPackPurchaseError => 'Purchase failed. Try again.';
+
+  @override
+  String get profileLumiQueenBadge => 'Lumi Queen';
+
+  @override
+  String profileCreditBalance(int count) {
+    return '$count Queen Looks available';
+  }
+
+  @override
   String get capUpgradePromptWeekly =>
       'Loving Lumi? Get more with Monthly or Yearly';
 

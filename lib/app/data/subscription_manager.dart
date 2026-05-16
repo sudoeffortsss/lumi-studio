@@ -67,6 +67,15 @@ class SubscriptionManager extends ChangeNotifier {
   CustomerInfo? get customerInfo => _customerInfo;
   Offerings? get offerings => _offerings;
 
+  /// V1.0.1 PAYG: the dedicated `credit_packs` Offering containing the
+  /// 3 consumable IAP products. Returns null until [loadOfferings]
+  /// completes successfully or when Apple hasn't yet approved the IAP
+  /// products (RC's response will lack the offering in that case).
+  /// CreditPackFloatingWindow.show calls loadOfferings on demand and
+  /// gracefully falls back to the legacy snackbar / paywall flow when
+  /// this getter returns null.
+  Offering? get creditPackOffering => _offerings?.all['credit_packs'];
+
   /// True if the user currently has an active "pro" entitlement —
   /// either a live subscription or grace period. Goes false the
   /// instant RevenueCat reports the entitlement expired (webhook OR
@@ -221,6 +230,90 @@ class SubscriptionManager extends ChangeNotifier {
     }
   }
 
+  /// V1.0.1 PAYG: purchase a consumable credit pack package.
+  ///
+  /// Mirrors [purchase] but returns a [ConsumablePurchaseResult] with
+  /// the latest non-subscription transaction id for the just-purchased
+  /// product. EntitlementStore.purchaseCreditPack uses this id to POST
+  /// to the backend's /api/credits/purchase, which grants the credit
+  /// balance idempotently.
+  ///
+  /// Why not reuse [purchase]: the existing method checks for the
+  /// `pro` entitlement on success, which a consumable purchase never
+  /// grants. This method instead inspects [CustomerInfo.nonSubscriptionTransactions]
+  /// and returns the freshest tx for the requested product.
+  Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async {
+    if (!_configured) {
+      return const ConsumablePurchaseResult._failure(
+        'RevenueCat not configured',
+      );
+    }
+    final productId = package.storeProduct.identifier;
+    debugPrint(
+      '[Consumable Purchase] start · package=${package.identifier} · '
+      'product=$productId',
+    );
+    try {
+      final info = await Purchases.purchasePackage(package);
+      _onCustomerInfoUpdate(info);
+
+      // Find the most-recent non-subscription tx for this product.
+      // The list returns ALL of the user's lifetime non-subs, so we
+      // must filter by product and pick the latest by date.
+      DateTime? latestDate;
+      String? latestTxId;
+      for (final tx in info.nonSubscriptionTransactions) {
+        if (tx.productIdentifier != productId) continue;
+        DateTime? txDate;
+        try {
+          txDate = DateTime.parse(tx.purchaseDate);
+        } catch (_) {
+          // Unparseable date — skip; if this is the only tx we'll
+          // fall through to "no tx returned" below.
+          continue;
+        }
+        if (latestDate == null || txDate.isAfter(latestDate)) {
+          latestDate = txDate;
+          latestTxId = tx.transactionIdentifier;
+        }
+      }
+
+      if (latestTxId == null) {
+        debugPrint(
+          '[Consumable Purchase] succeeded on Apple side but RC returned '
+          'no tx for product=$productId — webhook reconcile will recover',
+        );
+        // Treat as success with empty tx id; backend reconcile via
+        // webhook will eventually pick it up. Pass empty string as
+        // tx id so the POST still goes through (server doesn't strictly
+        // need it; reconcile drives the actual grant).
+        return ConsumablePurchaseResult._success(
+          productId: productId,
+          transactionId: '',
+        );
+      }
+
+      debugPrint(
+        '[Consumable Purchase] success · product=$productId · '
+        'tx=$latestTxId',
+      );
+      return ConsumablePurchaseResult._success(
+        productId: productId,
+        transactionId: latestTxId,
+      );
+    } on PlatformException catch (e) {
+      final code = PurchasesErrorHelper.getErrorCode(e);
+      if (code == PurchasesErrorCode.purchaseCancelledError) {
+        return const ConsumablePurchaseResult._cancelled();
+      }
+      return ConsumablePurchaseResult._failure(
+        e.message ?? code.toString(),
+      );
+    } catch (e) {
+      return ConsumablePurchaseResult._failure(e.toString());
+    }
+  }
+
   /// Restore purchases — required by App Store Review (Guideline
   /// 3.1.1). MUST be reachable from the paywall AND from a non-paywall
   /// surface (Profile screen) so users with prior subscriptions can
@@ -363,4 +456,54 @@ class RestoreResult {
   const RestoreResult.success({required bool restoredPro})
       : this._(true, restoredPro, null);
   const RestoreResult.failure(String message) : this._(false, false, message);
+}
+
+// ────────────────────────────────────────────────────────────────────
+// V1.0.1 PAYG — typed result for purchaseConsumable.
+// ────────────────────────────────────────────────────────────────────
+
+enum ConsumablePurchaseResultKind { success, cancelled, failure }
+
+class ConsumablePurchaseResult {
+  final ConsumablePurchaseResultKind kind;
+  final String? productId;
+  final String? transactionId;
+  final String? errorMessage;
+
+  const ConsumablePurchaseResult._(
+    this.kind,
+    this.productId,
+    this.transactionId,
+    this.errorMessage,
+  );
+
+  const ConsumablePurchaseResult._success({
+    required String productId,
+    required String transactionId,
+  }) : this._(
+          ConsumablePurchaseResultKind.success,
+          productId,
+          transactionId,
+          null,
+        );
+
+  const ConsumablePurchaseResult._cancelled()
+      : this._(
+          ConsumablePurchaseResultKind.cancelled,
+          null,
+          null,
+          null,
+        );
+
+  const ConsumablePurchaseResult._failure(String message)
+      : this._(
+          ConsumablePurchaseResultKind.failure,
+          null,
+          null,
+          message,
+        );
+
+  bool get isSuccess => kind == ConsumablePurchaseResultKind.success;
+  bool get isCancelled => kind == ConsumablePurchaseResultKind.cancelled;
+  bool get isFailure => kind == ConsumablePurchaseResultKind.failure;
 }

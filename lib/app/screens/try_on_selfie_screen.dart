@@ -14,6 +14,7 @@ import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
+import '../ui/credit_pack_floating_window.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/glass_chip.dart';
@@ -139,28 +140,16 @@ class TryOnSelfieScreen extends StatefulWidget {
       final period = entitlement.subscriptionPeriod;
       final navigator = Navigator.of(context);
 
-    // Cap-hit states: fire a transient top capsule (~4s) so the user
-    // gets feedback that their tap was blocked, then auto-dismiss. No
-    // leading icon (per UX call 2026-05-14) — the message itself is
-    // the content. Early-return keeps the user off the dead-end TryOn.
-    if (reason == EntitlementReason.dailyCapHit) {
-      LumiNotifications.show(
-        context,
-        AppLocalizations.of(context)!.capDailyHit,
-        icon: null,
-        duration: const Duration(seconds: 4),
-      );
-      return;
-    }
-
-    if (reason == EntitlementReason.periodCapHit &&
-        period == SubscriptionPeriod.yearly) {
-      LumiNotifications.show(
-        context,
-        AppLocalizations.of(context)!.capPeriodHit,
-        icon: null,
-        duration: const Duration(seconds: 4),
-      );
+    // Cap-hit (V1.0.1): subscriber + daily OR period cap hit routes
+    // to the PAYG floating window. The window's show() falls back to
+    // the legacy snackbar / upgrade-ladder paywall flow when the
+    // credit pack Offering isn't yet loaded (Apple IAP review pending),
+    // so this single branch handles both PAYG-on and dormant states.
+    // Any tier (weekly / monthly / yearly) — the window itself adapts
+    // copy via entitlement.subscriptionPeriod.
+    if (reason == EntitlementReason.dailyCapHit ||
+        reason == EntitlementReason.periodCapHit) {
+      await CreditPackFloatingWindow.show(context, reason: reason);
       return;
     }
 

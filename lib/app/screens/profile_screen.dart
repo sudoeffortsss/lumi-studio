@@ -13,8 +13,11 @@ import '../data/look_bundle_repository.dart';
 import '../models/archetype_bundle.dart';
 import '../models/look_bundle.dart';
 import '../models/persona_result.dart';
+import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
+import '../ui/credit_pack_floating_window.dart';
+import '../ui/crown_icon.dart';
 import '../ui/dimension_rings.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
@@ -227,7 +230,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      isScrollControlled: false,
+      isScrollControlled: true,
       builder: (sheetCtx) => SafeArea(
         top: false,
         child: Padding(
@@ -333,6 +336,35 @@ class _ProfileScreenState extends State<ProfileScreen>
                         onTap: () {
                           Navigator.of(sheetCtx).pop();
                           PaywallScreen.showMock(context);
+                        },
+                      ),
+                      _SettingsDivider(),
+                      // V1.0.1 PAYG: same pattern as Preview Paywall
+                      // above. Two variants (daily / period cap) because
+                      // ASC may want a screenshot per IAP review and the
+                      // copy differs. Tile taps in mock mode are no-ops
+                      // so this can't trigger an accidental purchase.
+                      _SettingsRow(
+                        icon: Icons.add_shopping_cart_outlined,
+                        label: 'Preview PAYG window · daily cap (dev — ASC)',
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          CreditPackFloatingWindow.showMock(
+                            context,
+                            reason: EntitlementReason.dailyCapHit,
+                          );
+                        },
+                      ),
+                      _SettingsDivider(),
+                      _SettingsRow(
+                        icon: Icons.add_shopping_cart_outlined,
+                        label: 'Preview PAYG window · period cap (dev — ASC)',
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          CreditPackFloatingWindow.showMock(
+                            context,
+                            reason: EntitlementReason.periodCapHit,
+                          );
                         },
                       ),
                     ],
@@ -616,6 +648,15 @@ class _IdentityBlockState extends State<_IdentityBlock> {
         : null;
     final archetypeTitle = bundle?.title ?? '—';
 
+    // V1.0.1: surface subscription status + PAYG credit balance under
+    // the persona block. EntitlementScope already exists higher in the
+    // tree (MainShell). isPro covers both RC SDK and backend reason
+    // mirrors; creditBalance is 0 by default so the balance line just
+    // collapses out of the layout for users who never bought PAYG.
+    final entitlement = EntitlementScope.of(context);
+    final isPro = entitlement.isPro;
+    final creditBalance = entitlement.creditBalance;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -629,6 +670,14 @@ class _IdentityBlockState extends State<_IdentityBlock> {
             letterSpacing: 0.2,
           ),
         ),
+        // Lumi Queen membership badge — only for active subscribers.
+        // Sits between the "Hello, name" greeting and the archetype
+        // identity line so the membership status feels like part of
+        // the user's identity card.
+        if (isPro) ...[
+          const SizedBox(height: AppSpace.xs),
+          _LumiQueenBadge(label: l10n.profileLumiQueenBadge),
+        ],
         const SizedBox(height: AppSpace.xs),
         // The "one line" identity moment — archetype title in
         // Playfair italic, with ink color so it reads as identity text
@@ -650,7 +699,65 @@ class _IdentityBlockState extends State<_IdentityBlock> {
             ),
           ),
         ),
+        // Credit balance — only renders when user has PAYG credits.
+        // Most users will never see this line (default balance 0).
+        // Users who bought a pack see it as a small subtle line
+        // confirming "you have X looks ready to use".
+        if (creditBalance > 0) ...[
+          const SizedBox(height: AppSpace.sm),
+          Text(
+            l10n.profileCreditBalance(creditBalance),
+            style: AppText.label().copyWith(
+              color: brand.inkSoft,
+              fontSize: 13,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// V1.0.1 Profile screen: small apricot-tinted pill rendered below
+/// the user's greeting to surface "Lumi Queen" membership status.
+/// Only mounted when EntitlementScope says isPro. Crown icon matches
+/// the paywall's branding glyph; copy comes from ARB so localization
+/// works (the brand wordmark "Lumi Queen" is intentionally NOT
+/// translated — kept English even in es locale, same policy as
+/// paywallLumiQueenLabel).
+class _LumiQueenBadge extends StatelessWidget {
+  final String label;
+  const _LumiQueenBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: brand.accentHi.withValues(alpha: 0.12),
+        border: Border.all(
+          color: brand.accentHi.withValues(alpha: 0.5),
+          width: 1,
+        ),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CrownIcon(size: 12, color: brand.accent),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: AppText.labelStrong().copyWith(
+              color: brand.accent,
+              fontSize: 11,
+              letterSpacing: 0.5,
+              height: 1.0,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

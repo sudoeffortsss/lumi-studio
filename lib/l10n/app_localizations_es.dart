@@ -322,6 +322,63 @@ class AppLocalizationsEs extends AppLocalizations {
   String get capPeriodHit => 'Límite mensual alcanzado. Vuelve pronto.';
 
   @override
+  String get creditPackTitleDailyCap => 'Looks de hoy agotados';
+
+  @override
+  String get creditPackTitlePeriodCap => 'Límite del período alcanzado';
+
+  @override
+  String get creditPackSubtitleDailyCap =>
+      'Se reinicia mañana, o desbloquea más ahora';
+
+  @override
+  String get creditPackSubtitlePeriodCap =>
+      'Desbloquea más ahora, o ajusta tu plan';
+
+  @override
+  String creditPackUnit(int count) {
+    return '$count más';
+  }
+
+  @override
+  String get creditPackUnitLabel => 'looks';
+
+  @override
+  String creditPackContinueWith(int count) {
+    return 'Continuar con $count looks';
+  }
+
+  @override
+  String get creditPackBestValue => 'Mejor valor';
+
+  @override
+  String creditPackSaveBadge(int percent) {
+    return 'AHORRA $percent%';
+  }
+
+  @override
+  String get creditPackAdjustPlan => 'Ajustar plan';
+
+  @override
+  String creditPackPurchaseSuccess(int count) {
+    return '$count créditos añadidos';
+  }
+
+  @override
+  String get creditPackPurchaseSuccessGeneric => 'Créditos añadidos';
+
+  @override
+  String get creditPackPurchaseError => 'Compra fallida. Inténtalo de nuevo.';
+
+  @override
+  String get profileLumiQueenBadge => 'Lumi Queen';
+
+  @override
+  String profileCreditBalance(int count) {
+    return '$count Queen Looks disponibles';
+  }
+
+  @override
   String get capUpgradePromptWeekly =>
       '¿Te encanta Lumi? Obtén más con Mensual o Anual';
 

@@ -20,6 +20,7 @@ from api.services.referral_manager import referral_manager
 from api.services.subscription_manager import subscription_manager
 from api.services.product_finder import product_finder
 from api.services import entitlement_manager
+from api.services import credit_manager
 
 
 app = FastAPI(title="beauty_persona API", version="0.1.0")
@@ -245,23 +246,32 @@ async def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
-    # Entitlement gate: trial + subscribed + usage-cap (entitlement_manager).
+    # Entitlement gate: trial + subscribed + usage-cap + credit fallback.
     # BYPASS_CREDITS=true short-circuits ALL gating (dev/staging).
+    # consumed_from captures which bucket will fund a successful gen;
+    # passed to record_generation below so the right counter (or the
+    # credit balance) gets debited. Default "free" applies in the
+    # BYPASS path.
+    consumed_from = "free"
     if not settings.BYPASS_CREDITS:
         check = entitlement_manager.can_generate(user_id)
         if not check.allowed:
-            # 402 with a machine-readable reason so the client can
-            # decide between paywall push (needs_paywall /
-            # trial_exhausted) and a soft "fair use" message
-            # (usage_cap).
+            # 402 with machine-readable reason. V1.0.1 additions:
+            # `can_buy_credits=True` signals to subscriber clients that
+            # the PAYG floating window should open (instead of the
+            # existing upgrade-ladder paywall). `credit_balance` lets
+            # the client surface "X credits remaining" hints.
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail={
                     "reason": check.reason,
                     "trial_gens_remaining": check.trial_gens_remaining,
                     "period_gens_remaining": check.period_gens_remaining,
+                    "credit_balance": check.credit_balance,
+                    "can_buy_credits": check.can_buy_credits,
                 },
             )
+        consumed_from = check.consumed_from or "free"
 
     try:
         ai_result = await ai_painter.generate(
@@ -330,13 +340,15 @@ async def generate_image(
             except Exception:
                 pass
 
-        # Record the successful generation against the entitlement
-        # counter (trial OR usage-cap depending on subscription
-        # state). Only fires on success — failed generations do NOT
-        # burn quota. BYPASS_CREDITS skips this for parity with the
-        # bypassed gate above.
+        # Record the successful generation against the right bucket
+        # (free counter / credit balance / trial counter) per the
+        # consumed_from value captured at the entitlement check. Only
+        # fires on success — failed generations do NOT burn quota.
+        # BYPASS_CREDITS skips this for parity with the bypassed gate.
         if not settings.BYPASS_CREDITS:
-            entitlement_manager.record_generation(user_id)
+            entitlement_manager.record_generation(
+                user_id, consumed_from=consumed_from
+            )
 
         return res_models.GenerateResponse(
             status="success",
@@ -456,6 +468,80 @@ def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
     that don't burn a Gemini call.
     """
     return entitlement_manager.get_state(user.id)
+
+
+# ==================================================================
+# PAYG Credit Pack purchase (V1.0.1).
+# Idempotent end-to-end via the UNIQUE rc_transaction_id constraint
+# on credit_pack_purchases. Three converging write paths all hit the
+# same idempotent insert+increment:
+#   (a) Client POST here right after Purchases.purchaseStoreProduct
+#   (b) RC webhook → sync_with_revenuecat → _reconcile_credits
+#   (c) /api/subscription/sync (restore-purchases path) → same reconcile
+# ==================================================================
+@app.post("/api/credits/purchase", tags=["Subscription"])
+def purchase_credit_pack(
+    payload: req_models.PurchaseCreditPackRequest,
+    user: UserPayload = Depends(verify_token),
+):
+    """Client-driven idempotent credit pack grant after a successful
+    Apple consumable IAP via RevenueCat.
+
+    Flow:
+      1. Client purchases via Purchases.purchaseStoreProduct()
+      2. Client receives transactionIdentifier
+      3. Client POSTs {product_id, rc_transaction_id} here
+      4. Server triggers sync_with_revenuecat which fetches RC's
+         non_subscriptions and idempotently grants each pack tx
+      5. Server returns the user's new balance
+
+    Anti-spoof: the actual grant happens inside the sync's reconcile
+    step, which only processes transactions RC has on record. A
+    fabricated rc_transaction_id from a malicious client won't
+    appear in RC's response and therefore won't increment balance.
+    The product_id + rc_transaction_id in the request body are
+    hints for logging / analytics only.
+    """
+    if not credit_manager.is_credit_pack_product(payload.product_id):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown credit pack product_id: {payload.product_id}",
+        )
+
+    sync_result = subscription_manager.sync_with_revenuecat(user.id)
+    if not sync_result.get("success"):
+        # RC unreachable — client must retry. Avoid returning success
+        # because the grant may not have happened yet.
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "reason": "rc_sync_failed",
+                "message": sync_result.get("message") or "RC sync failed",
+            },
+        )
+
+    new_balance = credit_manager.get_balance(user.id)
+    print(
+        f"[Credits Purchase] user={user.id} product={payload.product_id} "
+        f"tx={payload.rc_transaction_id} → balance={new_balance}"
+    )
+    return {
+        "success": True,
+        "credit_balance": new_balance,
+        "product_id": payload.product_id,
+    }
+
+
+@app.get("/api/credits/balance", tags=["Subscription"])
+def get_credit_balance(user: UserPayload = Depends(verify_token)):
+    """Returns the user's current credit balance + earliest expiry.
+    Used by the Flutter EntitlementStore on boot + post-purchase
+    refreshes. Always 200, returns 0 for users with no credits."""
+    expires = credit_manager.get_oldest_expires(user.id)
+    return {
+        "credit_balance": credit_manager.get_balance(user.id),
+        "credits_oldest_expires_at": expires.isoformat() if expires else None,
+    }
 
 
 @app.post("/api/webhooks/revenuecat", tags=["Subscription"])

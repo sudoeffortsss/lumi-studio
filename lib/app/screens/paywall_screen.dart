@@ -4,7 +4,6 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../state/entitlement_store.dart';
-import '../ui/crown_icon.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
@@ -600,30 +599,26 @@ class _QueenMascotHero extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
+          const SizedBox(
             width: 132,
             height: 126,
-            child: Stack(
-              alignment: Alignment.center,
-              clipBehavior: Clip.none,
-              children: [
-                const Lumi(
-                  size: 118,
-                  mascotSize: 96,
-                  tilt: 0,
-                  dotStride: 2,
-                  lockGaze: true,
-                  blinkSpeed: 1.0,
-                ),
-                Positioned(
-                  left: 28,
-                  top: 15,
-                  child: Transform.rotate(
-                    angle: -0.52,
-                    child: CrownIcon(size: 18, color: brand.accent),
-                  ),
-                ),
-              ],
+            // Forced `showCrown: true` — Paywall renders the crowned
+            // mascot to non-pro users as aspirational imagery (the
+            // user isn't pro yet, but the mascot already wears the
+            // crown). Every other Lumi in the app auto-resolves the
+            // crown from EntitlementScope, so flipping isPro at runtime
+            // (purchase / expiry) updates them all without call-site
+            // changes — only this one site needs the override.
+            child: Center(
+              child: Lumi(
+                size: 118,
+                mascotSize: 96,
+                tilt: 0,
+                dotStride: 2,
+                lockGaze: true,
+                blinkSpeed: 1.0,
+                showCrown: true,
+              ),
             ),
           ),
           const SizedBox(height: AppSpace.xs),

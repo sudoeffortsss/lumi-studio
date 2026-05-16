@@ -110,6 +110,22 @@
 
   "capDailyHit": "Límite diario alcanzado. Vuelve mañana.",
   "capPeriodHit": "Límite mensual alcanzado. Vuelve pronto.",
+
+  "creditPackTitleDailyCap": "Looks de hoy agotados",
+  "creditPackTitlePeriodCap": "Límite del período alcanzado",
+  "creditPackSubtitleDailyCap": "Se reinicia mañana, o desbloquea más ahora",
+  "creditPackSubtitlePeriodCap": "Desbloquea más ahora, o ajusta tu plan",
+  "creditPackUnit": "{count} más",
+  "creditPackUnitLabel": "looks",
+  "creditPackContinueWith": "Continuar con {count} looks",
+  "creditPackBestValue": "Mejor valor",
+  "creditPackSaveBadge": "AHORRA {percent}%",
+  "creditPackAdjustPlan": "Ajustar plan",
+  "creditPackPurchaseSuccess": "{count} créditos añadidos",
+  "creditPackPurchaseSuccessGeneric": "Créditos añadidos",
+  "creditPackPurchaseError": "Compra fallida. Inténtalo de nuevo.",
+  "profileLumiQueenBadge": "Lumi Queen",
+  "profileCreditBalance": "{count} Queen Looks disponibles",
   "capUpgradePromptWeekly": "¿Te encanta Lumi? Obtén más con Mensual o Anual",
   "capUpgradePromptMonthly": "¡Eres una power user de Lumi! Ahorra $60/año con Anual",
 

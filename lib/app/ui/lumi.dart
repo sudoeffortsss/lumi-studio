@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../state/entitlement_store.dart';
+import 'crown_icon.dart';
 import 'frosted_mascot.dart';
 import 'tokens.dart';
 
@@ -66,6 +68,43 @@ class Lumi extends StatefulWidget {
   /// crowd nearby controls.
   final bool showHalo;
 
+  /// Crown overlay override. When `null` (default), the crown
+  /// auto-appears iff `EntitlementScope.maybeOf(context)?.isPro`
+  /// is true — so every Lumi across the app picks up the crown the
+  /// moment the user becomes pro (and drops it when their sub
+  /// expires), with zero call-site changes.
+  ///
+  /// Use `true` to force the crown regardless of state (PaywallScreen
+  /// shows the crowned mascot to non-pro users as aspirational
+  /// imagery — the user isn't pro yet but the mascot already wears
+  /// the crown). Use `false` to suppress even for actual pro users.
+  ///
+  /// **Queen Mode coupling:** when the crown is on (either via this
+  /// override or via the auto-binding to `isPro`), the FrostedMascot
+  /// switches into `queenIdle` mode: a slow, small-amplitude
+  /// vertical-only eye drift. Full Lissajous (figure-8 sweep) creates
+  /// the perception of head rotation, and a stationary crown over a
+  /// perceptibly-turning head reads as a floating sticker. Pure
+  /// `lockGaze` would fix the perception but the face goes deadpan.
+  /// Vertical-only drift keeps the mascot alive without giving the
+  /// brain any horizontal turn cue, so the crown reads as anchored.
+  /// Blink, wink, and reactive shake/nod all still work normally.
+  ///
+  /// Visual specs (off-center + tilted, calibrated from PaywallScreen's
+  /// hand-tuned overlay and expressed as ratios so any (size, mascotSize)
+  /// pair lands the crown in the same relative position. We tried
+  /// centered/upright on 2026-05-15 — read as a flat decal; the off-
+  /// center rake gives the crown a "perched" / "jaunty" character that
+  /// works once queenIdle keeps the face alive beneath it):
+  ///   - crown size  = mascotSize × 0.1875
+  ///   - crown.left  = mascotInset + mascotSize × 0.10
+  ///   - crown.top   = mascotInset (sits right at mascot's top edge)
+  ///   - crown tilt  = −0.52 rad (independent of mascot's `tilt` —
+  ///     the crown stays at a fixed angle while the head can rock
+  ///     under it, matching how a real crown sits on a head)
+  ///   - crown color = brand.accent
+  final bool? showCrown;
+
   const Lumi({
     super.key,
     this.size = 160,
@@ -81,6 +120,7 @@ class Lumi extends StatefulWidget {
     this.wink = false,
     this.blinkSpeed = 1.0,
     this.showHalo = true,
+    this.showCrown,
   });
 
   @override
@@ -110,6 +150,34 @@ class _LumiState extends State<Lumi>
 
   @override
   Widget build(BuildContext context) {
+    // Crown decision (resolved up front because Queen Mode also
+    // affects how the face beneath the crown animates — see lockGaze
+    // override below). Explicit `showCrown` override wins; otherwise
+    // read EntitlementScope (via maybeOf so widgets above the scope
+    // tree — boot transients, tests — degrade to "no crown" instead
+    // of throwing). Reading the scope creates a dependency, so when
+    // the user's pro state flips (purchase / expiry), every Lumi in
+    // the tree rebuilds and the crown appears / disappears
+    // automatically.
+    final autoCrown = EntitlementScope.maybeOf(context)?.isPro ?? false;
+    final showCrown = widget.showCrown ?? autoCrown;
+
+    // Queen Mode: when the crown is on, switch the eye-drift behavior
+    // from full Lissajous (figure-8 sweep) to a slow vertical-only
+    // idle. Horizontal Lissajous is what reads as "head turning" — a
+    // crown that doesn't follow that perceived turn looks like a
+    // floating sticker. Pure `lockGaze` (eyes dead center) fixes the
+    // perception problem but reads as deadpan / frozen. Vertical-only
+    // drift threads the needle: subtle aliveness, no horizontal turn
+    // cue, crown reads as anchored.
+    //
+    // Caller's explicit `lockGaze: true` is preserved when the crown
+    // is off; when the crown is on, queenIdle wins (paywall's
+    // showCrown:true + lockGaze:true site gets the queen idle drift,
+    // matching what the post-purchase mascot will look like).
+    final effectiveQueenIdle = showCrown;
+    final effectiveLockGaze = widget.lockGaze && !effectiveQueenIdle;
+
     final face = Center(
       child: Transform.rotate(
         angle: widget.tilt,
@@ -120,7 +188,8 @@ class _LumiState extends State<Lumi>
           reactiveShake: widget.reactiveShake,
           reactiveNod: widget.reactiveNod,
           gradientRadius: widget.gradientRadius,
-          lockGaze: widget.lockGaze,
+          lockGaze: effectiveLockGaze,
+          queenIdle: effectiveQueenIdle,
           wink: widget.wink,
           blinkSpeed: widget.blinkSpeed,
         ),
@@ -129,18 +198,11 @@ class _LumiState extends State<Lumi>
 
     // Halo-less variant for dense layouts. Skips both the stardust
     // painter and the AnimatedBuilder rebuild loop.
+    final Widget core;
     if (!widget.showHalo) {
-      return SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: face,
-      );
-    }
-
-    return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: AnimatedBuilder(
+      core = face;
+    } else {
+      core = AnimatedBuilder(
         animation: _twinkle,
         builder: (context, child) => CustomPaint(
           painter: _StardustPainter(
@@ -151,6 +213,54 @@ class _LumiState extends State<Lumi>
           child: child,
         ),
         child: face,
+      );
+    }
+
+    final coreBox = SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: core,
+    );
+
+    if (!showCrown) return coreBox;
+
+    // Place the crown using the ratios derived from PaywallScreen's
+    // hand-tuned overlay. clipBehavior:none lets the rotated crown
+    // extend slightly past the Lumi box if the tilt happens to push
+    // it over the edge (in practice the calibrated position keeps
+    // it well inside, but we don't want a hard clip if a future
+    // ratio tweak shifts it).
+    final mascotInset = (widget.size - widget.mascotSize) / 2;
+    final crownSize = widget.mascotSize * 0.1875;
+    // Crown position restored 2026-05-15 to the original off-center +
+    // tilted placement from the paywall's hand-tuned overlay. The
+    // earlier centered/upright attempt looked correct as geometry
+    // but read as a flat decal — the off-center rake gives the
+    // crown a perched, jaunty quality even at small sizes once the
+    // queenIdle vertical drift makes the face feel "alive" beneath
+    // it (so the asymmetry no longer fights with a static mascot).
+    final crownLeft = mascotInset + widget.mascotSize * 0.10;
+    final crownTop = mascotInset;
+
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(child: coreBox),
+          Positioned(
+            left: crownLeft,
+            top: crownTop,
+            child: Transform.rotate(
+              angle: -0.52,
+              child: CrownIcon(
+                size: crownSize,
+                color: brand.accent,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

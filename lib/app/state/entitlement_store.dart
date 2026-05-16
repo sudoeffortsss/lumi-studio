@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../data/api_client.dart';
 import '../data/subscription_manager.dart';
@@ -164,6 +165,10 @@ class EntitlementStore extends ChangeNotifier {
   int? _dailyGensRemaining;
   int? _periodGensRemaining;
   SubscriptionPeriod? _subscriptionPeriod;
+  // V1.0.1 PAYG state. credit_balance + can_buy_credits surface from
+  // /api/entitlement and the 402 detail body of /api/generate.
+  int _creditBalance = 0;
+  bool _canBuyCredits = false;
   bool _loaded = false;
   bool _refreshing = false;
   // Separate lock from _refreshing so a sync (which is heavier — extra
@@ -242,6 +247,17 @@ class EntitlementStore extends ChangeNotifier {
   bool get isLoaded => _loaded;
   bool get isRefreshing => _refreshing;
 
+  /// V1.0.1 PAYG: cached `users.credit_balance` from the last
+  /// /api/entitlement refresh. Drives "X credits remaining" UI hints
+  /// and lets the floating window surface a balance after purchase.
+  int get creditBalance => _creditBalance;
+
+  /// V1.0.1 PAYG: True when the most recent /api/generate 402 (or
+  /// /api/entitlement) said the user is a subscriber sitting at a
+  /// daily or period cap with zero credits — i.e. the perfect moment
+  /// to open the credit pack floating window.
+  bool get canBuyCredits => _canBuyCredits;
+
   /// Pull the latest entitlement state from the backend. Cheap (~1
   /// round-trip, no AI involvement). Call:
   ///   - At app boot (after auth)
@@ -283,6 +299,11 @@ class EntitlementStore extends ChangeNotifier {
       _periodGensRemaining = body['period_gens_remaining'] as int?;
       _subscriptionPeriod =
           SubscriptionPeriod.fromString(body['subscription_period'] as String?);
+      // V1.0.1 PAYG fields. Older backends without these keys safely
+      // default to (0, false) which means "no credits, no buy option" —
+      // the floating window won't open and we fall through to legacy.
+      _creditBalance = body['credit_balance'] as int? ?? 0;
+      _canBuyCredits = body['can_buy_credits'] as bool? ?? false;
       _loaded = true;
       notifyListeners();
     } catch (e) {
@@ -435,6 +456,8 @@ class EntitlementStore extends ChangeNotifier {
     int? dailyGensRemaining,
     int? periodGensRemaining,
     String? subscriptionPeriod,
+    int? creditBalance,
+    bool? canBuyCredits,
   }) {
     _allowed = false;
     _reason = EntitlementReason.fromString(reason);
@@ -444,7 +467,68 @@ class EntitlementStore extends ChangeNotifier {
     if (subscriptionPeriod != null) {
       _subscriptionPeriod = SubscriptionPeriod.fromString(subscriptionPeriod);
     }
+    if (creditBalance != null) _creditBalance = creditBalance;
+    if (canBuyCredits != null) _canBuyCredits = canBuyCredits;
     notifyListeners();
+  }
+
+  /// V1.0.1 PAYG: orchestrate a credit pack purchase end-to-end.
+  ///
+  /// Flow:
+  ///   1. Hand the package to SubscriptionManager which calls
+  ///      `Purchases.purchasePackage` (Apple's IAP sheet).
+  ///   2. On Apple-side success, extract the latest non-subscription
+  ///      transaction id for that product.
+  ///   3. POST {product_id, rc_transaction_id} to /api/credits/purchase
+  ///      which triggers backend RC sync + idempotent grant.
+  ///   4. Refresh /api/entitlement to pick up the new credit_balance
+  ///      and reset can_buy_credits.
+  ///   5. Return an outcome the floating window can render.
+  ///
+  /// Failure modes:
+  ///   - User cancels Apple sheet → [CreditPackPurchaseOutcomeKind.cancelled]
+  ///   - Apple charge fails → [CreditPackPurchaseOutcomeKind.failure]
+  ///     with the platform error message.
+  ///   - Apple charges but our backend POST fails → still treated as
+  ///     [CreditPackPurchaseOutcomeKind.success]; the RC webhook will
+  ///     reconcile within seconds. Better to confirm the purchase
+  ///     than alarm a paying user with a "purchase failed" toast.
+  Future<CreditPackPurchaseOutcome> purchaseCreditPack(Package package) async {
+    final result = await _subscription.purchaseConsumable(package);
+
+    if (result.isCancelled) {
+      return CreditPackPurchaseOutcome._cancelled();
+    }
+    if (!result.isSuccess) {
+      return CreditPackPurchaseOutcome._failure(
+        result.errorMessage ?? 'Purchase failed',
+      );
+    }
+
+    // Apple side succeeded. Best-effort backend notify; webhook
+    // reconcile is the safety net if this POST drops.
+    try {
+      await _api.postJson(
+        '/api/credits/purchase',
+        body: {
+          'product_id': result.productId,
+          'rc_transaction_id': result.transactionId,
+        },
+      );
+    } catch (e) {
+      debugPrint(
+        'EntitlementStore.purchaseCreditPack backend POST failed: $e '
+        '(RC webhook will reconcile)',
+      );
+    }
+
+    // Refresh state to pick up new balance + reset can_buy_credits.
+    await refresh();
+
+    return CreditPackPurchaseOutcome._success(
+      productId: result.productId,
+      newBalance: _creditBalance,
+    );
   }
 
   void _onSubscriptionChanged() {
@@ -498,6 +582,18 @@ class EntitlementScope extends InheritedNotifier<EntitlementStore> {
     assert(scope != null, 'EntitlementScope missing above this context');
     return scope!.notifier!;
   }
+
+  /// Nullable variant of [of]. Returns `null` when the calling
+  /// context has no `EntitlementScope` ancestor — useful for widgets
+  /// like `Lumi` that need to observe pro state for visual variants
+  /// but should degrade gracefully (no crown, just the base mascot)
+  /// when used outside a fully-wired scope tree (test scaffolds,
+  /// boot transient frames before main.dart finishes provider setup).
+  static EntitlementStore? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<EntitlementScope>()
+        ?.notifier;
+  }
 }
 
 /// Sibling scope that exposes the raw SubscriptionManager — used by
@@ -521,3 +617,54 @@ class SubscriptionScope extends InheritedNotifier<SubscriptionManager> {
 // Tiny helper — `unawaited()` is in dart:async but importing dart:async
 // just for it is overkill. Inline it.
 void unawaited(Future<void> _) {}
+
+// ────────────────────────────────────────────────────────────────────
+// V1.0.1 PAYG — outcome envelope returned by purchaseCreditPack.
+// ────────────────────────────────────────────────────────────────────
+
+enum CreditPackPurchaseOutcomeKind { success, cancelled, failure }
+
+class CreditPackPurchaseOutcome {
+  final CreditPackPurchaseOutcomeKind kind;
+  final String? productId;
+  final int? newBalance;
+  final String? errorMessage;
+
+  const CreditPackPurchaseOutcome._(
+    this.kind,
+    this.productId,
+    this.newBalance,
+    this.errorMessage,
+  );
+
+  factory CreditPackPurchaseOutcome._success({
+    required String? productId,
+    required int? newBalance,
+  }) =>
+      CreditPackPurchaseOutcome._(
+        CreditPackPurchaseOutcomeKind.success,
+        productId,
+        newBalance,
+        null,
+      );
+
+  factory CreditPackPurchaseOutcome._cancelled() =>
+      const CreditPackPurchaseOutcome._(
+        CreditPackPurchaseOutcomeKind.cancelled,
+        null,
+        null,
+        null,
+      );
+
+  factory CreditPackPurchaseOutcome._failure(String message) =>
+      CreditPackPurchaseOutcome._(
+        CreditPackPurchaseOutcomeKind.failure,
+        null,
+        null,
+        message,
+      );
+
+  bool get isSuccess => kind == CreditPackPurchaseOutcomeKind.success;
+  bool get isCancelled => kind == CreditPackPurchaseOutcomeKind.cancelled;
+  bool get isFailure => kind == CreditPackPurchaseOutcomeKind.failure;
+}

@@ -620,17 +620,107 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{SIGNATURE LOOK} other{SIGNATURE LOOKS}}'**
   String profileSignatureLooks(int count);
 
-  /// Top capsule shown when the user hits their daily generation cap (different limits per subscription tier). Kept short for single-line fit in the LumiCapsule pill.
+  /// Top capsule shown when the user hits their daily generation cap (different limits per subscription tier). Kept short for single-line fit in the LumiCapsule pill. Used as fallback when V1.0.1 PAYG floating window can't render (e.g. Apple IAP review pending).
   ///
   /// In en, this message translates to:
   /// **'Daily limit reached. Resets tomorrow.'**
   String get capDailyHit;
 
-  /// Top capsule shown when a yearly subscriber hits their period (monthly window) generation cap. Yearly subscribers stay on the app even after cap so they get a capsule, not a paywall.
+  /// Top capsule shown when a yearly subscriber hits their period (monthly window) generation cap. Used as fallback when V1.0.1 PAYG floating window can't render.
   ///
   /// In en, this message translates to:
   /// **'Monthly limit reached. Resets soon.'**
   String get capPeriodHit;
+
+  /// V1.0.1 PAYG floating window title when user hit daily cap. Kept brief — the window's subtitle softens the message.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s looks used up'**
+  String get creditPackTitleDailyCap;
+
+  /// V1.0.1 PAYG floating window title when subscriber hit their period cap (weekly/monthly/yearly window depending on tier).
+  ///
+  /// In en, this message translates to:
+  /// **'Period limit reached'**
+  String get creditPackTitlePeriodCap;
+
+  /// V1.0.1 PAYG floating window subtitle when daily cap hit. Two paths offered: wait or buy.
+  ///
+  /// In en, this message translates to:
+  /// **'Resets tomorrow, or unlock more now'**
+  String get creditPackSubtitleDailyCap;
+
+  /// V1.0.1 PAYG floating window subtitle when period cap hit. Two paths: PAYG packs or tier upgrade via Adjust plan link.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock more now, or adjust your plan'**
+  String get creditPackSubtitlePeriodCap;
+
+  /// DEPRECATED V1.0.1 (still in ARB for backward-compat). Replaced by creditPackUnitLabel + the tile's big number rendering. Kept defined so older client builds don't crash on missing key.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} more'**
+  String creditPackUnit(int count);
+
+  /// V1.0.1 PAYG floating window tile label rendered BELOW the big credit count number. The number itself (5/20/50) is in the tile's hero text; this is just the unit word. Keep short — 'looks' or 'tries' style.
+  ///
+  /// In en, this message translates to:
+  /// **'looks'**
+  String get creditPackUnitLabel;
+
+  /// V1.0.1 PAYG floating window primary CTA button label. Reflects the currently-selected tile's credit count so the user has explicit feedback about what they're about to buy. Mirrors paywallContinueWithPlan pattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with {count} looks'**
+  String creditPackContinueWith(int count);
+
+  /// DEPRECATED 2026-05-15. Replaced by creditPackSaveBadge (math-derived SAVE X%, matches paywallSaveBadge pattern). Kept in ARB for backward-compat — Apple sometimes flags subjective 'Best value' language, factual 'SAVE X%' is safer.
+  ///
+  /// In en, this message translates to:
+  /// **'Best value'**
+  String get creditPackBestValue;
+
+  /// V1.0.1 PAYG pill badge on the recommended (Large) credit pack tile. Mirrors paywallSaveBadge pattern. Percent computed from per-look pricing (Large $0.20/look vs Small $0.40/look = 50% off per look). Currently hardcoded to 50 in CreditPackFloatingWindow.recommendedSavingsPercent; update there if prices change. Client-side only — Apple display name should remain neutral.
+  ///
+  /// In en, this message translates to:
+  /// **'SAVE {percent}%'**
+  String creditPackSaveBadge(int percent);
+
+  /// V1.0.1 PAYG floating window secondary link at bottom. Routes to PaywallScreen with upgrade-ladder restriction so the user can upgrade their subscription tier instead of buying credits.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust plan'**
+  String get creditPackAdjustPlan;
+
+  /// Success capsule shown after a successful credit pack purchase. count is the number granted (5, 20, 50).
+  ///
+  /// In en, this message translates to:
+  /// **'Added {count} credits'**
+  String creditPackPurchaseSuccess(int count);
+
+  /// Fallback success capsule when client doesn't know the credit count for the purchased SKU.
+  ///
+  /// In en, this message translates to:
+  /// **'Credits added'**
+  String get creditPackPurchaseSuccessGeneric;
+
+  /// Error message shown inline in the floating window when an Apple IAP purchase fails (not user-cancelled — actual platform error).
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase failed. Try again.'**
+  String get creditPackPurchaseError;
+
+  /// Profile screen membership pill rendered under the user's greeting for active subscribers. Brand wordmark — NOT translated in any locale (kept 'Lumi Queen' even in es), same policy as paywallLumiQueenLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Lumi Queen'**
+  String get profileLumiQueenBadge;
+
+  /// Profile screen subtle line shown under the archetype title when the user has PAYG credits remaining. Only rendered when count > 0 (most users never see this — default balance is 0).
+  ///
+  /// In en, this message translates to:
+  /// **'{count} Queen Looks available'**
+  String profileCreditBalance(int count);
 
   /// Paywall headline override shown to weekly subscribers when they hit their period cap. Pushes them up the upgrade ladder.
   ///

@@ -17,6 +17,7 @@ import '../models/look_bundle.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/credit_pack_floating_window.dart';
 import '../ui/glass_chip.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/palette_dot.dart';
@@ -270,26 +271,16 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       final reason = EntitlementReason.fromString(job.paywallReason);
       final period = entitlement.subscriptionPeriod;
 
-      if (reason == EntitlementReason.dailyCapHit) {
+      if (reason == EntitlementReason.dailyCapHit ||
+          reason == EntitlementReason.periodCapHit) {
+        // V1.0.1: PAYG floating window for any cap-hit on subscriber
+        // (any tier). The window's show() falls back to the legacy
+        // snackbar / upgrade-ladder paywall flow when the credit pack
+        // Offering isn't loaded yet (Apple IAP review pending), so
+        // this single branch handles both PAYG-on and dormant states.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          LumiNotifications.show(
-            context,
-            AppLocalizations.of(context)!.capDailyHit,
-            icon: null,
-            duration: const Duration(seconds: 4),
-          );
-        });
-      } else if (reason == EntitlementReason.periodCapHit &&
-          period == SubscriptionPeriod.yearly) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          LumiNotifications.show(
-            context,
-            AppLocalizations.of(context)!.capPeriodHit,
-            icon: null,
-            duration: const Duration(seconds: 4),
-          );
+          CreditPackFloatingWindow.show(context, reason: reason);
         });
       } else if (reason.shouldShowPaywallFor(period)) {
         WidgetsBinding.instance.addPostFrameCallback((_) async {

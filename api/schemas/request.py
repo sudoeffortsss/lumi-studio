@@ -58,3 +58,27 @@ class SaveQuizResultRequest(BaseModel):
     softness: float = Field(..., ge=0.0, le=1.0)
     refinement: float = Field(..., ge=0.0, le=1.0)
     taken_at: str | None = Field(None, description="ISO-8601; server fills if absent")
+
+
+# --- 5. PAYG credit pack purchase (V1.0.1) ---
+class PurchaseCreditPackRequest(BaseModel):
+    """Client confirms a successful Apple consumable IAP purchase via
+    RevenueCat. Server validates the transaction by triggering an RC
+    sync (which fetches non_subscriptions and idempotently grants).
+
+    Both fields are informational; the actual grant is driven by RC's
+    non_subscriptions list (anti-spoof). A malicious client posting a
+    fabricated rc_transaction_id can't inflate balance because that
+    transaction won't appear in RC's response.
+    """
+    product_id: str = Field(
+        ...,
+        description="Credit pack SKU. One of: tm_credits_5_199, "
+                    "tm_credits_20_499, tm_credits_50_999",
+    )
+    rc_transaction_id: str = Field(
+        ...,
+        description="RevenueCat transaction identifier returned by "
+                    "Purchases.purchaseStoreProduct "
+                    "(StoreTransaction.transactionIdentifier).",
+    )
