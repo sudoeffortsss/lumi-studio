@@ -521,9 +521,12 @@ def purchase_credit_pack(
             detail=f"Unknown credit pack product_id: {payload.product_id}",
         )
 
+    # CREDIT_PACK_PRODUCTS is dict[str, int] after the 2026-05-16 cleanup
+    # (was dict[str, dict] when expires_days lived in there). Direct
+    # lookup returns the credit count.
     expected_credits = credit_manager.CREDIT_PACK_PRODUCTS.get(
-        payload.product_id, {}
-    ).get("credits", 0)
+        payload.product_id, 0
+    )
 
     # Snapshot the balance BEFORE sync so we can verify the reconcile
     # actually granted the expected delta. If balance grew by
