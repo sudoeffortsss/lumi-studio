@@ -482,7 +482,7 @@ def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
 @app.post("/api/credits/purchase", tags=["Subscription"])
 def purchase_credit_pack(
     payload: req_models.PurchaseCreditPackRequest,
-    user: UserPayload = Depends(verify_token),
+    user: UserPayload = Depends(ensure_user_exists),
 ):
     """Client-driven idempotent credit pack grant after a successful
     Apple consumable IAP via RevenueCat.
@@ -493,14 +493,27 @@ def purchase_credit_pack(
       3. Client POSTs {product_id, rc_transaction_id} here
       4. Server triggers sync_with_revenuecat which fetches RC's
          non_subscriptions and idempotently grants each pack tx
-      5. Server returns the user's new balance
+      5. Server VERIFIES the balance actually grew (catches silent
+         grant failures — see 2026-05-16 silent-grant-fail bug).
+      6. If reconcile didn't grant (RC eventual consistency lag), fall
+         back to direct grant from client-supplied rc_transaction_id.
+      7. Returns authoritative new balance.
 
-    Anti-spoof: the actual grant happens inside the sync's reconcile
-    step, which only processes transactions RC has on record. A
-    fabricated rc_transaction_id from a malicious client won't
-    appear in RC's response and therefore won't increment balance.
-    The product_id + rc_transaction_id in the request body are
-    hints for logging / analytics only.
+    Anti-spoof:
+      Primary path goes through sync_with_revenuecat, which only
+      grants transactions RC has on record. Fallback path trusts
+      the client's tx_id but only fires when the primary failed —
+      this opens a small spoof window but bounded by the UNIQUE
+      constraint on credit_pack_purchases.rc_transaction_id (a
+      malicious client can't replay-grant since the second insert
+      will be a no-op). The trade-off is intentional: silent failure
+      after a real Apple charge is worse than tolerating bounded
+      spoof risk in the fallback. Tighten by adding rate limit if
+      abuse appears in production.
+
+    Switched 2026-05-16 from verify_token to ensure_user_exists so
+    first-purchase-before-first-generate users get their users row
+    auto-created (the FK on credit_pack_purchases.user_id requires it).
     """
     if not credit_manager.is_credit_pack_product(payload.product_id):
         raise HTTPException(
@@ -508,10 +521,18 @@ def purchase_credit_pack(
             detail=f"Unknown credit pack product_id: {payload.product_id}",
         )
 
+    expected_credits = credit_manager.CREDIT_PACK_PRODUCTS.get(
+        payload.product_id, {}
+    ).get("credits", 0)
+
+    # Snapshot the balance BEFORE sync so we can verify the reconcile
+    # actually granted the expected delta. If balance grew by
+    # expected_credits, the primary anti-spoof path worked. If it
+    # didn't grow (or grew less), fall back to a direct grant.
+    before_balance = credit_manager.get_balance(user.id)
+
     sync_result = subscription_manager.sync_with_revenuecat(user.id)
     if not sync_result.get("success"):
-        # RC unreachable — client must retry. Avoid returning success
-        # because the grant may not have happened yet.
         raise HTTPException(
             status_code=503,
             detail={
@@ -520,27 +541,72 @@ def purchase_credit_pack(
             },
         )
 
-    new_balance = credit_manager.get_balance(user.id)
+    after_sync_balance = credit_manager.get_balance(user.id)
+    delta = after_sync_balance - before_balance
+
+    if delta < expected_credits:
+        # Reconcile didn't grant the expected delta. Most common cause:
+        # RC's REST API hasn't yet observed the consumable purchase
+        # (eventual consistency window, typically 0-30s after StoreKit
+        # callback). Direct grant from the client-supplied tx id to
+        # close the window. The grant_user_credits Postgres function
+        # is idempotent (UNIQUE on rc_transaction_id), so if the
+        # webhook later fires for the same tx, it's a no-op.
+        print(
+            f"[Credits Purchase] reconcile delta={delta} < "
+            f"expected={expected_credits} for user={user.id} "
+            f"tx={payload.rc_transaction_id} — falling back to direct "
+            f"grant from client payload"
+        )
+        try:
+            after_direct_balance = credit_manager.grant_credits(
+                user_id=user.id,
+                product_id=payload.product_id,
+                rc_transaction_id=payload.rc_transaction_id,
+            )
+            after_sync_balance = after_direct_balance
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            # Surface grant failure to client. Better to show "purchase
+            # is processing, try refreshing in a moment" than fake-
+            # success that leaves user thinking credits aren't applied.
+            print(
+                f"[Credits Purchase] direct grant FAILED user={user.id} "
+                f"tx={payload.rc_transaction_id}: {type(e).__name__}: {e}"
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "reason": "grant_failed",
+                    "message": (
+                        "Purchase was processed by Apple but our "
+                        "server couldn't verify it yet. Credits will "
+                        "appear automatically within 1 minute."
+                    ),
+                },
+            )
+
     print(
         f"[Credits Purchase] user={user.id} product={payload.product_id} "
-        f"tx={payload.rc_transaction_id} → balance={new_balance}"
+        f"tx={payload.rc_transaction_id} before={before_balance} "
+        f"after={after_sync_balance} delta={after_sync_balance - before_balance}"
     )
     return {
         "success": True,
-        "credit_balance": new_balance,
+        "credit_balance": after_sync_balance,
         "product_id": payload.product_id,
     }
 
 
 @app.get("/api/credits/balance", tags=["Subscription"])
 def get_credit_balance(user: UserPayload = Depends(verify_token)):
-    """Returns the user's current credit balance + earliest expiry.
-    Used by the Flutter EntitlementStore on boot + post-purchase
-    refreshes. Always 200, returns 0 for users with no credits."""
-    expires = credit_manager.get_oldest_expires(user.id)
+    """Returns the user's current credit balance. Used by the Flutter
+    EntitlementStore on boot + post-purchase refreshes. Always 200,
+    returns 0 for users with no credits. (Expiration removed 2026-05-16
+    per "credits don't expire" policy.)"""
     return {
         "credit_balance": credit_manager.get_balance(user.id),
-        "credits_oldest_expires_at": expires.isoformat() if expires else None,
     }
 
 

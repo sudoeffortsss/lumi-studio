@@ -505,29 +505,64 @@ class EntitlementStore extends ChangeNotifier {
       );
     }
 
-    // Apple side succeeded. Best-effort backend notify; webhook
-    // reconcile is the safety net if this POST drops.
-    try {
-      await _api.postJson(
-        '/api/credits/purchase',
-        body: {
-          'product_id': result.productId,
-          'rc_transaction_id': result.transactionId,
-        },
-      );
-    } catch (e) {
-      debugPrint(
-        'EntitlementStore.purchaseCreditPack backend POST failed: $e '
-        '(RC webhook will reconcile)',
+    // Apple side succeeded. Notify backend with bounded retry to ride
+    // out RC's eventual-consistency window for consumable purchases
+    // (typically 0-30s between StoreKit callback and RC REST API
+    // surfacing the tx). The 2026-05-16 silent-grant-fail bug was
+    // partly caused by a single best-effort POST being swallowed.
+    Map<String, dynamic>? backendResp;
+    Object? lastErr;
+    const retryDelaysMs = [0, 800, 2000, 4000];
+    for (final delayMs in retryDelaysMs) {
+      if (delayMs > 0) {
+        await Future.delayed(Duration(milliseconds: delayMs));
+      }
+      try {
+        backendResp = await _api.postJson(
+          '/api/credits/purchase',
+          body: {
+            'product_id': result.productId,
+            'rc_transaction_id': result.transactionId,
+          },
+        );
+        debugPrint(
+          'EntitlementStore.purchaseCreditPack backend OK '
+          '(attempt after ${delayMs}ms): $backendResp',
+        );
+        break;
+      } catch (e) {
+        lastErr = e;
+        debugPrint(
+          'EntitlementStore.purchaseCreditPack backend POST failed '
+          '(attempt after ${delayMs}ms): $e',
+        );
+      }
+    }
+
+    // Pull fresh entitlement state. After backend grant this will
+    // reflect the new credit_balance; if all retries failed, this
+    // returns whatever backend currently has (likely 0) and the
+    // caller surfaces the "processing" message below.
+    await refresh();
+
+    if (backendResp == null) {
+      // Every retry failed. Surface explicitly instead of fake-
+      // success — user already paid Apple, this is a transient
+      // server-side issue.
+      return CreditPackPurchaseOutcome._failure(
+        'Apple confirmed your purchase but our server is still '
+        'processing it. Your credits will appear automatically '
+        'within a minute. ($lastErr)',
       );
     }
 
-    // Refresh state to pick up new balance + reset can_buy_credits.
-    await refresh();
-
+    // Trust the backend's authoritative balance from the response
+    // body. If it differs from refresh()'s _creditBalance (race),
+    // the response is more recent.
+    final serverBalance = backendResp['credit_balance'] as int?;
     return CreditPackPurchaseOutcome._success(
       productId: result.productId,
-      newBalance: _creditBalance,
+      newBalance: serverBalance ?? _creditBalance,
     );
   }
 

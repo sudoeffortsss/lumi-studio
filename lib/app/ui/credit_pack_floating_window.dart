@@ -95,14 +95,80 @@ class CreditPackFloatingWindow {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
 
-    if (subscription.creditPackOffering == null) {
-      await subscription.loadOfferings();
-    }
+    // V1.0.1 debug: force fresh fetch on every open instead of reusing
+    // the SDK-cached offering. RC SDK caches offerings per session; if
+    // Apple sandbox propagation finished AFTER the first cache load,
+    // the cached offering is missing the newly-available product.
+    // Always re-fetching costs ~1 extra HTTP round-trip per cap-hit
+    // (~200ms) but eliminates the "I added a product to ASC 10 min ago
+    // and it's still missing from the floating window" bug class.
+    await subscription.loadOfferings();
     if (!context.mounted) return;
     final offering = subscription.creditPackOffering;
     if (offering == null || offering.availablePackages.isEmpty) {
+      debugPrint(
+        '[PAYG] no credit_packs offering OR empty packages — '
+        'falling back to legacy. offering=$offering',
+      );
       _showLegacyFallback(context, reason, entitlement);
       return;
+    }
+
+    // Log what RC actually returned via Offering. Diagnoses "I only
+    // see N of 3 tiles" — typically Apple sandbox propagation lag,
+    // RC dashboard offering missing a package, or a product missing
+    // localization for the user's locale.
+    debugPrint(
+      '[PAYG] offering=${offering.identifier} '
+      'packages.count=${offering.availablePackages.length}',
+    );
+    for (final p in offering.availablePackages) {
+      debugPrint(
+        '[PAYG]   pkg.id=${p.identifier} '
+        'product=${p.storeProduct.identifier} '
+        'price=${p.storeProduct.priceString}',
+      );
+    }
+
+    // V1.0.1 deep-dive debug — bypass the RC Offering layer entirely
+    // and ask the underlying Purchases.getProducts API directly. This
+    // splits the diagnosis cleanly:
+    //   - returns 3/3 → Apple sandbox DOES have all products. The RC
+    //     Offering layer is filtering one out (RC dashboard config
+    //     issue, e.g. package not bound to product correctly).
+    //   - returns 2/3 → Apple sandbox is NOT returning the missing
+    //     product. Issue is on Apple side (ASC metadata, sandbox
+    //     propagation, or some Apple processing quirk specific to
+    //     that product). No amount of RC dashboard tweaking will fix
+    //     it; need to fix it on the ASC side (often: edit + re-save
+    //     a localization to force Apple to re-process the product).
+    try {
+      final directProducts =
+          await Purchases.getProducts(_orderedProductIds);
+      debugPrint(
+        '[PAYG][direct] requested=${_orderedProductIds.length} '
+        'returned=${directProducts.length}',
+      );
+      final returnedIds = <String>{};
+      for (final p in directProducts) {
+        returnedIds.add(p.identifier);
+        debugPrint(
+          '[PAYG][direct]   GOT ${p.identifier} '
+          'price=${p.priceString}',
+        );
+      }
+      for (final id in _orderedProductIds) {
+        if (!returnedIds.contains(id)) {
+          debugPrint(
+            '[PAYG][direct]   MISSING $id — Apple sandbox StoreKit '
+            'is NOT returning this product. Issue is Apple-side, not '
+            'RC. Most common fix: edit + re-save a localization on '
+            'this product in ASC to force Apple to re-process.',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('[PAYG][direct] fetch error: $e');
     }
 
     final tiles = <_TileSpec>[];
@@ -120,6 +186,13 @@ class CreditPackFloatingWindow {
           priceString: pkg.storeProduct.priceString,
           package: pkg,
         ));
+      } else {
+        debugPrint(
+          '[PAYG]   MISSING product=$productId not in RC offering. '
+          'Check (1) ASC product status is "准备提交" or higher, '
+          '(2) RC dashboard credit_packs offering has a package bound '
+          'to this product, (3) Apple sandbox 15-30 min propagation.',
+        );
       }
     }
     if (tiles.isEmpty) {

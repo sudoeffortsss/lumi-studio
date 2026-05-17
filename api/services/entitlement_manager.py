@@ -605,7 +605,7 @@ def _load_user(user_id: str) -> Optional[dict]:
                 "trial_started_at, trial_generations_used, "
                 "period_started_at, period_generations, "
                 "daily_generations, total_generations, last_generation_at, "
-                "credit_balance, credits_oldest_expires_at"
+                "credit_balance"
             )
             .eq("id", user_id)
             .single()

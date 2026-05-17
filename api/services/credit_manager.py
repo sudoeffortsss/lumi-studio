@@ -49,7 +49,7 @@ users.credits_oldest_expires_at hint lets the UI surface expiry.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 from api.core.database import supabase, supabase_admin
@@ -60,20 +60,19 @@ from api.core.database import supabase, supabase_admin
 # be reflected in ASC product IDs + RC dashboard. Credit counts must
 # stay aligned with the user-visible "X more" copy in the floating
 # window (lib/app/ui/credit_pack_floating_window.dart).
+#
+# Shape is `product_id → credits_granted`. We dropped the original
+# `expires_days` field on 2026-05-16 after locking the "credits don't
+# expire" policy — having a sentinel-only field with no business
+# logic behind it was just noise. If expiration is ever re-added
+# (limited-time promotional packs etc.), reintroduce the dict shape
+# AND restore the expires_at column + p_expires_at RPC param.
 # ────────────────────────────────────────────────────────────────────
 
-# expires_days locked to 36500 (100 years) per policy decision
-# 2026-05-15: PAYG credit packs DO NOT expire. Users paid real money,
-# brand commits to keeping access. The sentinel value lets the existing
-# expires_at column stay non-null without a schema change, and any
-# future V1.2 sweeper using `where expires_at < now()` naturally never
-# sweeps these rows. If you ever add limited-time promotional packs,
-# set a real (shorter) expires_days on those specific SKUs only — don't
-# touch these three.
-CREDIT_PACK_PRODUCTS: dict[str, dict] = {
-    "tm_credits_5_199":  {"credits": 5,  "expires_days": 36500},
-    "tm_credits_20_499": {"credits": 20, "expires_days": 36500},
-    "tm_credits_50_999": {"credits": 50, "expires_days": 36500},
+CREDIT_PACK_PRODUCTS: dict[str, int] = {
+    "tm_credits_5_199":  5,
+    "tm_credits_20_499": 20,
+    "tm_credits_50_999": 50,
 }
 
 
@@ -110,13 +109,16 @@ def grant_credits(
     RC surfacing an unrelated non-subscription transaction (e.g. a
     future tip-jar SKU) being mistakenly grant-treated.
     """
-    spec = CREDIT_PACK_PRODUCTS.get(product_id)
-    if spec is None:
+    credits = CREDIT_PACK_PRODUCTS.get(product_id)
+    if credits is None:
         raise ValueError(f"Unknown credit pack product_id: {product_id}")
 
     now = purchased_at or datetime.now(timezone.utc)
-    expires_at = now + timedelta(days=spec["expires_days"])
 
+    print(
+        f"[grant_credits] user={user_id} product={product_id} "
+        f"tx={rc_transaction_id} credits={credits}"
+    )
     try:
         resp = _db().rpc(
             "grant_user_credits",
@@ -124,26 +126,95 @@ def grant_credits(
                 "p_user_id": user_id,
                 "p_rc_transaction_id": rc_transaction_id,
                 "p_product_id": product_id,
-                "p_credits": spec["credits"],
+                "p_credits": credits,
                 "p_price_paid_local": price_paid_local,
                 "p_store": store,
                 "p_purchased_at": now.isoformat(),
-                "p_expires_at": expires_at.isoformat(),
             },
         ).execute()
-        # The Postgres function returns the new balance as a scalar.
-        # supabase-py wraps RPC scalar returns as resp.data.
-        return int(resp.data or 0)
     except Exception as e:
         print(
-            f"CreditManager.grant_credits failed "
-            f"user={user_id} tx={rc_transaction_id}: {e}"
+            f"[grant_credits] RPC raised: user={user_id} "
+            f"tx={rc_transaction_id} err={type(e).__name__}: {e}"
         )
-        # Fall back to a read so caller gets something sensible. The
-        # ledger row may or may not exist depending on where the
-        # failure happened; the next sync_with_revenuecat will
-        # reconcile.
         return get_balance(user_id)
+
+    # supabase-py wraps RPC return values inconsistently across versions
+    # AND across Postgres function return types. We've seen all three of:
+    #   - resp.data = 5            (raw scalar from newer client)
+    #   - resp.data = [5]          (list-of-scalar from some PostgREST configs)
+    #   - resp.data = [{"grant_user_credits": 5}]   (dict shape on older client)
+    # Trying `int(resp.data or 0)` works only for the first; the other two
+    # raise TypeError which was previously caught silently → caller saw 0
+    # balance after a successful Apple purchase. THE WHOLE SILENT-GRANT-FAIL
+    # BUG of 2026-05-16 was this one line. Be defensive.
+    data = resp.data
+    new_balance = _coerce_rpc_int(data)
+    if new_balance is None:
+        print(
+            f"[grant_credits] unparseable RPC return shape: "
+            f"user={user_id} tx={rc_transaction_id} "
+            f"type={type(data).__name__} value={data!r} — "
+            f"falling back to read"
+        )
+        return get_balance(user_id)
+    print(
+        f"[grant_credits] OK user={user_id} tx={rc_transaction_id} "
+        f"new_balance={new_balance}"
+    )
+    return new_balance
+
+
+def _coerce_rpc_int(data) -> Optional[int]:
+    """Pull an int out of supabase-py's RPC return value regardless of
+    whether it's a raw scalar, a list-of-scalar, or a list-of-dict.
+    Returns None if no recognizable shape — caller falls back to a
+    fresh DB read.
+    """
+    if data is None:
+        return None
+    if isinstance(data, bool):
+        # bool is subclass of int in Python; guard explicitly so we
+        # don't return 0/1 for a boolean RPC that doesn't apply here.
+        return None
+    if isinstance(data, (int, float)):
+        return int(data)
+    if isinstance(data, str):
+        try:
+            return int(data)
+        except ValueError:
+            return None
+    if isinstance(data, list):
+        if not data:
+            return None
+        first = data[0]
+        if isinstance(first, bool):
+            return None
+        if isinstance(first, (int, float)):
+            return int(first)
+        if isinstance(first, str):
+            try:
+                return int(first)
+            except ValueError:
+                return None
+        if isinstance(first, dict):
+            # The function's name is the canonical column key
+            # ("grant_user_credits"), but some PostgREST setups use
+            # a generic key. Try both.
+            for key in ("grant_user_credits", "result", "value"):
+                v = first.get(key)
+                if isinstance(v, (int, float)):
+                    return int(v)
+                if isinstance(v, str):
+                    try:
+                        return int(v)
+                    except ValueError:
+                        pass
+            # Last resort: take the first int-coercible value.
+            for v in first.values():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    return int(v)
+    return None
 
 
 def consume_credit(user_id: str, count: int = 1) -> bool:
@@ -188,26 +259,9 @@ def get_balance(user_id: str) -> int:
         return 0
 
 
-def get_oldest_expires(user_id: str) -> Optional[datetime]:
-    """For UI 'expires in N days' hints. Returns None when the user
-    has no credits or no recorded expiry. V1.0.1 surfaces this in
-    the floating window subtitle when balance > 0; full enforcement
-    (sweeper) lands in V1.2.
-    """
-    from api.services.entitlement_manager import _parse_ts
-    try:
-        resp = (
-            _db()
-            .table("users")
-            .select("credits_oldest_expires_at")
-            .eq("id", user_id)
-            .single()
-            .execute()
-        )
-        return _parse_ts((resp.data or {}).get("credits_oldest_expires_at"))
-    except Exception as e:
-        print(f"CreditManager.get_oldest_expires failed for {user_id}: {e}")
-        return None
+# get_oldest_expires() removed 2026-05-16: credits don't expire per
+# policy, so there's nothing to surface. If expiration is ever
+# re-added, restore this function alongside the column + RPC param.
 
 
 # ────────────────────────────────────────────────────────────────────

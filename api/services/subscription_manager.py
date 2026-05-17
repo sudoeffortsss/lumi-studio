@@ -538,20 +538,43 @@ class SubscriptionManager:
             response.json().get("subscriber", {}).get("non_subscriptions")
             or {}
         )
+        print(
+            f"[Credits Sync] user={user_id} RC returned "
+            f"non_subscriptions.product_ids={list(non_subs.keys())} "
+            f"(total_keys={len(non_subs)})"
+        )
         processed = 0
         for product_id, transactions in non_subs.items():
             if not credit_manager.is_credit_pack_product(product_id):
+                print(
+                    f"[Credits Sync] user={user_id} skip unknown "
+                    f"product_id={product_id}"
+                )
                 continue
             if not isinstance(transactions, list):
+                print(
+                    f"[Credits Sync] user={user_id} unexpected non-list "
+                    f"transactions for product={product_id}: "
+                    f"type={type(transactions).__name__}"
+                )
                 continue
+            print(
+                f"[Credits Sync] user={user_id} product={product_id} "
+                f"has {len(transactions)} tx(s)"
+            )
             for tx in transactions:
                 if not isinstance(tx, dict):
                     continue
                 tx_id = (
                     tx.get("id")
                     or tx.get("store_transaction_identifier")
+                    or tx.get("transaction_identifier")
                 )
                 if not tx_id:
+                    print(
+                        f"[Credits Sync] user={user_id} skipping tx "
+                        f"with no id field (keys={list(tx.keys())})"
+                    )
                     continue
                 purchase_dt = None
                 purchase_dt_str = tx.get("purchase_date")
@@ -563,7 +586,7 @@ class SubscriptionManager:
                     except ValueError:
                         pass
                 try:
-                    credit_manager.grant_credits(
+                    new_balance = credit_manager.grant_credits(
                         user_id=user_id,
                         product_id=product_id,
                         rc_transaction_id=str(tx_id),
@@ -572,16 +595,28 @@ class SubscriptionManager:
                         store="app_store",
                     )
                     processed += 1
+                    print(
+                        f"[Credits Sync] user={user_id} granted "
+                        f"product={product_id} tx={tx_id} "
+                        f"new_balance={new_balance} (idempotent if replay)"
+                    )
                 except Exception as e:
                     print(
-                        f"[Credits Sync] grant failed user={user_id} "
-                        f"product={product_id} tx={tx_id}: {e}"
+                        f"[Credits Sync] grant FAILED user={user_id} "
+                        f"product={product_id} tx={tx_id}: "
+                        f"{type(e).__name__}: {e}"
                     )
         if processed:
             print(
                 f"[Credits Sync] user={user_id} processed {processed} "
-                f"non_subscription tx(s) (idempotent — actual new grants "
-                f"depend on which were already in our ledger)"
+                f"non_subscription tx(s)"
+            )
+        else:
+            print(
+                f"[Credits Sync] user={user_id} processed 0 credit "
+                f"transactions — either RC has none yet (sandbox "
+                f"propagation lag, can be 0-30s) or all were already "
+                f"granted on a prior sync"
             )
 
 # 单例导出
