@@ -539,16 +539,13 @@ class EntitlementStore extends ChangeNotifier {
       }
     }
 
-    // Pull fresh entitlement state. After backend grant this will
-    // reflect the new credit_balance; if all retries failed, this
-    // returns whatever backend currently has (likely 0) and the
-    // caller surfaces the "processing" message below.
-    await refresh();
-
     if (backendResp == null) {
       // Every retry failed. Surface explicitly instead of fake-
       // success — user already paid Apple, this is a transient
-      // server-side issue.
+      // server-side issue. Background-refresh anyway in case the
+      // server's webhook reconcile path catches up before the user
+      // checks Profile.
+      unawaited(refresh());
       return CreditPackPurchaseOutcome._failure(
         'Apple confirmed your purchase but our server is still '
         'processing it. Your credits will appear automatically '
@@ -556,10 +553,26 @@ class EntitlementStore extends ChangeNotifier {
       );
     }
 
-    // Trust the backend's authoritative balance from the response
-    // body. If it differs from refresh()'s _creditBalance (race),
-    // the response is more recent.
+    // Backend POST returned authoritative new balance. Update local
+    // state IMMEDIATELY from the response so the dialog can pop fast
+    // (don't block on /api/entitlement round-trip). Also flip
+    // _canBuyCredits → false: user just bought, no longer needs the
+    // PAYG offer surface. Fire-and-forget the full refresh in the
+    // background to also sync subscription_period / cap remaining /
+    // other non-credit fields that don't gate window closing.
+    //
+    // Trimmed 2026-05-17: previous version awaited refresh()
+    // here, adding 200-500ms of perceived wait between Apple's "thank
+    // you" sheet and our dialog closing. Window now closes within ~50ms
+    // of backend POST returning success.
     final serverBalance = backendResp['credit_balance'] as int?;
+    if (serverBalance != null) {
+      _creditBalance = serverBalance;
+      _canBuyCredits = false;
+      notifyListeners();
+    }
+    unawaited(refresh());
+
     return CreditPackPurchaseOutcome._success(
       productId: result.productId,
       newBalance: serverBalance ?? _creditBalance,

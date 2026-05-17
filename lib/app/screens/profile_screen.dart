@@ -671,12 +671,28 @@ class _IdentityBlockState extends State<_IdentityBlock> {
           ),
         ),
         // Lumi Queen membership badge — only for active subscribers.
-        // Sits between the "Hello, name" greeting and the archetype
-        // identity line so the membership status feels like part of
+        // Sits between the "Hello, name" greeting and the credit /
+        // identity stack so the membership status feels like part of
         // the user's identity card.
         if (isPro) ...[
           const SizedBox(height: AppSpace.xs),
           _LumiQueenBadge(label: l10n.profileLumiQueenBadge),
+        ],
+        // Credit balance — only renders when user has PAYG credits.
+        // Sits directly under the Lumi Queen pill and ABOVE the
+        // persona title (2026-05-17): the membership + credit
+        // info stack reads as one "account status" cluster, then
+        // the persona title is the visual hero below.
+        if (creditBalance > 0) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(
+            l10n.profileCreditBalance(creditBalance),
+            style: AppText.label().copyWith(
+              color: brand.inkSoft,
+              fontSize: 13,
+              letterSpacing: 0.2,
+            ),
+          ),
         ],
         const SizedBox(height: AppSpace.xs),
         // The "one line" identity moment — archetype title in
@@ -699,21 +715,6 @@ class _IdentityBlockState extends State<_IdentityBlock> {
             ),
           ),
         ),
-        // Credit balance — only renders when user has PAYG credits.
-        // Most users will never see this line (default balance 0).
-        // Users who bought a pack see it as a small subtle line
-        // confirming "you have X looks ready to use".
-        if (creditBalance > 0) ...[
-          const SizedBox(height: AppSpace.sm),
-          Text(
-            l10n.profileCreditBalance(creditBalance),
-            style: AppText.label().copyWith(
-              color: brand.inkSoft,
-              fontSize: 13,
-              letterSpacing: 0.2,
-            ),
-          ),
-        ],
       ],
     );
   }
