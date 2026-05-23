@@ -961,6 +961,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Get your full look'**
   String get resultCtaGetFullLook;
+
+  /// Locale-aware display label for the 'Brows' anatomy area. Used by _localizedAnatomyLabel() helper in full_look_screen.dart. Internal anchor keys / DB palette[].name / application_steps[].label all stay English ('Brows') as the canonical lookup key; this string is only for render-time display.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows'**
+  String get anatomyBrows;
+
+  /// Locale-aware display label for the 'Eyes' anatomy area. See anatomyBrows for the architecture note.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes'**
+  String get anatomyEyes;
+
+  /// Locale-aware display label for the 'Cheeks' anatomy area. See anatomyBrows for the architecture note.
+  ///
+  /// In en, this message translates to:
+  /// **'Cheeks'**
+  String get anatomyCheeks;
+
+  /// Locale-aware display label for the 'Lips' anatomy area. See anatomyBrows for the architecture note.
+  ///
+  /// In en, this message translates to:
+  /// **'Lips'**
+  String get anatomyLips;
+
+  /// Floating pill label shown over the user's pre-makeup selfie when they swipe/hold to peek the comparison on FullLookScreen. All-caps treatment is intentional (matches existing letterSpacing 3.0 eyebrow style).
+  ///
+  /// In en, this message translates to:
+  /// **'BEFORE'**
+  String get fullLookBeforeBadge;
+
+  /// Left pole label on the quiz dot-scale slider. Rendered under the leftmost (smallest) dot — represents the 0-value answer. Counterpart: quizSliderStopHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'Not me at all'**
+  String get quizSliderStopLow;
+
+  /// Right pole label on the quiz dot-scale slider. Rendered under the rightmost (largest) dot — represents the 4-value answer. Counterpart: quizSliderStopLow.
+  ///
+  /// In en, this message translates to:
+  /// **'Exactly me'**
+  String get quizSliderStopHigh;
+
+  /// Q1 of 6 — Presence dimension (positive scoring).
+  ///
+  /// In en, this message translates to:
+  /// **'I like makeup that makes a statement. A bold lip, a graphic eye, a real moment.'**
+  String get quizPrompt01;
+
+  /// Q2 of 6 — Softness dimension (positive scoring).
+  ///
+  /// In en, this message translates to:
+  /// **'Blurred edges, dewy glow, and romantic finishes feel the most like me.'**
+  String get quizPrompt02;
+
+  /// Q3 of 6 — Refinement dimension (positive scoring).
+  ///
+  /// In en, this message translates to:
+  /// **'I gravitate toward polished, intentional, quietly expensive finishes.'**
+  String get quizPrompt03;
+
+  /// Q4 of 6 — Presence dimension (NEGATIVE scoring, score = 4 − user value).
+  ///
+  /// In en, this message translates to:
+  /// **'I prefer makeup nobody notices. Like I just happen to look well-rested.'**
+  String get quizPrompt04;
+
+  /// Q5 of 6 — Softness dimension (negative scoring).
+  ///
+  /// In en, this message translates to:
+  /// **'I like a sharp contour, a defined brow, and crisp, graphic edges.'**
+  String get quizPrompt05;
+
+  /// Q6 of 6 — Refinement dimension (negative scoring).
+  ///
+  /// In en, this message translates to:
+  /// **'I would rather look undone or a little rule-breaking than too perfect.'**
+  String get quizPrompt06;
 }
 
 class _AppLocalizationsDelegate

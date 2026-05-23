@@ -53,20 +53,6 @@ post_install do |installer|
       # pod target explicitly to 15.5 so `pod install` doesn't error
       # out with mismatched deployment targets.
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
-      # Google MLKit ships pre-built xcframeworks that include arm64
-      # device + x86_64 simulator slices, but NO arm64 simulator
-      # slice. On Apple Silicon Macs (M1/M2/M3) the native iOS
-      # simulator runs arm64 and can't load MLKit. Excluding arm64
-      # from the simulator build slot makes Xcode build only x86_64
-      # for simulator — which then requires Rosetta to run.
-      #
-      # Real-device builds are unaffected (arm64 device slice exists
-      # in MLKit and is the production target). The practical
-      # impact: iOS simulator development on Apple Silicon needs
-      # Rosetta mode (or just use a real device — which this project
-      # does daily anyway).
-      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] =
-          'arm64'
     end
   end
 end

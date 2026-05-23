@@ -169,6 +169,26 @@ class EntitlementStore extends ChangeNotifier {
   // /api/entitlement and the 402 detail body of /api/generate.
   int _creditBalance = 0;
   bool _canBuyCredits = false;
+
+  // V1.0.1 atomic-purchase-flow lock (2026-05-18).
+  //
+  // True from the moment the PAYG floating window OR PaywallScreen
+  // opens, until that flow closes (purchase success, cancel, OR
+  // user manually closes the window). Provides the architectural
+  // guarantee that the user cannot rapid-tap a different template
+  // during an in-progress purchase chain — which previously caused
+  // 2 distinct bugs:
+  //   1. PAYG floating window re-spawning multiple times mid-purchase
+  //      because rapid taps each fired their own cap-check.
+  //   2. Suspected wrong-credit-grant (50 selected, 5 granted) — most
+  //      likely triggered by accidental tile re-selection on a
+  //      respawned window during the race.
+  //
+  // Read by gallery / home / try-on entry points to short-circuit
+  // template taps. Set via beginPurchaseFlow / endPurchaseFlow which
+  // CreditPackFloatingWindow.show wraps around its showDialog call.
+  bool _purchaseFlowActive = false;
+
   bool _loaded = false;
   bool _refreshing = false;
   // Separate lock from _refreshing so a sync (which is heavier — extra
@@ -257,6 +277,38 @@ class EntitlementStore extends ChangeNotifier {
   /// daily or period cap with zero credits — i.e. the perfect moment
   /// to open the credit pack floating window.
   bool get canBuyCredits => _canBuyCredits;
+
+  /// V1.0.1 atomic-purchase-flow lock (2026-05-18). True while the
+  /// PAYG floating window OR PaywallScreen is open and the user is
+  /// in the middle of a purchase decision / Apple confirmation /
+  /// backend reconciliation.
+  ///
+  /// **Read this BEFORE every template tap.** When true, template
+  /// taps from Gallery / Home / Recent Creations should be ignored
+  /// (silent return — no toast, no haptic) so the user cannot
+  /// trigger another cap-check that would re-spawn the PAYG window
+  /// or duplicate-purchase. Drains naturally when the window closes.
+  ///
+  /// See `CreditPackFloatingWindow.show` which wraps its showDialog
+  /// in beginPurchaseFlow / endPurchaseFlow.
+  bool get isInPurchaseFlow => _purchaseFlowActive;
+
+  /// Set the purchase-flow lock. Idempotent — calling twice with the
+  /// flag already set is a no-op. Caller must pair with
+  /// [endPurchaseFlow] in a try/finally to guarantee the lock drains
+  /// even on exception.
+  void beginPurchaseFlow() {
+    if (_purchaseFlowActive) return;
+    _purchaseFlowActive = true;
+    notifyListeners();
+  }
+
+  /// Clear the purchase-flow lock. Idempotent.
+  void endPurchaseFlow() {
+    if (!_purchaseFlowActive) return;
+    _purchaseFlowActive = false;
+    notifyListeners();
+  }
 
   /// Pull the latest entitlement state from the backend. Cheap (~1
   /// round-trip, no AI involvement). Call:

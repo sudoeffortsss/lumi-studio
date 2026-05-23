@@ -22,7 +22,6 @@ dependencies:
     sdk: flutter
   intl: ^0.20.2
   cupertino_icons: ^1.0.8
-  google_fonts: ^6.2.1
   flutter_animate: ^4.5.0
   supabase_flutter: ^2.8.0
   http: ^1.2.0
@@ -84,6 +83,57 @@ flutter:
   generate: true
   assets:
     - assets/images/
-    - assets/legal/
     - assets/archetype_bundles.json
     - assets/look_bundles.json
+    # DevOnly — real-app screenshots wrapped by the Screenshot
+    # Showcase into ASC marketing frames. Split per App Store
+    # localization: en/ (English listing) + es/ (es-MX listing).
+    # Flutter does not recurse into asset subfolders, so each must be
+    # listed explicitly. Tree-shaken from release builds along with the
+    # DevOnly entry that consumes them.
+    - assets/dev_screenshots/en/
+    - assets/dev_screenshots/es/
+  # Bundled STATIC fonts (switched from variable fonts 2026-05-21).
+  #
+  # History: google_fonts (runtime fetch) was dropped in May 2026 after
+  # an iOS cold-cache weight bug; the replacement bundled VARIABLE
+  # fonts (.ttf with a wght axis). But iOS CoreText does not reliably
+  # apply the wght axis on a real device — light weights rendered
+  # heavy — and the workarounds piled up (fontVariations, inherit:false,
+  # Text.rich). Static instances side-step it entirely: Flutter just
+  # picks the file matching the requested weight, which iOS handles
+  # correctly. The app only uses ~9 discrete (family, weight, style)
+  # combos, so bundling exactly those is also SMALLER than the 6
+  # variable files (0.72 MB vs 1.13 MB).
+  #
+  # The static files were instanced from the original variable fonts
+  # via `fonttools varLib.instancer`, so they are the same outlines.
+  # To add a weight: instance it, drop the .ttf here with its weight.
+  fonts:
+    - family: Urbanist
+      fonts:
+        - asset: assets/fonts/Urbanist-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Urbanist-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Urbanist-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Urbanist-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Urbanist-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Urbanist-ExtraBold.ttf
+          weight: 800
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fonts/PlayfairDisplay-BoldItalic.ttf
+          weight: 700
+          style: italic
+        - asset: assets/fonts/PlayfairDisplay-BlackItalic.ttf
+          weight: 900
+          style: italic
+    - family: Lora
+      fonts:
+        - asset: assets/fonts/Lora-Italic.ttf
+          weight: 400
+          style: italic

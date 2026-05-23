@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../screens/legal_screen.dart';
+import '../services/legal_launcher.dart';
 import 'pill_button.dart';
 import 'tokens.dart';
 
-/// One-time-per-session consent prompt shown before any selfie is sent
+/// One-time-per-install consent prompt shown before any selfie is sent
 /// to Google's Gemini API for AI makeup generation.
 ///
 /// **Why this exists:** Apple App Review Guideline 5.1.2(i) (effective
@@ -17,11 +16,12 @@ import 'tokens.dart';
 /// the new rule. This dialog is the in-app consent surface paired with
 /// the Privacy Policy / Terms of Service updates on 2026-05-10.
 ///
-/// **Persistence model (V1):** consent is tracked in-memory on
-/// `ProfileStore.aiConsentGivenInSession`. The dialog re-shows on the
-/// next cold launch. This is intentionally conservative for V1
-/// compliance review; V1.1 can persist to the backend `users` table
-/// once a migration ships.
+/// **Persistence model (2026-05-18):** consent is persisted to
+/// SharedPreferences via `ProfileStore.aiConsentGiven` (key
+/// `ai_consent_given_v1`). Once per install, survives cold launches +
+/// app updates. Asking once per install is the usual pattern for photo
+/// apps. Cross-device single-prompt
+/// is V1.2 backlog (would persist to backend `users.ai_consent_given_at`).
 ///
 /// **Behavior:**
 ///   - barrierDismissible: false — user MUST tap Cancel or Agree
@@ -107,9 +107,9 @@ class AIConsentDialog extends StatelessWidget {
                         Expanded(
                           child: Text(
                             AppLocalizations.of(context)!.aiConsentTitle,
-                            style: GoogleFonts.urbanist(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
+                            style: appText(
+                              17,
+                              FontWeight.w700,
                               color: brand.ink,
                               height: 1.2,
                             ),
@@ -123,9 +123,9 @@ class AIConsentDialog extends StatelessWidget {
                     // 5.1.2(i).
                     Text(
                       AppLocalizations.of(context)!.aiConsentBody1,
-                      style: GoogleFonts.urbanist(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
+                      style: appText(
+                        14,
+                        FontWeight.w400,
                         color: brand.ink,
                         height: 1.45,
                       ),
@@ -137,9 +137,9 @@ class AIConsentDialog extends StatelessWidget {
                     // most common Apple reviewer + user question.
                     Text(
                       AppLocalizations.of(context)!.aiConsentBody2,
-                      style: GoogleFonts.urbanist(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w400,
+                      style: appText(
+                        13,
+                        FontWeight.w400,
                         color: brand.inkSoft,
                         height: 1.45,
                       ),
@@ -151,26 +151,19 @@ class AIConsentDialog extends StatelessWidget {
                     // the policy here is good hygiene + lets curious users
                     // dig deeper without leaving the consent flow.
                     GestureDetector(
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => LegalScreen(
-                              title: AppLocalizations.of(
-                                context,
-                              )!.legalPrivacyPolicyTitle,
-                              assetPath: 'assets/legal/privacy_policy.txt',
-                            ),
-                          ),
-                        );
-                      },
+                      onTap: () => LegalLauncher.open(
+                        context,
+                        document: LegalDocument.privacy,
+                      ),
                       behavior: HitTestBehavior.opaque,
                       child: Text(
                         AppLocalizations.of(context)!.aiConsentPrivacyLink,
-                        style: GoogleFonts.urbanist(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                        style: appText(
+                          13,
+                          FontWeight.w600,
                           color: brand.accent,
                           height: 1.3,
+                        ).copyWith(
                           decoration: TextDecoration.underline,
                           decorationColor: brand.accent.withValues(alpha: 0.5),
                         ),
@@ -202,9 +195,9 @@ class AIConsentDialog extends StatelessWidget {
                 ),
                 child: Text(
                   AppLocalizations.of(context)!.commonCancel,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                  style: appText(
+                    14,
+                    FontWeight.w600,
                     color: brand.inkSoft,
                   ),
                 ),

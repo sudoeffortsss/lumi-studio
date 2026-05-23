@@ -66,7 +66,7 @@ class _Ring extends StatelessWidget {
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
                   color: brand.ink,
-                ),
+                ).vf,
               ),
             ],
           ),
@@ -77,7 +77,7 @@ class _Ring extends StatelessWidget {
           style: AppText.label().copyWith(
             color: brand.ink.withValues(alpha: 0.7),
             fontWeight: FontWeight.w500,
-          ),
+          ).vf,
         ),
       ],
     );

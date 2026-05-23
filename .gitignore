@@ -64,3 +64,6 @@ tools/look_library/__pycache__/
 
 # Local widget-test snapshots (regenerable; see test/splash_preview_test.dart)
 preview/
+
+# Legal site (separate lumistudio-legal GitHub repo)
+legal_site/

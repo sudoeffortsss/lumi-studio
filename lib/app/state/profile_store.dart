@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../models/user_profile.dart';
@@ -10,38 +11,78 @@ import '../models/user_profile.dart';
 class ProfileStore extends ChangeNotifier {
   ProfileStore({required ApiClient api}) : _api = api;
 
+  /// SharedPreferences key for the persisted AI consent flag.
+  /// Versioned (_v1) so a future migration can force re-consent by
+  /// bumping the key — e.g., if we change the third-party AI service
+  /// or materially expand what data is sent.
+  static const String _kAIConsentKey = 'ai_consent_given_v1';
+
   final ApiClient _api;
   UserProfile _profile = UserProfile.empty();
   bool _loaded = false;
 
-  /// Per-launch consent flag for sending selfies to Google's Gemini
-  /// API. Required for Apple App Review Guideline 5.1.2(i) (in-effect
+  /// Persisted consent flag for sending selfies to Google's Gemini
+  /// API. Required for Apple App Review Guideline 5.1.2(i) (effective
   /// 2025-11-13): apps must obtain explicit consent before sending
-  /// personal data to a third-party AI service. We re-prompt on each
-  /// cold launch (in-memory only) as a conservative V1 posture;
-  /// upgrading to a persisted backend flag is V1.1 backlog. See
-  /// `lib/app/ui/ai_consent_dialog.dart` for the consent UI.
-  bool _aiConsentGivenInSession = false;
+  /// personal data to a third-party AI service.
+  ///
+  /// **Persistence model (2026-05-18):** once-per-user, stored
+  /// in SharedPreferences. Asking once per install is the usual
+  /// pattern for photo apps.
+  ///
+  /// **Cross-device:** SharedPreferences is per-install, so a user
+  /// installing on a new device will see the consent dialog one more
+  /// time. V1.2 backlog: backend-persist via `users.ai_consent_given_at`
+  /// timestamp column for true cross-device single-prompt.
+  ///
+  /// **Dev reset path:** [resetLocal] clears this key so dev's
+  /// "force onboarding from scratch" flow correctly re-shows the
+  /// dialog on next first-selfie attempt.
+  bool _aiConsentGiven = false;
 
   UserProfile get profile => _profile;
   bool get isLoaded => _loaded;
   bool get isOnboarded => _profile.isOnboarded;
 
-  /// True if the user has already tapped "I Agree" on the AI
-  /// processing notice this app session. Call sites for selfie upload
-  /// should check this AND show [AIConsentDialog] when false, BEFORE
-  /// any photo is transmitted off-device.
-  bool get aiConsentGivenInSession => _aiConsentGivenInSession;
+  /// True if the user has previously tapped "I Agree" on the AI
+  /// processing notice. Call sites for selfie upload should check
+  /// this AND show [AIConsentDialog] when false, BEFORE any photo
+  /// is transmitted off-device.
+  bool get aiConsentGiven => _aiConsentGiven;
 
-  /// Mark consent as granted for this session. Called by the consent
-  /// dialog when the user taps "I Agree, Continue". Does not persist
-  /// across cold launches by design — see [aiConsentGivenInSession].
-  void recordAIConsentForSession() {
-    _aiConsentGivenInSession = true;
+  /// Mark consent as granted and persist to disk. Called by the
+  /// consent dialog when the user taps "I Agree, Continue". Survives
+  /// cold launches and app updates (until the user uninstalls or
+  /// app data is cleared).
+  Future<void> recordAIConsent() async {
+    _aiConsentGiven = true;
     notifyListeners();
+    // Persist after notifyListeners so UI feels instant — the disk
+    // write is best-effort. If it fails we'll re-prompt next cold
+    // launch which is acceptable (caller already proceeded with
+    // the upload this session).
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kAIConsentKey, true);
+    } catch (e) {
+      debugPrint('ai_consent SharedPreferences write failed: $e');
+    }
   }
 
   Future<void> load() async {
+    // Load persisted AI consent flag FIRST so callers see consistent
+    // state before any /api/generate gating decision is made. The
+    // backend profile load below is independent — failures there
+    // don't affect consent state.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _aiConsentGiven = prefs.getBool(_kAIConsentKey) ?? false;
+    } catch (e) {
+      debugPrint('ai_consent SharedPreferences read failed: $e — '
+          'treating as not-yet-consented');
+      _aiConsentGiven = false;
+    }
+
     try {
       final body = await _api.getJson('/api/profile');
       _profile = UserProfile.fromJson(body);
@@ -60,10 +101,20 @@ class ProfileStore extends ChangeNotifier {
   /// the server: when onboarding re-runs, save() will overwrite the
   /// row. Pair with a Navigator.pushAndRemoveUntil into
   /// OnboardingNameScreen for the full reset effect.
-  void resetLocal() {
+  Future<void> resetLocal() async {
     _profile = UserProfile.empty();
-    _aiConsentGivenInSession = false;
+    _aiConsentGiven = false;
     notifyListeners();
+    // Also clear the persisted AI consent flag — without this, a dev
+    // forcing onboarding re-run wouldn't see the consent dialog
+    // re-fire on the first selfie, breaking the "test the full first-
+    // user experience" use case.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kAIConsentKey);
+    } catch (e) {
+      debugPrint('ai_consent SharedPreferences clear failed: $e');
+    }
   }
 
   /// Partial update: pass only the fields you want to change.

@@ -4,7 +4,6 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -77,6 +76,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   File? _picked;
   bool _uploading = false;
   bool _capturing = false;
+  bool _picking = false;
   String? _errorMessage;
 
   /// System gallery picker — used by the album chip as an alternative
@@ -222,7 +222,8 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   /// path as a camera capture — the file lands in [_picked] and the
   /// captured-state UI takes over.
   Future<void> _pickFromGallery() async {
-    if (_uploading) return;
+    if (_uploading || _picking) return;
+    _picking = true;
     try {
       final picked = await _galleryPicker.pickImage(
         source: ImageSource.gallery,
@@ -250,6 +251,8 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         () => _errorMessage =
             AppLocalizations.of(context)!.selfieErrorGalleryOpen,
       );
+    } finally {
+      _picking = false;
     }
   }
 
@@ -302,7 +305,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     // or I Agree. ProfileStore tracks consent for the rest of the
     // session so the dialog doesn't re-appear on every selfie.
     final profileStore = ProfileScope.of(context);
-    if (!profileStore.aiConsentGivenInSession) {
+    if (!profileStore.aiConsentGiven) {
       final agreed = await AIConsentDialog.show(context);
       if (!mounted) return;
       if (!agreed) {
@@ -311,7 +314,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         setState(() => _uploading = false);
         return;
       }
-      profileStore.recordAIConsentForSession();
+      // 2026-05-18: persisted once-per-user (SharedPreferences),
+      // not per-session. See ProfileStore.aiConsentGiven doc.
+      await profileStore.recordAIConsent();
     }
 
     String path;
@@ -524,9 +529,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                             // natural conversational pacing instead.
                             Text(
                               AppLocalizations.of(context)!.selfieTitleLine1,
-                              style: GoogleFonts.urbanist(
-                                fontSize: 30,
-                                fontWeight: FontWeight.w300,
+                              style: appText(
+                                30,
+                                FontWeight.w300,
                                 color: brand.ink,
                                 height: 1.1,
                                 letterSpacing: -0.4,
@@ -534,9 +539,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                             ),
                             Text(
                               AppLocalizations.of(context)!.selfieTitleLine2,
-                              style: GoogleFonts.urbanist(
-                                fontSize: 30,
-                                fontWeight: FontWeight.w300,
+                              style: appText(
+                                30,
+                                FontWeight.w300,
                                 color: brand.ink,
                                 height: 1.15,
                                 letterSpacing: -0.4,

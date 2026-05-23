@@ -273,9 +273,28 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
                         localizationsDelegates:
                             AppLocalizations.localizationsDelegates,
                         supportedLocales: AppLocalizations.supportedLocales,
-                        builder: (context, child) => GlobalAppBanner(
-                          child: child ?? const SizedBox.shrink(),
-                        ),
+                        builder: (context, child) {
+                          // Width-aware text scaling. Multiplies whatever
+                          // the OS accessibility scaler resolved by our
+                          // responsive factor (clamped 0.96–1.10) so
+                          // every Text widget — AppText.* helpers AND
+                          // ad-hoc fontSize: literals — gets the right
+                          // visual weight on Plus / Pro Max without
+                          // touching call sites. Composing via
+                          // TextScaler.linear preserves system scaling.
+                          final mq = MediaQuery.of(context);
+                          final combined =
+                              mq.textScaler.scale(1.0) *
+                              Responsive.textScale(context);
+                          return MediaQuery(
+                            data: mq.copyWith(
+                              textScaler: TextScaler.linear(combined),
+                            ),
+                            child: GlobalAppBanner(
+                              child: child ?? const SizedBox.shrink(),
+                            ),
+                          );
+                        },
                         home: FutureBuilder<void>(
                           future: _bootstrap,
                           builder: (context, snapshot) {

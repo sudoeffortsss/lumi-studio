@@ -165,5 +165,22 @@
 
   "settingsLanguageRow": "Idioma",
   "languageEyebrow": "IDIOMA",
-  "languageSystemDefault": "Predeterminado del sistema"
+  "languageSystemDefault": "Predeterminado del sistema",
+
+  "anatomyBrows": "Cejas",
+  "anatomyEyes": "Ojos",
+  "anatomyCheeks": "Mejillas",
+  "anatomyLips": "Labios",
+
+  "fullLookBeforeBadge": "ANTES",
+
+  "quizSliderStopLow": "Para nada yo",
+  "quizSliderStopHigh": "Exactamente yo",
+
+  "quizPrompt01": "Me gusta el maquillaje que hace una declaración. Un labio audaz, un ojo gráfico, un momento real.",
+  "quizPrompt02": "Bordes difuminados, glow dewy y acabados románticos son lo que más me identifica.",
+  "quizPrompt03": "Me inclino hacia acabados pulidos, intencionales, silenciosamente caros.",
+  "quizPrompt04": "Prefiero un maquillaje que nadie note. Como si solo me viera bien descansada.",
+  "quizPrompt05": "Me gusta un contorno definido, una ceja marcada y bordes nítidos y gráficos.",
+  "quizPrompt06": "Prefiero verme casual o un poco rompe-reglas que demasiado perfecta."
 }

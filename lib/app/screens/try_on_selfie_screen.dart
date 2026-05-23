@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -92,6 +91,23 @@ class TryOnSelfieScreen extends StatefulWidget {
     BuildContext context, {
     required String templateId,
   }) async {
+    // Atomic-purchase-flow guard (2026-05-18). If a PAYG floating
+    // window OR PaywallScreen is open right now, the user is mid-
+    // purchase. Silently ignore the tap — see EntitlementStore.
+    // isInPurchaseFlow doc for the full architecture rationale.
+    // This is the FIRST gate, before even the concurrency guard,
+    // because rapid taps during purchase are the exact scenario that
+    // previously caused PAYG window re-spawning and (suspected)
+    // accidental wrong-credit-grant.
+    final entitlementForGuard = EntitlementScope.of(context);
+    if (entitlementForGuard.isInPurchaseFlow) {
+      debugPrint(
+        'TryOnSelfieScreen.open: ignored (purchase flow active) '
+        'templateId=$templateId',
+      );
+      return;
+    }
+
     // Concurrency guard — see the comment on the `_openingTryOn` flag
     // declaration above. A double-tap on the Gallery tile during the
     // upcoming `await entitlement.refresh()` would otherwise queue
@@ -147,9 +163,42 @@ class TryOnSelfieScreen extends StatefulWidget {
     // so this single branch handles both PAYG-on and dormant states.
     // Any tier (weekly / monthly / yearly) — the window itself adapts
     // copy via entitlement.subscriptionPeriod.
-    if (reason == EntitlementReason.dailyCapHit ||
-        reason == EntitlementReason.periodCapHit) {
-      await CreditPackFloatingWindow.show(context, reason: reason);
+    //
+    // Race-condition guard 2026-05-18: also require
+    // `creditBalance == 0`. After a successful PAYG purchase
+    // `_creditBalance` is updated locally before the success returns,
+    // but the server-derived `reason` stays capHit until the next
+    // /api/entitlement call. Without this guard, a user who just
+    // bought credits and quickly taps another template gets the
+    // PAYG popup re-spawned. With creditBalance > 0 we trust the
+    // credits and let them proceed — /api/generate consumes one.
+    if ((reason == EntitlementReason.dailyCapHit ||
+            reason == EntitlementReason.periodCapHit) &&
+        entitlement.creditBalance == 0) {
+      // Atomic-purchase-flow continuation (2026-05-18). show() returns
+      // the outcome so we can preserve the user's original intent:
+      // they tapped Template X wanting to TryOn it, hit cap, bought
+      // credits — they should land in TryOn(X) viewfinder
+      // automatically, NOT be dropped back on Gallery to re-tap.
+      //
+      // Cancel / dialog close / failure → silent return to Gallery
+      // (no toast, no haptic) 2026-05-18.
+      final outcome = await CreditPackFloatingWindow.show(
+        context,
+        reason: reason,
+      );
+      if (!context.mounted) return;
+      if (outcome != null &&
+          outcome.kind == CreditPackPurchaseOutcomeKind.success) {
+        // Push the viewfinder for the originally-tapped template.
+        // Bypasses the cap-check that we just resolved (user now has
+        // credits, /api/generate will consume one).
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => TryOnSelfieScreen(templateId: templateId),
+          ),
+        );
+      }
       return;
     }
 
@@ -205,6 +254,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   File? _picked;
   bool _busy = false;
   bool _capturing = false;
+  bool _picking = false;
   String? _errorMessage;
 
   final ImagePicker _galleryPicker = ImagePicker();
@@ -288,9 +338,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // aware (force-syncs if RC SDK says pro but cached gate says paywall).
     if (await entitlement.confirmShouldShowPaywall()) {
       if (!mounted) return true;
+      // fullscreenDialog dropped 2026-05-18 — keeps right-edge swipe-
+      // back consistent with PaywallScreen.show paths. See paywall_screen.dart
+      // for the full rationale.
       navigator.pushReplacement(
         MaterialPageRoute(
-          fullscreenDialog: true,
           builder: (_) => PaywallScreen(
             restrictToTiers: entitlement.upgradeLadderTargets,
           ),
@@ -404,7 +456,8 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   }
 
   Future<void> _pickFromGallery() async {
-    if (_busy) return;
+    if (_busy || _picking) return;
+    _picking = true;
     try {
       final picked = await _galleryPicker.pickImage(
         source: ImageSource.gallery,
@@ -432,6 +485,8 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         () => _errorMessage =
             AppLocalizations.of(context)!.selfieErrorGalleryOpen,
       );
+    } finally {
+      _picking = false;
     }
   }
 
@@ -496,7 +551,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // consent for the rest of the session so the dialog doesn't
     // re-appear on every retry.
     final profileStore = ProfileScope.of(context);
-    if (!profileStore.aiConsentGivenInSession) {
+    if (!profileStore.aiConsentGiven) {
       final agreed = await AIConsentDialog.show(context);
       if (!mounted) return;
       if (!agreed) {
@@ -505,7 +560,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         setState(() => _busy = false);
         return;
       }
-      profileStore.recordAIConsentForSession();
+      // 2026-05-18: persisted once-per-user (SharedPreferences),
+      // not per-session. See ProfileStore.aiConsentGiven doc.
+      await profileStore.recordAIConsent();
     }
 
     final entitlement = EntitlementScope.of(context);
@@ -673,9 +730,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                           children: [
                             Text(
                               AppLocalizations.of(context)!.tryOnEyebrow,
-                              style: GoogleFonts.urbanist(
-                                fontSize: 36,
-                                fontWeight: FontWeight.w300,
+                              style: appText(
+                                36,
+                                FontWeight.w300,
                                 color: brand.inkSoft.withValues(alpha: 0.78),
                                 height: 1.1,
                                 letterSpacing: -0.4,
@@ -685,13 +742,14 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                             if (lookTitle.isNotEmpty)
                               Text(
                                 lookTitle,
-                                style: GoogleFonts.playfairDisplay(
+                                style: appText(
+                                  30,
+                                  FontWeight.w900,
+                                  fontFamily: fontPlayfair,
                                   color: Colors.black.withValues(alpha: 0.9),
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.w900,
-                                  fontStyle: FontStyle.italic,
                                   height: 1.15,
                                   letterSpacing: -0.4,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
                           ],

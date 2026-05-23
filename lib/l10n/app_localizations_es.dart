@@ -515,4 +515,49 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get resultCtaGetFullLook => 'Ver tu look completo';
+
+  @override
+  String get anatomyBrows => 'Cejas';
+
+  @override
+  String get anatomyEyes => 'Ojos';
+
+  @override
+  String get anatomyCheeks => 'Mejillas';
+
+  @override
+  String get anatomyLips => 'Labios';
+
+  @override
+  String get fullLookBeforeBadge => 'ANTES';
+
+  @override
+  String get quizSliderStopLow => 'Para nada yo';
+
+  @override
+  String get quizSliderStopHigh => 'Exactamente yo';
+
+  @override
+  String get quizPrompt01 =>
+      'Me gusta el maquillaje que hace una declaración. Un labio audaz, un ojo gráfico, un momento real.';
+
+  @override
+  String get quizPrompt02 =>
+      'Bordes difuminados, glow dewy y acabados románticos son lo que más me identifica.';
+
+  @override
+  String get quizPrompt03 =>
+      'Me inclino hacia acabados pulidos, intencionales, silenciosamente caros.';
+
+  @override
+  String get quizPrompt04 =>
+      'Prefiero un maquillaje que nadie note. Como si solo me viera bien descansada.';
+
+  @override
+  String get quizPrompt05 =>
+      'Me gusta un contorno definido, una ceja marcada y bordes nítidos y gráficos.';
+
+  @override
+  String get quizPrompt06 =>
+      'Prefiero verme casual o un poco rompe-reglas que demasiado perfecta.';
 }

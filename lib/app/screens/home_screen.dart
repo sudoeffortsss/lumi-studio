@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
@@ -67,6 +66,7 @@ class _HomeScreenState extends State<HomeScreen>
     _today ??= LookBundleScope.of(context).randomBundle();
     final today = _today;
 
+    final gutter = Responsive.gutter(context);
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,
@@ -83,32 +83,32 @@ class _HomeScreenState extends State<HomeScreen>
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                      AppSpace.xl,
+                      gutter,
                       MediaQuery.of(context).padding.top + AppSpace.md,
-                      AppSpace.xl,
+                      gutter,
                       0,
                     ),
                     child: _Header(displayName: profile.displayName),
                   ),
                 ),
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                      AppSpace.xl,
+                      gutter,
                       AppSpace.lg,
-                      AppSpace.xl,
+                      gutter,
                       0,
                     ),
-                    child: _BigHeadline(),
+                    child: const _BigHeadline(),
                   ),
                 ),
                 if (latest == null) ...[
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xl,
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
                         AppSpace.lg,
-                        AppSpace.xl,
+                        gutter,
                         AppSpace.md,
                       ),
                       child: _EmptyHero(onStart: () => _openQuiz(context)),
@@ -117,10 +117,10 @@ class _HomeScreenState extends State<HomeScreen>
                 ] else if (today != null) ...[
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xl,
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
                         AppSpace.lg,
-                        AppSpace.xl,
+                        gutter,
                         AppSpace.md,
                       ),
                       child:
@@ -249,6 +249,13 @@ class _Header extends StatelessWidget {
   /// what the deleted `_DevResetButton` did. Only ever called from
   /// the kDebugMode-gated double-tap on Lumi.
   void _devResetToOnboarding(BuildContext context) {
+    // resetLocal is now async (writes to SharedPreferences to clear
+    // the persisted AI consent flag). Fire-and-forget is fine here:
+    // navigator.pushAndRemoveUntil happens synchronously and the
+    // OnboardingNameScreen build doesn't depend on the cleared flag.
+    // The flag clear lands ~1ms later, before the user reaches the
+    // selfie screen via the onboarding flow.
+    // ignore: discarded_futures
     ProfileScope.of(context).resetLocal();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const OnboardingNameScreen()),
@@ -262,9 +269,9 @@ class _BigHeadline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = GoogleFonts.urbanist(
-      fontSize: 36,
-      fontWeight: FontWeight.w300,
+    final base = appText(
+      36,
+      FontWeight.w300,
       height: 1.1,
       letterSpacing: -0.4,
     );
@@ -345,13 +352,14 @@ class _TodaysLookCard extends StatelessWidget {
             Text(
               look.title,
               textAlign: TextAlign.center,
-              style: GoogleFonts.playfairDisplay(
+              style: appText(
+                40,
+                FontWeight.w900,
+                fontFamily: fontPlayfair,
                 color: brand.ink,
-                fontSize: 40,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
                 height: 1.05,
                 letterSpacing: -0.4,
+                fontStyle: FontStyle.italic,
               ),
             ),
             if (look.tagline.isNotEmpty) ...[
@@ -370,10 +378,19 @@ class _TodaysLookCard extends StatelessWidget {
               // Swatches bumped from 44 to 56 — the palette is one
               // of the card's two visual anchors (along with the
               // title); 44 was reading as decoration not content.
+              // Size goes through `Responsive.size` (2026-05-21)
+              // so it is exactly 56 on the iPhone-13 baseline and
+              // scales up on larger iPhones — keeping `spaceBetween`
+              // means the gaps scale by the same ratio rather than
+              // ballooning while the dots stay small.
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  for (final s in look.palette) PaletteDot(color: s.color),
+                  for (final s in look.palette)
+                    PaletteDot(
+                      color: s.color,
+                      size: Responsive.size(context, 56),
+                    ),
                 ],
               ),
             ],
@@ -395,11 +412,11 @@ class _TodaysLookCard extends StatelessWidget {
               children: [
                 Text(
                   AppLocalizations.of(context)!.homeTodaysEditCta,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
+                  style: appText(
+                    12,
+                    FontWeight.w700,
                     color: brand.ink.withValues(alpha: 0.78),
+                    letterSpacing: 0.6,
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -435,11 +452,12 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final gutter = Responsive.gutter(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.xl,
+      padding: EdgeInsets.fromLTRB(
+        gutter,
         AppSpace.lg,
-        AppSpace.xl,
+        gutter,
         AppSpace.sm,
       ),
       child: Row(
@@ -560,7 +578,9 @@ class _RecentCreationsStrip extends StatelessWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            padding: EdgeInsets.symmetric(
+              horizontal: Responsive.gutter(context),
+            ),
             itemCount: preview.length,
             separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
             itemBuilder: (context, i) => _CreationThumb(item: preview[i]),
@@ -724,7 +744,9 @@ class _ProductPicksStrip extends StatelessWidget {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
+            padding: EdgeInsets.symmetric(
+              horizontal: Responsive.gutter(context),
+            ),
             itemCount: recs.length,
             separatorBuilder: (_, _) => const SizedBox(width: AppSpace.sm),
             itemBuilder: (context, i) => _ProductCard(item: recs[i]),
@@ -845,11 +867,11 @@ class _ProductCardState extends State<_ProductCard> {
                   item.brand!.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 1.4,
+                  style: appText(
+                    9.5,
+                    FontWeight.w600,
                     color: brand.inkSoft,
+                    letterSpacing: 1.4,
                   ),
                 ),
               const SizedBox(height: 2),
@@ -857,11 +879,11 @@ class _ProductCardState extends State<_ProductCard> {
                 item.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.urbanist(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  height: 1.15,
+                style: appText(
+                  13,
+                  FontWeight.w600,
                   color: brand.ink,
+                  height: 1.15,
                 ),
               ),
               if (item.purchaseLink != null &&
@@ -869,9 +891,9 @@ class _ProductCardState extends State<_ProductCard> {
                 const SizedBox(height: AppSpace.xs),
                 Text(
                   AppLocalizations.of(context)!.homeShopArrow,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                  style: appText(
+                    11,
+                    FontWeight.w700,
                     color: brand.accent,
                     letterSpacing: 0.4,
                   ),

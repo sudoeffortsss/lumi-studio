@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -16,6 +15,8 @@ import '../models/persona_result.dart';
 import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
+import '../dev/panel_showcase.dart';
+import '../dev/screenshot_showcase.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/crown_icon.dart';
 import '../ui/dimension_rings.dart';
@@ -28,7 +29,7 @@ import '../ui/page_indicator.dart';
 import '../ui/pinned_image.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
-import 'legal_screen.dart';
+import '../services/legal_launcher.dart';
 import 'paywall_screen.dart';
 import 'try_on_selfie_screen.dart';
 
@@ -210,18 +211,6 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  void _openLegal(
-    BuildContext context, {
-    required String title,
-    required String asset,
-  }) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => LegalScreen(title: title, assetPath: asset),
-      ),
-    );
-  }
-
   /// Bottom-sheet settings menu — opened by the top-right glass
   /// cog. Deliberately a sheet (not a pushed screen) because the
   /// content is shallow: 3 rows that each navigate elsewhere or
@@ -277,12 +266,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                   label: AppLocalizations.of(context)!.legalTermsOfServiceTitle,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    _openLegal(
+                    LegalLauncher.open(
                       context,
-                      title: AppLocalizations.of(
-                        context,
-                      )!.legalTermsOfServiceTitle,
-                      asset: 'assets/legal/terms_of_service.txt',
+                      document: LegalDocument.terms,
                     );
                   },
                 ),
@@ -292,12 +278,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                   label: AppLocalizations.of(context)!.legalPrivacyPolicyTitle,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    _openLegal(
+                    LegalLauncher.open(
                       context,
-                      title: AppLocalizations.of(
-                        context,
-                      )!.legalPrivacyPolicyTitle,
-                      asset: 'assets/legal/privacy_policy.txt',
+                      document: LegalDocument.privacy,
                     );
                   },
                 ),
@@ -366,6 +349,29 @@ class _ProfileScreenState extends State<ProfileScreen>
                             reason: EntitlementReason.periodCapHit,
                           );
                         },
+                      ),
+                      _SettingsDivider(),
+                      // Screenshot Showcase entry — opens a list of 10
+                      // marketing-style App Store screenshot views.
+                      // Run on the iPhone 14 Pro Max simulator, tap
+                      // through each, Cmd+S captures. See
+                      // lib/app/dev/screenshot_showcase.dart for
+                      // architecture + slot definitions. Tree-shaken
+                      // in release builds.
+                      ScreenshotShowcaseEntry(
+                        onBeforeNavigate: () =>
+                            Navigator.of(sheetCtx).pop(),
+                      ),
+                      _SettingsDivider(),
+                      // Panel Showcase — stacks the 5 FullLookScreen
+                      // bottom panels (one per dimension→template
+                      // mapping) so one pass can be screenshotted and sliced
+                      // into per-template PNGs for the
+                      // App Preview video builder. See
+                      // lib/app/dev/panel_showcase.dart.
+                      PanelShowcaseEntry(
+                        onBeforeNavigate: () =>
+                            Navigator.of(sheetCtx).pop(),
                       ),
                     ],
                   ),
@@ -495,10 +501,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                 // Support email kept verbatim — brand contact info, not
                 // user-facing prose. Translators leave as-is.
                 Text(
-                  'customer@lumi-studio.app',
-                  style: GoogleFonts.urbanist(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                  'customer@lumistudio.live',
+                  style: appText(
+                    16,
+                    FontWeight.w600,
                     color: brand.accentHi,
                     letterSpacing: 0.2,
                   ),
@@ -705,13 +711,14 @@ class _IdentityBlockState extends State<_IdentityBlock> {
             maxLines: 1,
             softWrap: false,
             textAlign: TextAlign.center,
-            style: GoogleFonts.playfairDisplay(
+            style: appText(
+              32,
+              FontWeight.w900,
+              fontFamily: fontPlayfair,
               color: brand.ink,
-              fontSize: 32,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
               height: 1.05,
               letterSpacing: -0.4,
+              fontStyle: FontStyle.italic,
             ),
           ),
         ),
@@ -853,11 +860,13 @@ class _AboutYouCard extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
           Text(
             about,
-            style: GoogleFonts.lora(
+            style: appText(
+              14,
+              FontWeight.w400,
+              fontFamily: fontLora,
               color: brand.ink,
-              fontSize: 14,
-              fontStyle: FontStyle.italic,
               height: 1.55,
+              fontStyle: FontStyle.italic,
             ),
           ),
         ],
@@ -921,9 +930,9 @@ class _SettingsRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                  style: appText(
+                    14,
+                    FontWeight.w500,
                     color: brand.ink,
                   ),
                 ),
@@ -968,9 +977,9 @@ class _LanguageRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                  style: appText(
+                    14,
+                    FontWeight.w500,
                     color: brand.ink,
                   ),
                 ),
@@ -1189,13 +1198,14 @@ class _PersonaCard extends StatelessWidget {
                               bundle.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.playfairDisplay(
+                              style: appText(
+                                17,
+                                FontWeight.w900,
+                                fontFamily: fontPlayfair,
                                 color: brand.ink,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w900,
-                                fontStyle: FontStyle.italic,
                                 height: 1.05,
                                 letterSpacing: -0.3,
+                                fontStyle: FontStyle.italic,
                               ),
                             ),
                             const SizedBox(height: AppSpace.xxs),
@@ -1270,13 +1280,14 @@ class _PersonaDetailSheet extends StatelessWidget {
                   ),
                 Text(
                   bundle.title,
-                  style: GoogleFonts.playfairDisplay(
+                  style: appText(
+                    32,
+                    FontWeight.w900,
+                    fontFamily: fontPlayfair,
                     color: brand.ink,
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    fontStyle: FontStyle.italic,
                     height: 1.05,
                     letterSpacing: -0.4,
+                    fontStyle: FontStyle.italic,
                   ),
                 ),
                 const SizedBox(height: AppSpace.xs),
@@ -1290,11 +1301,13 @@ class _PersonaDetailSheet extends StatelessWidget {
                 const SizedBox(height: AppSpace.lg),
                 Text(
                   bundle.aboutYou,
-                  style: GoogleFonts.lora(
+                  style: appText(
+                    14,
+                    FontWeight.w400,
+                    fontFamily: fontLora,
                     color: brand.ink,
-                    fontSize: 14,
-                    fontStyle: FontStyle.italic,
                     height: 1.55,
+                    fontStyle: FontStyle.italic,
                   ),
                 ),
                 if (looks.isNotEmpty) ...[
@@ -1386,10 +1399,28 @@ class _PersonaLookTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        // Pop the persona bottom-sheet first, then route via the
-        // entitlement-gated open helper so trial-exhausted users see
-        // the paywall instead of a flash of the camera screen.
-        Navigator.of(context).pop();
+        // Do NOT pop the persona bottom-sheet before calling open().
+        //
+        // Previous version (2026-05-04 → 2026-05-17): popped first,
+        // then called TryOnSelfieScreen.open(context, ...). The pop
+        // detached the sheet's BuildContext → inside open() the
+        // `if (!context.mounted) return;` guard tripped AFTER the
+        // 800ms entitlement.refresh() await → cap-hit handling,
+        // paywall routing, and CreditPackFloatingWindow never fired
+        // from this tap surface. Other tap surfaces (Home, Gallery)
+        // worked because they didn't pop anything before calling
+        // open(). Caught 2026-05-17: hit cap, tapped persona
+        // template, nothing happened.
+        //
+        // Fix: just don't pop the sheet. open() does its own routing
+        // (TryOn push / PaywallScreen / CreditPackFloatingWindow).
+        // The sheet stays visible underneath; for full-screen routes
+        // (TryOn, Paywall) the new screen covers it cleanly; for the
+        // dialog (floating window), the dialog scrim dims it which
+        // reads as "the sheet is paused behind this question." When
+        // the user dismisses the dialog or backs out of TryOn, the
+        // sheet is still there. User closes it manually with the
+        // sheet's own drag handle / outside-tap.
         TryOnSelfieScreen.open(context, templateId: look.id);
       },
       behavior: HitTestBehavior.opaque,
@@ -1427,12 +1458,13 @@ class _PersonaLookTile extends StatelessWidget {
                   look.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.playfairDisplay(
+                  style: appText(
+                    16,
+                    FontWeight.w900,
+                    fontFamily: fontPlayfair,
                     color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                    fontStyle: FontStyle.italic,
                     letterSpacing: -0.2,
+                    fontStyle: FontStyle.italic,
                   ),
                 ),
               ),

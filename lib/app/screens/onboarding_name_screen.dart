@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../state/profile_store.dart';
@@ -148,9 +147,9 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
                   // reading as one spoken phrase, not a logo + label.
                   Text.rich(
                     TextSpan(
-                      style: GoogleFonts.urbanist(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w300,
+                      style: appText(
+                        30,
+                        FontWeight.w300,
                         color: brand.ink,
                         height: 1.1,
                         letterSpacing: -0.4,
@@ -176,14 +175,31 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
                       ],
                     ),
                   ),
-                  Text(
-                    AppLocalizations.of(context)!.onboardingNameQuestion,
-                    style: GoogleFonts.urbanist(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w300,
-                      color: brand.ink,
-                      height: 1.15,
-                      letterSpacing: -0.4,
+                  // Byte-identical widget structure to the greeting
+                  // line above (Text.rich → TextSpan style on the
+                  // container + text in a child span). A plain `Text`
+                  // here rendered the variable-font weight slightly
+                  // heavier than the Text.rich greeting on a real
+                  // iPhone — an iOS-engine quirk in the plain-Text
+                  // render path that style tweaks alone can't equalise
+                  // (2026-05-21). Matching the structure makes
+                  // the two lines render at an identical w300.
+                  Text.rich(
+                    TextSpan(
+                      style: appText(
+                        30,
+                        FontWeight.w300,
+                        color: brand.ink,
+                        height: 1.15,
+                        letterSpacing: -0.4,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: AppLocalizations.of(
+                            context,
+                          )!.onboardingNameQuestion,
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: AppSpace.xl),
@@ -259,18 +275,18 @@ class _GlassPillInput extends StatelessWidget {
             onSubmitted: onSubmitted,
             maxLength: 40,
             cursorColor: brand.accentHi,
-            style: GoogleFonts.urbanist(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+            style: appText(
+              16,
+              FontWeight.w600,
               color: brand.ink,
               height: 1.2,
             ),
             decoration: InputDecoration(
               isCollapsed: true,
               hintText: AppLocalizations.of(context)!.onboardingNamePlaceholder,
-              hintStyle: GoogleFonts.urbanist(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
+              hintStyle: appText(
+                16,
+                FontWeight.w500,
                 color: brand.inkSoft.withValues(alpha: 0.55),
               ),
               border: InputBorder.none,

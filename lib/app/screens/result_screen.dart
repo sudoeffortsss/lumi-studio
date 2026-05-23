@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/archetype_repository.dart';
 import '../data/look_bundle_repository.dart';
@@ -269,11 +268,13 @@ class _ResultScreenState extends State<ResultScreen> {
                                 aboutYou,
                                 maxLines: 6,
                                 overflow: TextOverflow.fade,
-                                style: GoogleFonts.lora(
+                                style: appText(
+                                  14,
+                                  FontWeight.w400,
+                                  fontFamily: fontLora,
                                   color: brand.ink,
-                                  fontSize: 14,
-                                  fontStyle: FontStyle.italic,
                                   height: 1.55,
+                                  fontStyle: FontStyle.italic,
                                 ),
                               ),
                             ],
@@ -304,10 +305,10 @@ class _ResultScreenState extends State<ResultScreen> {
                           ),
                           child: Text(
                             AppLocalizations.of(context)!.resultCtaMaybeLater,
-                            style: GoogleFonts.urbanist(
+                            style: appText(
+                              13,
+                              FontWeight.w500,
                               color: brand.inkSoft,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
                               letterSpacing: 0.2,
                             ),
                           ),
@@ -327,9 +328,9 @@ class _ResultScreenState extends State<ResultScreen> {
                                 AppLocalizations.of(
                                   context,
                                 )!.resultCtaGetFullLook,
-                                style: GoogleFonts.urbanist(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
+                                style: appText(
+                                  14,
+                                  FontWeight.w500,
                                   color: brand.ink,
                                   letterSpacing: 0.2,
                                 ),
@@ -397,13 +398,14 @@ class _Hero extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               textAlign: TextAlign.center,
-              style: GoogleFonts.playfairDisplay(
+              style: appText(
+                44,
+                FontWeight.w900,
+                fontFamily: fontPlayfair,
                 color: brand.ink,
-                fontSize: 44,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
                 height: 1.05,
                 letterSpacing: -0.5,
+                fontStyle: FontStyle.italic,
               ),
             ),
           ),

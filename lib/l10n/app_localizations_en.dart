@@ -508,4 +508,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resultCtaGetFullLook => 'Get your full look';
+
+  @override
+  String get anatomyBrows => 'Brows';
+
+  @override
+  String get anatomyEyes => 'Eyes';
+
+  @override
+  String get anatomyCheeks => 'Cheeks';
+
+  @override
+  String get anatomyLips => 'Lips';
+
+  @override
+  String get fullLookBeforeBadge => 'BEFORE';
+
+  @override
+  String get quizSliderStopLow => 'Not me at all';
+
+  @override
+  String get quizSliderStopHigh => 'Exactly me';
+
+  @override
+  String get quizPrompt01 =>
+      'I like makeup that makes a statement. A bold lip, a graphic eye, a real moment.';
+
+  @override
+  String get quizPrompt02 =>
+      'Blurred edges, dewy glow, and romantic finishes feel the most like me.';
+
+  @override
+  String get quizPrompt03 =>
+      'I gravitate toward polished, intentional, quietly expensive finishes.';
+
+  @override
+  String get quizPrompt04 =>
+      'I prefer makeup nobody notices. Like I just happen to look well-rested.';
+
+  @override
+  String get quizPrompt05 =>
+      'I like a sharp contour, a defined brow, and crisp, graphic edges.';
+
+  @override
+  String get quizPrompt06 =>
+      'I would rather look undone or a little rule-breaking than too perfect.';
 }

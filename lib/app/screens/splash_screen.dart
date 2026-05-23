@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../state/profile_store.dart';
 import '../ui/lumi.dart';
 import '../ui/tokens.dart';
@@ -80,9 +79,9 @@ class _SplashScreenState extends State<SplashScreen> {
             Center(
               child: Text.rich(
                 TextSpan(
-                  style: GoogleFonts.urbanist(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w300,
+                  style: appText(
+                    34,
+                    FontWeight.w300,
                     color: brand.ink,
                     height: 1.1,
                     letterSpacing: -0.4,

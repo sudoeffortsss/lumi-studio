@@ -32,6 +32,18 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!--
+		Export Compliance (2026-05-18).
+		Lumi uses only iOS-provided standard encryption (HTTPS via NSURLSession,
+		StoreKit, Keychain, Supabase JWT). No proprietary or non-standard
+		crypto algorithms. Qualifies as exempt under Apple's export
+		compliance rules. Setting this flag = false stops ASC from
+		asking the encryption question on every TestFlight upload AND
+		means no encryption documentation needs to be uploaded.
+		Ref: https://developer.apple.com/documentation/security/complying_with_encryption_export_regulations
+	-->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

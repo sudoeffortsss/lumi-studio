@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
@@ -187,15 +186,16 @@ class _LookCell extends StatelessWidget {
                 look.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.playfairDisplay(
+                style: appText(
+                  18,
+                  FontWeight.w900,
+                  fontFamily: fontPlayfair,
                   // Slightly veiled white — recedes into the photo
                   // instead of asserting itself like a caption block.
                   color: Colors.white.withValues(alpha: 0.82),
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  fontStyle: FontStyle.italic,
                   height: 1.05,
                   letterSpacing: -0.2,
+                  fontStyle: FontStyle.italic,
                 ),
               ),
             ),

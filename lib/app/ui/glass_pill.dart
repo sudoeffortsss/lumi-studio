@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'glass_panel.dart';
 import 'tokens.dart';
@@ -69,12 +68,12 @@ class GlassPill extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    style: GoogleFonts.urbanist(
-                      fontSize: 14,
+                    style: appText(
+                      14,
                       // w800 (heavy) for the bold-white look — w900
                       // is too thick at 14pt and the glyphs blob
                       // together; w800 reads as "bold" cleanly.
-                      fontWeight: FontWeight.w800,
+                      FontWeight.w800,
                       color: Colors.white,
                       letterSpacing: 0.2,
                     ),

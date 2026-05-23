@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -271,13 +270,24 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       final reason = EntitlementReason.fromString(job.paywallReason);
       final period = entitlement.subscriptionPeriod;
 
-      if (reason == EntitlementReason.dailyCapHit ||
-          reason == EntitlementReason.periodCapHit) {
+      if ((reason == EntitlementReason.dailyCapHit ||
+              reason == EntitlementReason.periodCapHit) &&
+          entitlement.creditBalance == 0) {
         // V1.0.1: PAYG floating window for any cap-hit on subscriber
         // (any tier). The window's show() falls back to the legacy
         // snackbar / upgrade-ladder paywall flow when the credit pack
         // Offering isn't loaded yet (Apple IAP review pending), so
         // this single branch handles both PAYG-on and dormant states.
+        //
+        // Race-condition guard 2026-05-18: also require
+        // `creditBalance == 0`. After a successful PAYG purchase
+        // `_creditBalance` is updated locally before the success
+        // returns, but the server-derived `reason` field stays
+        // capHit until the next /api/entitlement call. Without this
+        // guard, a user who just bought credits and quickly taps
+        // another template gets the PAYG popup re-spawned. With
+        // creditBalance > 0 we trust the credits and let them
+        // proceed — /api/generate consumes a credit.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           CreditPackFloatingWindow.show(context, reason: reason);
@@ -886,7 +896,7 @@ class _BeforeBadge extends StatelessWidget {
         boxShadow: const [AppShadow.soft],
       ),
       child: Text(
-        'BEFORE',
+        AppLocalizations.of(context)!.fullLookBeforeBadge,
         style: AppText.eyebrow().copyWith(letterSpacing: 3.0),
       ),
     );
@@ -1158,7 +1168,7 @@ class _ShimmerPlaceholder extends StatelessWidget {
                     color: brand.accent,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                  ),
+                  ).vf,
                 ),
               ],
             ],
@@ -1565,7 +1575,12 @@ class _PanelHeader extends StatelessWidget {
           _onDragEnd(details.velocity.pixelsPerSecond.dy),
       onVerticalDragCancel: () => _onDragEnd(0),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpace.md,
+          AppSpace.sm,
+          AppSpace.md,
+          0,
+        ),
         child: SizedBox(
           height: 44,
           child: Row(
@@ -1641,11 +1656,11 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text.toUpperCase(),
-      style: GoogleFonts.urbanist(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 2.0,
+      style: appText(
+        13,
+        FontWeight.w600,
         color: Colors.white.withValues(alpha: 0.68),
+        letterSpacing: 2.0,
       ),
     );
   }
@@ -1698,20 +1713,26 @@ class _PaletteSection extends StatelessWidget {
           AppLocalizations.of(context)!.fullLookSignaturePalette,
         ),
         const SizedBox(height: AppSpace.md),
+        // Palette row (2026-05-21). Was a hard `size: 64` — on a
+        // wider screen the dots stayed 64 px while the `spaceBetween`
+        // gaps ballooned, so the row read as "small dots, marooned".
+        // Now the dot diameter goes through `Responsive.size`, so it
+        // is exactly 64 on the iPhone-13 baseline (design unchanged)
+        // and scales up proportionally toward Pro Max. `spaceBetween`
+        // is kept: with the dot scaling, the gaps scale by the same
+        // ratio instead of absorbing all the slack.
         Row(
           // Top-align the swatch columns so every color circle lands
           // on the same Y baseline regardless of how many lines its
-          // label wraps to. With `start`, circles stay locked at the
-          // top edge and any longer captions extend further down into
-          // the gap.
+          // label wraps to.
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             for (final s in ordered)
               PaletteDot(
                 color: s.color,
-                size: 64,
-                name: s.name,
+                size: Responsive.size(context, 64),
+                name: _localizedAnatomyLabel(context, s.name),
                 onDarkBackdrop: true,
                 onTap: onAnatomyTap == null
                     ? null
@@ -1764,7 +1785,12 @@ class _FocusSection extends StatelessWidget {
       if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
       final row = applicationSteps[indices[i]];
       rows.add(
-        _FocusRow(icon: row.icon, label: row.label, detail: row.instruction),
+        _FocusRow(
+          icon: row.icon,
+          label: _localizedAnatomyLabel(context, row.label),
+          internalLabelKey: row.label,
+          detail: row.instruction,
+        ),
       );
     }
     return Column(
@@ -1782,11 +1808,25 @@ class _FocusSection extends StatelessWidget {
 
 class _FocusRow extends StatelessWidget {
   final IconData icon;
+
+  /// The display label shown in the row eyebrow — locale-aware
+  /// (e.g. "Brows" in en, "Cejas" in es). Resolved by the parent via
+  /// `_localizedAnatomyLabel(context, key)` so that this widget never
+  /// needs to know about l10n.
   final String label;
+
+  /// The internal anatomy key in canonical English form ('Brows' /
+  /// 'Eyes' / 'Cheeks' / 'Lips'). Used by `_anatomyIcon()` for the
+  /// Material Symbols lookup — that lookup must remain keyed on the
+  /// English form even when `label` displays a translated string.
+  /// Falls back to `label` if the parent didn't supply this (legacy
+  /// call sites where label was always English).
+  final String? internalLabelKey;
   final String detail;
   const _FocusRow({
     required this.icon,
     required this.label,
+    this.internalLabelKey,
     required this.detail,
   });
 
@@ -1813,13 +1853,21 @@ class _FocusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedIcon = _anatomyIcon(label, icon);
+    // Icon lookup keys on the canonical English form. If parent passed
+    // a separate internalLabelKey use that; otherwise fall back to
+    // label (covers legacy call sites where label was always English).
+    final resolvedIcon = _anatomyIcon(internalLabelKey ?? label, icon);
+    // Icon circle scales with screen width so it stays in proportion
+    // with the (textScaler-scaled) instruction text beside it. Without
+    // this the circle stayed 36 px while the copy grew on Pro Max,
+    // leaving the glyph looking undersized next to its own label.
+    final iconCircle = Responsive.size(context, 36);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 36,
-          height: 36,
+          width: iconCircle,
+          height: iconCircle,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: Colors.white.withValues(alpha: 0.16),
@@ -1829,34 +1877,39 @@ class _FocusRow extends StatelessWidget {
             ),
           ),
           alignment: Alignment.center,
-          child: Icon(resolvedIcon, color: Colors.white, size: 18),
+          child: Icon(
+            resolvedIcon,
+            color: Colors.white,
+            size: Responsive.size(context, 18),
+          ),
         ),
         const SizedBox(width: AppSpace.md),
         Expanded(
           child: RichText(
             text: TextSpan(
-              style: GoogleFonts.urbanist(
-                fontSize: 15,
+              style: appText(
+                17,
+                FontWeight.w400,
                 color: Colors.white,
                 height: 1.3,
               ),
               children: [
                 TextSpan(
                   text: '$label  ',
-                  style: GoogleFonts.urbanist(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 1.4,
+                  style: appText(
+                    15,
+                    FontWeight.w500,
                     color: Colors.white.withValues(alpha: 0.62),
+                    letterSpacing: 1.4,
                   ),
                 ),
                 TextSpan(
                   text: detail,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w500,
-                    height: 1.35,
+                  style: appText(
+                    16.5,
+                    FontWeight.w500,
                     color: Colors.white,
+                    height: 1.35,
                   ),
                 ),
               ],
@@ -1871,6 +1924,34 @@ class _FocusRow extends StatelessWidget {
 /// Top-down anatomy order — drives both the Palette row and the four
 /// Shop sub-sections so all visual ordering reads "forehead → mouth".
 const List<String> _kAnatomyOrder = ['Brows', 'Eyes', 'Cheeks', 'Lips'];
+
+/// Render-time mapping from internal English anatomy key ('Brows' /
+/// 'Eyes' / 'Cheeks' / 'Lips') to the active locale's display label.
+///
+/// **Why this exists:** the English strings double as code-side anchor
+/// keys (`_anatomyAnchors`, `_anatomyRank`, `_anatomyIcon` lookups all
+/// match against the lowercased English form). Renaming them in DB or
+/// the const list would orphan those lookups. The right fix is to keep
+/// the keys English everywhere internal and translate only at render.
+///
+/// Used by `_PaletteSection`, `_FocusRow`, and `_AnatomyAlternativesGroup`.
+/// Anything outside the 4-anatomy vocabulary passes through unchanged
+/// (defensive — should never happen given curated JSON).
+String _localizedAnatomyLabel(BuildContext context, String key) {
+  final l = AppLocalizations.of(context)!;
+  switch (key.trim().toLowerCase()) {
+    case 'brows':
+      return l.anatomyBrows;
+    case 'eyes':
+      return l.anatomyEyes;
+    case 'cheeks':
+      return l.anatomyCheeks;
+    case 'lips':
+      return l.anatomyLips;
+    default:
+      return key;
+  }
+}
 
 /// §3 — Shop the Vibe. Walks the look's palette in Brows → Eyes →
 /// Cheeks → Lips order; for every anatomy whose swatch carries
@@ -1949,12 +2030,12 @@ class _AnatomyAlternativesGroup extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          anatomy.toUpperCase(),
-          style: GoogleFonts.urbanist(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2.4,
+          _localizedAnatomyLabel(context, anatomy).toUpperCase(),
+          style: appText(
+            13,
+            FontWeight.w700,
             color: Colors.white.withValues(alpha: 0.92),
+            letterSpacing: 2.4,
           ),
         ),
         const SizedBox(height: AppSpace.sm),
@@ -2089,11 +2170,11 @@ class _AlternativeCardState extends State<_AlternativeCard> {
                 widget.item.brand.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.urbanist(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.4,
+                style: appText(
+                  11,
+                  FontWeight.w600,
                   color: Colors.white.withValues(alpha: 0.68),
+                  letterSpacing: 1.4,
                 ),
               ),
             const SizedBox(height: 2),
@@ -2102,11 +2183,11 @@ class _AlternativeCardState extends State<_AlternativeCard> {
             // Espresso Brown"). No maxLines cap; let it wrap freely.
             Text(
               widget.item.shadeName,
-              style: GoogleFonts.urbanist(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                height: 1.15,
+              style: appText(
+                15,
+                FontWeight.w600,
                 color: Colors.white,
+                height: 1.15,
               ),
             ),
             // Push the Shop CTA to the bottom-right corner of the card
@@ -2120,15 +2201,91 @@ class _AlternativeCardState extends State<_AlternativeCard> {
               alignment: Alignment.centerRight,
               child: Text(
                 AppLocalizations.of(context)!.homeShopArrow,
-                style: GoogleFonts.urbanist(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                style: appText(
+                  13,
+                  FontWeight.w700,
                   color: brand.accentHi,
                   letterSpacing: 0.4,
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Production panel chrome (frosted glass + rim painter + black gradient
+/// + the three content sections) lifted out as a public widget so the
+/// dev-only PanelShowcase can render it without spinning up a
+/// `DraggableScrollableSheet` / Compare-Save-Share header.
+///
+/// The chrome here is byte-identical to `_BottomPanel.build` — same
+/// 28 px top radius, same `BackdropFilter` sigma, same
+/// `_PanelTopEdgePainter`, same `LinearGradient(0.18 → 0.32)`. The
+/// internal layout swaps the panel header for a plain Column and the
+/// `Expanded(ListView)` for a flow-sized Column, so the widget reports
+/// its natural intrinsic height to its parent. This is the only
+/// deliberate divergence — production stays exactly as it was.
+///
+/// Used by `lib/app/dev/panel_showcase.dart` to stack all five panels
+/// into one long scrollable page; that page is screenshotted and each
+/// panel sliced out as a PNG for the App Preview video builder.
+class FullLookPanelContent extends StatelessWidget {
+  final LookBundle look;
+
+  /// Bottom padding inside the panel content. Defaults to a generous
+  /// gap so the last product chip doesn't kiss the panel's bottom edge
+  /// when the panel is rendered standalone (no safe-area bottom inset
+  /// to inherit from).
+  final double bottomPadding;
+
+  const FullLookPanelContent({
+    super.key,
+    required this.look,
+    this.bottomPadding = AppSpace.xl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: CustomPaint(
+          foregroundPainter: const _PanelTopEdgePainter(radius: 28),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.18),
+                  Colors.black.withValues(alpha: 0.32),
+                ],
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.lg,
+                AppSpace.lg, // top — replaces the panel header's drag pill gap
+                AppSpace.lg,
+                bottomPadding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _PaletteSection(palette: look.palette),
+                  const SizedBox(height: AppSpace.xl),
+                  _FocusSection(applicationSteps: look.applicationSteps),
+                  const SizedBox(height: AppSpace.xl),
+                  _ShopSection(look: look),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

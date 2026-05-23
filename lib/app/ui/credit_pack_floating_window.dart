@@ -86,9 +86,37 @@ class CreditPackFloatingWindow {
     'tm_credits_50_999': '\$9.99',
   };
 
-  /// Open the window. If the credit pack Offering isn't yet available
-  /// (Apple IAP review pending), falls back to legacy cap-hit behavior.
-  static Future<void> show(
+  /// Open the window. Returns the purchase outcome so callers can
+  /// continue the user's original intent (e.g. push TryOn viewfinder
+  /// on success). Returns `null` if the offering wasn't available
+  /// (fell back to legacy) or the user closed the dialog without
+  /// completing a purchase.
+  ///
+  /// **Atomic purchase flow (2026-05-18 v2):**
+  ///   - Pre-Continue (window open, user hasn't committed yet): NO
+  ///     global lock. User can dismiss via back chip OR system back
+  ///     gesture (PopScope.canPop binds to !_purchasing). Tapping
+  ///     templates behind the dialog is already blocked by Flutter's
+  ///     ModalBarrier absorbing touches.
+  ///   - Post-Continue (user tapped purchase): `_CreditPackDialog.
+  ///     _purchase()` engages `entitlement.beginPurchaseFlow()` and
+  ///     sets `_purchasing = true`, which flips canPop → false and
+  ///     disables the back chip. Lock auto-releases in `_purchase()`'s
+  ///     finally, regardless of success / cancel / failure.
+  ///
+  /// This is what prevents the race conditions observed 2026-05-18:
+  ///   - PAYG popup re-spawning mid-purchase from rapid template taps
+  ///     (fixed by isInPurchaseFlow guard in TryOnSelfieScreen.open)
+  ///   - "Stuck — back button doesn't work" from over-eager modal lock
+  ///     (fixed by canPop binding to !_purchasing instead of false)
+  ///
+  /// `barrierDismissible: false` is set at the showDialog level to
+  /// prevent accidental dismiss from a tap outside the dialog edges;
+  /// the explicit back chip remains the documented exit path.
+  ///
+  /// If the credit pack Offering isn't yet available (Apple IAP
+  /// review pending), falls back to legacy cap-hit behavior.
+  static Future<CreditPackPurchaseOutcome?> show(
     BuildContext context, {
     required EntitlementReason reason,
   }) async {
@@ -103,7 +131,7 @@ class CreditPackFloatingWindow {
     // (~200ms) but eliminates the "I added a product to ASC 10 min ago
     // and it's still missing from the floating window" bug class.
     await subscription.loadOfferings();
-    if (!context.mounted) return;
+    if (!context.mounted) return null;
     final offering = subscription.creditPackOffering;
     if (offering == null || offering.availablePackages.isEmpty) {
       debugPrint(
@@ -111,7 +139,7 @@ class CreditPackFloatingWindow {
         'falling back to legacy. offering=$offering',
       );
       _showLegacyFallback(context, reason, entitlement);
-      return;
+      return null;
     }
 
     // Log what RC actually returned via Offering. Diagnoses "I only
@@ -197,18 +225,38 @@ class CreditPackFloatingWindow {
     }
     if (tiles.isEmpty) {
       _showLegacyFallback(context, reason, entitlement);
-      return;
+      return null;
     }
 
-    await showDialog<void>(
+    // NOTE 2026-05-18 (revision): the global isInPurchaseFlow
+    // lock used to wrap this entire showDialog call, but that locked
+    // the dialog from the moment it opened. Reported: cap-hit
+    // window pops, user wants to back out, but back chip and system
+    // back gesture all do nothing. Root cause: PopScope(canPop:false)
+    // blocks Navigator.maybePop, and lock-from-open is too eager.
+    //
+    // New design: the lock engages only when the user commits to a
+    // purchase (taps Continue → enters _purchase()). Window-open to
+    // pre-Continue is fully dismissible via the back chip OR system
+    // back gesture (canPop=true via PopScope binding to !_purchasing).
+    // Rapid template taps during the open-pre-Continue window are
+    // already blocked by Flutter's ModalBarrier absorbing touches —
+    // tap-throughs only become possible during Apple-sheet ↔ dialog-
+    // dismiss transitions, which is exactly when _purchasing=true
+    // engages the lock.
+    final outcome = await showDialog<CreditPackPurchaseOutcome>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.42),
-      barrierDismissible: true,
+      // barrierDismissible: false stays — prevents accidental dismiss
+      // from a tap outside the dialog edges. Explicit back chip is
+      // the documented exit path.
+      barrierDismissible: false,
       builder: (ctx) => _CreditPackDialog(
         reason: reason,
         tiles: tiles,
       ),
     );
+    return outcome;
   }
 
   /// **DevOnly — for ASC IAP review screenshots.** Renders the dialog
@@ -227,10 +275,15 @@ class CreditPackFloatingWindow {
         ),
     ];
 
-    await showDialog<void>(
+    // showMock is DevOnly (Profile → Preview PAYG window) and never
+    // triggers a real purchase, so we don't engage beginPurchaseFlow
+    // here — but barrierDismissible stays false for visual parity
+    // with the real dialog (the ASC review screenshot should reflect
+    // the actual modal behavior).
+    await showDialog<CreditPackPurchaseOutcome>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.42),
-      barrierDismissible: true,
+      barrierDismissible: false,
       builder: (ctx) => _CreditPackDialog(
         reason: reason,
         tiles: tiles,
@@ -356,46 +409,93 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
     // an ASC screenshot can be taken without triggering RC.
     if (tile.isMock) return;
 
+    final entitlement = EntitlementScope.of(context);
     final package = tile.package!;
+
+    // Engage the atomic-purchase-flow lock NOW (2026-05-18 v2).
+    // From this moment forward:
+    //   - Other template-tap entry points (Gallery / Home / Recent
+    //     Creations) silently no-op via `isInPurchaseFlow` guard.
+    //   - PopScope flips canPop → false (binds to _purchasing flag
+    //     via setState below) → system back / edge-swipe blocked.
+    //   - In-dialog back chip self-disables via `enabled: !_purchasing`.
+    // Lock releases in finally regardless of success / cancel / failure.
+    entitlement.beginPurchaseFlow();
     setState(() {
       _purchasing = true;
       _errorMessage = null;
     });
 
-    final entitlement = EntitlementScope.of(context);
-    final l10n = AppLocalizations.of(context);
-    final navigator = Navigator.of(context);
+    try {
+      final l10n = AppLocalizations.of(context);
+      final navigator = Navigator.of(context);
 
-    final outcome = await entitlement.purchaseCreditPack(package);
-    if (!mounted) return;
+      // Debug log — full purchase chain trace. Added 2026-05-18 after
+      // a reported 50-credits-selected-but-only-5-granted incident.
+      // The log triangulates which layer disagrees:
+      //   - selectedProductId  : what the user SEES selected
+      //   - tilePackageId      : the RC Package the tile points to
+      //   - appleResultProdId  : what Apple actually charged for
+      //   - backendCreditsResp : what server granted
+      debugPrint(
+        '[PAYG._purchase] BEGIN '
+        'selectedProductId=$_selectedProductId '
+        'tilePackageId=${package.identifier} '
+        'tileProductId=${package.storeProduct.identifier}',
+      );
 
-    switch (outcome.kind) {
-      case CreditPackPurchaseOutcomeKind.success:
-        navigator.pop();
-        if (l10n != null) {
-          final credits =
-              CreditPackFloatingWindow.creditsByProductId[tile.productId];
-          LumiNotifications.show(
-            context,
-            credits != null
-                ? l10n.creditPackPurchaseSuccess(credits)
-                : l10n.creditPackPurchaseSuccessGeneric,
-            tone: LumiCapsuleTone.success,
-            icon: Icons.check_circle_outline,
-            duration: const Duration(seconds: 3),
-          );
-        }
-        return;
-      case CreditPackPurchaseOutcomeKind.cancelled:
-        setState(() => _purchasing = false);
-        return;
-      case CreditPackPurchaseOutcomeKind.failure:
-        setState(() {
-          _purchasing = false;
-          _errorMessage = outcome.errorMessage ??
-              (l10n?.creditPackPurchaseError ?? 'Purchase failed');
-        });
-        return;
+      final outcome = await entitlement.purchaseCreditPack(package);
+      if (!mounted) return;
+
+      debugPrint(
+        '[PAYG._purchase] OUTCOME '
+        'kind=${outcome.kind} '
+        'appleResultProductId=${outcome.productId} '
+        'newBalance=${outcome.newBalance} '
+        'error=${outcome.errorMessage}',
+      );
+
+      switch (outcome.kind) {
+        case CreditPackPurchaseOutcomeKind.success:
+          // Pop with the outcome so the caller (e.g.
+          // TryOnSelfieScreen.open) can decide whether to continue
+          // the user's original intent (push viewfinder for the
+          // template they originally tapped).
+          navigator.pop(outcome);
+          if (l10n != null) {
+            final credits =
+                CreditPackFloatingWindow.creditsByProductId[tile.productId];
+            LumiNotifications.show(
+              context,
+              credits != null
+                  ? l10n.creditPackPurchaseSuccess(credits)
+                  : l10n.creditPackPurchaseSuccessGeneric,
+              tone: LumiCapsuleTone.success,
+              icon: Icons.check_circle_outline,
+              duration: const Duration(seconds: 3),
+            );
+          }
+          return;
+        case CreditPackPurchaseOutcomeKind.cancelled:
+          // Stay in dialog. Reset _purchasing so the user can try
+          // again or exit via back chip.
+          setState(() => _purchasing = false);
+          return;
+        case CreditPackPurchaseOutcomeKind.failure:
+          // Stay in dialog with error message visible. Reset
+          // _purchasing so back chip / retry are usable again.
+          setState(() {
+            _purchasing = false;
+            _errorMessage = outcome.errorMessage ??
+                (l10n?.creditPackPurchaseError ?? 'Purchase failed');
+          });
+          return;
+      }
+    } finally {
+      // Release the global lock regardless of outcome. The dialog
+      // may still be visible (cancel / failure paths) but other
+      // template taps are no longer racing the in-flight purchase.
+      entitlement.endPurchaseFlow();
     }
   }
 
@@ -420,7 +520,22 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
     final selectedCredits =
         CreditPackFloatingWindow.creditsByProductId[_selectedProductId] ?? 0;
 
-    return Dialog(
+    // PopScope binds canPop to `!_purchasing` (2026-05-18 v2):
+    //   - Pre-Continue (_purchasing == false): canPop = true. User
+    //     can dismiss via system back gesture, edge swipe, OR the
+    //     in-dialog back chip — they're free to back out without
+    //     committing to a purchase.
+    //   - Post-Continue (_purchasing == true): canPop = false. Once
+    //     the user has committed and the Apple sheet has been
+    //     triggered, the dialog locks down until the purchase chain
+    //     resolves (success / cancel / failure). This prevents the
+    //     "Apple sheet dismissed → I'm tapping templates and getting
+    //     a second Apple sheet" race condition.
+    // Combined with `barrierDismissible: false` on show(), the only
+    // accidental-dismiss path is closed too.
+    return PopScope(
+      canPop: !_purchasing,
+      child: Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
@@ -537,12 +652,16 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
               size: 44,
               iconSize: 20,
               enabled: !_purchasing,
+              // Back chip pops with null outcome → caller sees the
+              // user closed the dialog without purchasing and
+              // returns to Gallery silently (2026-05-18).
               onTap: () => Navigator.of(context).maybePop(),
             ),
           ),
         ],
       ),
-    );
+    ),
+    );  // PopScope closing — wraps Dialog above
   }
 }
 
@@ -620,7 +739,7 @@ class _PackTile extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           height: 1.0,
                           letterSpacing: -0.5,
-                        ),
+                        ).vf,
                       ),
                       const SizedBox(height: 2),
                       // "looks" label — small, muted, below number.

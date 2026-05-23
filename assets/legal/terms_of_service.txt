@@ -74,7 +74,7 @@ The Company may suspend or terminate your access to the App at any time, with or
 14.3 Venue and Fees: The arbitration shall be conducted in Delaware or remotely. Payment of all filing, administration, and arbitrator fees will be governed by the AAA's rules.
 14.4 Exceptions to Arbitration: Either party may bring a lawsuit solely for injunctive or other equitable relief to stop unauthorized use or abuse of the App, or infringement of intellectual property rights. Either party may also assert claims, if they qualify, in small claims court in Delaware or any United States county where you live.
 14.5 Class Action Waiver: WE EACH AGREE THAT ANY DISPUTE RESOLUTION PROCEEDINGS WILL BE CONDUCTED ONLY ON AN INDIVIDUAL BASIS AND NOT IN A CLASS, CONSOLIDATED, OR REPRESENTATIVE ACTION.
-14.6 30-Day Opt-Out Right: You have the right to opt out of the provisions of this Arbitration Agreement by sending written notice of your decision to opt out to customer@lumi-studio.app within 30 days after first becoming subject to this Arbitration Agreement.
+14.6 30-Day Opt-Out Right: You have the right to opt out of the provisions of this Arbitration Agreement by sending written notice of your decision to opt out to customer@lumistudio.live within 30 days after first becoming subject to this Arbitration Agreement.
 
 15. APPLE APP STORE SPECIFIC TERMS
 If you downloaded the App from the Apple App Store, the following terms apply: You acknowledge that these Terms are concluded between you and Thunder Matrix, Inc. only, and not with Apple. The Company, not Apple, is solely responsible for the App and its content. Apple has no obligation whatsoever to furnish any maintenance and support services with respect to the App. Apple is not responsible for addressing any claims by you or any third party relating to the App. You acknowledge and agree that Apple, and Apple's subsidiaries, are third-party beneficiaries of these Terms, and that Apple will have the right to enforce these Terms against you as a third-party beneficiary.
@@ -91,4 +91,4 @@ These Terms, together with the Privacy Policy, constitute the entire agreement b
 19. CONTACT
 For questions about these Terms, please contact us at:
 Thunder Matrix, Inc.
-Email: customer@lumi-studio.app
+Email: customer@lumistudio.live

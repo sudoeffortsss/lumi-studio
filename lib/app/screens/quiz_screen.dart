@@ -154,15 +154,23 @@ class _QuizScreenState extends State<QuizScreen> {
                           // page-level chrome). Q1 hides back entirely (no
                           // sensible destination; onboarding pushReplaced
                           // us in).
+                          // 72pt — bumped twice 2026-05-18
+                          // (first 44 → 56 was too subtle, then 56 → 72
+                          // for clear visual weight as a primary quiz
+                          // action). At 72 these read as "real button",
+                          // not "small icon hint", while keeping the
+                          // glass-pebble shape so they stay in the same
+                          // chip family as the nav bar / FullLook chrome
+                          // (those stay at 44 — quiz is the outlier).
                           SizedBox(
-                            width: 44,
-                            height: 44,
+                            width: 72,
+                            height: 72,
                             child: _index == 0
                                 ? const SizedBox.shrink()
                                 : DevOnly(
                                     child: GlassChip(
-                                      size: 44,
-                                      iconSize: 20,
+                                      size: 72,
+                                      iconSize: 30,
                                       icon: Icons.arrow_back_rounded,
                                       onTap: _back,
                                     ),
@@ -170,8 +178,8 @@ class _QuizScreenState extends State<QuizScreen> {
                           ),
                           const Spacer(),
                           GlassChip(
-                            size: 44,
-                            iconSize: 20,
+                            size: 72,
+                            iconSize: 30,
                             icon: Icons.arrow_forward_rounded,
                             onTap: _advance,
                           ),
@@ -498,6 +506,34 @@ class _ReactiveMascot extends StatelessWidget {
   }
 }
 
+/// Render-time mapping from QuizQuestion.index ('01'..'06') to the
+/// active locale's prompt text. Mirrors the `_localizedAnatomyLabel`
+/// pattern used in full_look_screen.dart — keep the const list's
+/// `prompt` field as the English fallback / analytics anchor, look up
+/// the localized form at render via ARB key `quizPrompt<index>`.
+///
+/// Falls back to the QuizQuestion.prompt field if index is outside the
+/// 01..06 vocabulary (defensive — never happens with current data).
+String _localizedQuizPrompt(BuildContext context, QuizQuestion q) {
+  final l = AppLocalizations.of(context)!;
+  switch (q.index) {
+    case '01':
+      return l.quizPrompt01;
+    case '02':
+      return l.quizPrompt02;
+    case '03':
+      return l.quizPrompt03;
+    case '04':
+      return l.quizPrompt04;
+    case '05':
+      return l.quizPrompt05;
+    case '06':
+      return l.quizPrompt06;
+    default:
+      return q.prompt;
+  }
+}
+
 class _QuestionHeader extends StatelessWidget {
   final QuizQuestion q;
   final int keyIndex;
@@ -505,10 +541,20 @@ class _QuestionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-          q.prompt,
+    // Text.rich (style on the container span, text in a child span)
+    // rather than a plain `Text`. On a real iPhone the plain-Text
+    // render path applies our variable-font weight slightly heavier
+    // than the Text.rich path — an iOS-engine quirk, observed
+    // 2026-05-21. Using Text.rich keeps every quiz question at the
+    // true AppText.title() weight.
+    return Text.rich(
+          TextSpan(
+            style: AppText.title(),
+            children: [
+              TextSpan(text: _localizedQuizPrompt(context, q)),
+            ],
+          ),
           key: ValueKey('q-$keyIndex'),
-          style: AppText.title(),
           textAlign: TextAlign.center,
         )
         .animate()
@@ -540,20 +586,20 @@ class _SliderCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                sliderStops.first,
+                AppLocalizations.of(context)!.quizSliderStopLow,
                 style: AppText.labelStrong().copyWith(
                   fontSize: 15,
                   color: brand.ink,
                   fontWeight: FontWeight.w700,
-                ),
+                ).vf,
               ),
               Text(
-                sliderStops.last,
+                AppLocalizations.of(context)!.quizSliderStopHigh,
                 style: AppText.labelStrong().copyWith(
                   fontSize: 15,
                   color: brand.ink,
                   fontWeight: FontWeight.w700,
-                ),
+                ).vf,
               ),
             ],
           ),

@@ -792,5 +792,70 @@
   "resultCtaGetFullLook": "Get your full look",
   "@resultCtaGetFullLook": {
     "description": "Primary CTA on the result screen when viewing a past result from history (isFreshResult=false). Reuses the stored selfie and jumps to FullLookScreen."
+  },
+
+  "anatomyBrows": "Brows",
+  "@anatomyBrows": {
+    "description": "Locale-aware display label for the 'Brows' anatomy area. Used by _localizedAnatomyLabel() helper in full_look_screen.dart. Internal anchor keys / DB palette[].name / application_steps[].label all stay English ('Brows') as the canonical lookup key; this string is only for render-time display."
+  },
+
+  "anatomyEyes": "Eyes",
+  "@anatomyEyes": {
+    "description": "Locale-aware display label for the 'Eyes' anatomy area. See anatomyBrows for the architecture note."
+  },
+
+  "anatomyCheeks": "Cheeks",
+  "@anatomyCheeks": {
+    "description": "Locale-aware display label for the 'Cheeks' anatomy area. See anatomyBrows for the architecture note."
+  },
+
+  "anatomyLips": "Lips",
+  "@anatomyLips": {
+    "description": "Locale-aware display label for the 'Lips' anatomy area. See anatomyBrows for the architecture note."
+  },
+
+  "fullLookBeforeBadge": "BEFORE",
+  "@fullLookBeforeBadge": {
+    "description": "Floating pill label shown over the user's pre-makeup selfie when they swipe/hold to peek the comparison on FullLookScreen. All-caps treatment is intentional (matches existing letterSpacing 3.0 eyebrow style)."
+  },
+
+  "quizSliderStopLow": "Not me at all",
+  "@quizSliderStopLow": {
+    "description": "Left pole label on the quiz dot-scale slider. Rendered under the leftmost (smallest) dot — represents the 0-value answer. Counterpart: quizSliderStopHigh."
+  },
+
+  "quizSliderStopHigh": "Exactly me",
+  "@quizSliderStopHigh": {
+    "description": "Right pole label on the quiz dot-scale slider. Rendered under the rightmost (largest) dot — represents the 4-value answer. Counterpart: quizSliderStopLow."
+  },
+
+  "quizPrompt01": "I like makeup that makes a statement. A bold lip, a graphic eye, a real moment.",
+  "@quizPrompt01": {
+    "description": "Q1 of 6 — Presence dimension (positive scoring)."
+  },
+
+  "quizPrompt02": "Blurred edges, dewy glow, and romantic finishes feel the most like me.",
+  "@quizPrompt02": {
+    "description": "Q2 of 6 — Softness dimension (positive scoring)."
+  },
+
+  "quizPrompt03": "I gravitate toward polished, intentional, quietly expensive finishes.",
+  "@quizPrompt03": {
+    "description": "Q3 of 6 — Refinement dimension (positive scoring)."
+  },
+
+  "quizPrompt04": "I prefer makeup nobody notices. Like I just happen to look well-rested.",
+  "@quizPrompt04": {
+    "description": "Q4 of 6 — Presence dimension (NEGATIVE scoring, score = 4 − user value)."
+  },
+
+  "quizPrompt05": "I like a sharp contour, a defined brow, and crisp, graphic edges.",
+  "@quizPrompt05": {
+    "description": "Q5 of 6 — Softness dimension (negative scoring)."
+  },
+
+  "quizPrompt06": "I would rather look undone or a little rule-breaking than too perfect.",
+  "@quizPrompt06": {
+    "description": "Q6 of 6 — Refinement dimension (negative scoring)."
   }
 }

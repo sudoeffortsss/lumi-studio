@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'tokens.dart';
 
@@ -80,8 +79,15 @@ class PaletteDot extends StatelessWidget {
       );
     }
 
+    // Label column width tracks the dot diameter (was a hard-coded
+    // 72). `_PaletteSection` now passes a `Responsive.size`-scaled
+    // dot, so the column must scale with it. `size + 8` reproduces
+    // the original 72 px column at the 64 px baseline dot, and grows
+    // proportionally on larger iPhones. The anatomy labels
+    // ("Brows" / "Cejas" / …) are always narrower than the dot, so
+    // +8 is purely a hairline breathing margin.
     final column = SizedBox(
-      width: 72,
+      width: size + 8,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -90,13 +96,13 @@ class PaletteDot extends StatelessWidget {
           Text(
             name!,
             textAlign: TextAlign.center,
-            style: GoogleFonts.urbanist(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w500,
-              height: 1.2,
+            style: appText(
+              12,
+              FontWeight.w500,
               color: onDarkBackdrop
                   ? Colors.white.withValues(alpha: 0.88)
                   : brand.ink.withValues(alpha: 0.78),
+              height: 1.2,
             ),
           ),
         ],

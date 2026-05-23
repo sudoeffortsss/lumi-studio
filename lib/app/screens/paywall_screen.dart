@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -10,7 +9,7 @@ import '../ui/lumi.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
-import 'legal_screen.dart';
+import '../services/legal_launcher.dart';
 import 'main_shell.dart';
 
 /// Safe pop helper for the paywall's exit paths (close chip, Restore
@@ -56,7 +55,7 @@ void _safePopFromPaywall(BuildContext context) {
 ///   3. Restore button is reachable from the paywall AND should also
 ///      be reachable from Profile (Profile-side wiring is V1.1
 ///      backlog).
-///   4. Terms of Use + Privacy Policy links wired to LegalScreen.
+///   4. Terms of Use + Privacy Policy links open GitHub Pages (hot-updatable).
 ///   5. Auto-renewal disclosure copy in the small-print footer.
 ///
 /// **Push pattern:** Pushed full-screen modally from any surface
@@ -112,9 +111,14 @@ class PaywallScreen extends StatefulWidget {
     String? contextHeadline,
     Set<SubscriptionPeriod>? restrictToTiers,
   }) async {
+    // fullscreenDialog dropped 2026-05-18. With
+    // fullscreenDialog:true iOS uses modal slide-up animation AND
+    // disables the edge-swipe-back gesture — users have no way out
+    // except the X chip. As a non-Cupertino-modal pushed route,
+    // MaterialPageRoute on iOS uses CupertinoPageTransitionsBuilder
+    // which natively supports right-edge swipe to dismiss.
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
-        fullscreenDialog: true,
         builder: (_) => PaywallScreen(
           contextHeadline: contextHeadline,
           restrictToTiers: restrictToTiers,
@@ -134,9 +138,9 @@ class PaywallScreen extends StatefulWidget {
   /// any caller wrapped in [DevOnly] disappears in release builds,
   /// so this screen can never be reached in production.
   static Future<void> showMock(BuildContext context) async {
+    // Same fullscreenDialog drop as PaywallScreen.show — see comment there.
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
-        fullscreenDialog: true,
         builder: (_) => const PaywallScreen(mockMode: true),
       ),
     );
@@ -227,53 +231,67 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (_purchasing) return;
     final manager = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
+
+    // Atomic-purchase-flow lock (2026-05-18 v2). Engages the
+    // moment the user commits to subscribing — from this point any
+    // template tap (Gallery / Home / Recent Creations) silently
+    // no-ops via isInPurchaseFlow guard, and the screen's PopScope
+    // blocks system back / edge-swipe (canPop binds to _purchasing).
+    // Releases in finally regardless of success / cancel / failure.
+    //
+    // Previously Apple's "You're All Set" sheet would dismiss → the
+    // brief gap before our Scaffold regained focus → user rapid-tap
+    // template → second Apple sheet — race observed
+    // 2026-05-18.
+    entitlement.beginPurchaseFlow();
     setState(() => _purchasing = true);
-    final result = await manager.purchase(package);
-    if (!mounted) return;
 
-    if (result.isSuccess) {
-      // Close the webhook race: tell the backend to query RC right
-      // now and update `users.is_subscribed` before the next
-      // `/api/generate` fires. Without this the caller's fall-
-      // through to startGeneration sees a 402 trial_exhausted and
-      // the user lands on FullLookScreen's template-model fallback
-      // instead of their generation. EntitlementScope.isPro is
-      // already true client-side (RC SDK updated synchronously);
-      // the sync just propagates it server-side.
-      await entitlement.syncSubscriptionAndRefresh();
+    try {
+      final result = await manager.purchase(package);
       if (!mounted) return;
-    }
-    setState(() => _purchasing = false);
 
-    if (result.isSuccess) {
-      // Capture the welcome message before pop disposes our context's
-      // localization scope (we pass the message into the overlay-based
-      // notification system which uses the root navigator's context).
-      final welcomeMessage =
-          AppLocalizations.of(context)!.paywallWelcomeQueen;
-      _safePopFromPaywall(context);
-      if (!mounted) return;
-      // Transient top capsule. Uses workspace_premium (crown-adjacent
-      // Material glyph) since the unified LumiCapsule takes IconData
-      // not the custom CrownIcon widget. Visual continuity with the
-      // rest of the app's notifications is more valuable than the
-      // bespoke crown for a 3-second flash.
-      LumiNotifications.show(
-        context,
-        welcomeMessage,
-        icon: Icons.workspace_premium_rounded,
-        tone: LumiCapsuleTone.success,
-      );
-    } else if (result.isCancelled) {
-      // Silent — Apple sheet was dismissed.
-    } else {
-      LumiNotifications.show(
-        context,
-        result.failureMessage ??
-            AppLocalizations.of(context)!.paywallPurchaseFailed,
-        icon: Icons.error_outline_rounded,
-        tone: LumiCapsuleTone.error,
-      );
+      if (result.isSuccess) {
+        // Close the webhook race: tell the backend to query RC right
+        // now and update `users.is_subscribed` before the next
+        // `/api/generate` fires. Without this the caller's fall-
+        // through to startGeneration sees a 402 trial_exhausted and
+        // the user lands on FullLookScreen's template-model fallback
+        // instead of their generation. EntitlementScope.isPro is
+        // already true client-side (RC SDK updated synchronously);
+        // the sync just propagates it server-side.
+        await entitlement.syncSubscriptionAndRefresh();
+        if (!mounted) return;
+      }
+      setState(() => _purchasing = false);
+
+      if (result.isSuccess) {
+        // Capture the welcome message before pop disposes our
+        // context's localization scope (we pass the message into the
+        // overlay-based notification system which uses the root
+        // navigator's context).
+        final welcomeMessage =
+            AppLocalizations.of(context)!.paywallWelcomeQueen;
+        _safePopFromPaywall(context);
+        if (!mounted) return;
+        LumiNotifications.show(
+          context,
+          welcomeMessage,
+          icon: Icons.workspace_premium_rounded,
+          tone: LumiCapsuleTone.success,
+        );
+      } else if (result.isCancelled) {
+        // Silent — Apple sheet was dismissed.
+      } else {
+        LumiNotifications.show(
+          context,
+          result.failureMessage ??
+              AppLocalizations.of(context)!.paywallPurchaseFailed,
+          icon: Icons.error_outline_rounded,
+          tone: LumiCapsuleTone.error,
+        );
+      }
+    } finally {
+      entitlement.endPurchaseFlow();
     }
   }
 
@@ -281,50 +299,56 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (_purchasing) return;
     final manager = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
+
+    // Restore also goes through an Apple sheet — same race surface
+    // as _purchase. Engage the atomic lock.
+    entitlement.beginPurchaseFlow();
     setState(() => _purchasing = true);
-    final result = await manager.restore();
-    if (!mounted) return;
-    debugPrint(
-      '[Restore] UI · ok=${result.ok} · '
-      'restoredPro=${result.restoredPro} · '
-      'errorMessage=${result.errorMessage}',
-    );
 
-    if (result.ok && result.restoredPro) {
-      // Same webhook-race fix as _purchase — backend may not have
-      // received RC's webhook yet, so force a sync before the next
-      // /api/generate.
-      await entitlement.syncSubscriptionAndRefresh();
+    try {
+      final result = await manager.restore();
       if (!mounted) return;
-    }
-    setState(() => _purchasing = false);
+      debugPrint(
+        '[Restore] UI · ok=${result.ok} · '
+        'restoredPro=${result.restoredPro} · '
+        'errorMessage=${result.errorMessage}',
+      );
 
-    if (result.ok && result.restoredPro) {
-      final restoredMessage =
-          AppLocalizations.of(context)!.paywallSubscriptionRestored;
-      _safePopFromPaywall(context);
-      if (!mounted) return;
-      LumiNotifications.show(
-        context,
-        restoredMessage,
-        icon: Icons.refresh_rounded,
-        tone: LumiCapsuleTone.success,
-      );
-    } else if (result.ok && !result.restoredPro) {
-      LumiNotifications.show(
-        context,
-        AppLocalizations.of(context)!.paywallNoPriorSubscription,
-        icon: Icons.info_outline_rounded,
-      );
-    } else {
-      LumiNotifications.show(
-        context,
-        result.errorMessage ??
-            AppLocalizations.of(context)!.paywallRestoreFailed,
-        icon: Icons.error_outline_rounded,
-        tone: LumiCapsuleTone.error,
-        duration: const Duration(seconds: 4),
-      );
+      if (result.ok && result.restoredPro) {
+        await entitlement.syncSubscriptionAndRefresh();
+        if (!mounted) return;
+      }
+      setState(() => _purchasing = false);
+
+      if (result.ok && result.restoredPro) {
+        final restoredMessage =
+            AppLocalizations.of(context)!.paywallSubscriptionRestored;
+        _safePopFromPaywall(context);
+        if (!mounted) return;
+        LumiNotifications.show(
+          context,
+          restoredMessage,
+          icon: Icons.refresh_rounded,
+          tone: LumiCapsuleTone.success,
+        );
+      } else if (result.ok && !result.restoredPro) {
+        LumiNotifications.show(
+          context,
+          AppLocalizations.of(context)!.paywallNoPriorSubscription,
+          icon: Icons.info_outline_rounded,
+        );
+      } else {
+        LumiNotifications.show(
+          context,
+          result.errorMessage ??
+              AppLocalizations.of(context)!.paywallRestoreFailed,
+          icon: Icons.error_outline_rounded,
+          tone: LumiCapsuleTone.error,
+          duration: const Duration(seconds: 4),
+        );
+      }
+    } finally {
+      entitlement.endPurchaseFlow();
     }
   }
 
@@ -337,7 +361,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       fontSize: 36,
       fontWeight: FontWeight.w700,
       height: 1.1,
-    );
+    ).vf;
     final restoreEnabled = !widget.mockMode && !_purchasing;
 
     // Resolve the tier list & a tap handler that triggers purchase
@@ -346,7 +370,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
     // screenshots even before live RC products land.
     final resolution = _resolveCards(context);
 
-    return Scaffold(
+    // PopScope binds canPop to `!_purchasing` (2026-05-18 v2).
+    // Pre-Continue the screen accepts iOS edge-swipe-back normally
+    // (per the fullscreenDialog:false change we made earlier).
+    // Post-Continue (Apple sheet in flight or just dismissed), the
+    // swipe-back is blocked so the user can't escape mid-purchase
+    // and rapid-tap into a second Apple sheet — the race observed
+    // 2026-05-18 with annual subscription confirmation.
+    return PopScope(
+      canPop: !_purchasing,
+      child: Scaffold(
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -448,7 +481,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
           ),
         ],
       ),
-    );
+    ),
+    );  // PopScope closing — wraps Scaffold above
   }
 
   /// Build the tier-card list for the current state. Mock mode
@@ -625,9 +659,9 @@ class _QueenMascotHero extends StatelessWidget {
           Text(
             AppLocalizations.of(context)!.paywallLumiQueenLabel,
             textAlign: TextAlign.center,
-            style: GoogleFonts.urbanist(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
+            style: appText(
+              13,
+              FontWeight.w800,
               color: brand.accent,
               letterSpacing: 2.4,
             ),
@@ -655,14 +689,6 @@ class _TopBar extends StatelessWidget {
   final VoidCallback? onRestore;
 
   const _TopBar({required this.onClose, required this.onRestore});
-
-  void _openLegal(BuildContext context, String title, String asset) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => LegalScreen(title: title, assetPath: asset),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -699,19 +725,17 @@ class _TopBar extends StatelessWidget {
           ],
           _TopBarLink(
             label: AppLocalizations.of(context)!.paywallTermsLink,
-            onTap: () => _openLegal(
+            onTap: () => LegalLauncher.open(
               context,
-              AppLocalizations.of(context)!.legalTermsOfServiceTitle,
-              'assets/legal/terms_of_service.txt',
+              document: LegalDocument.terms,
             ),
           ),
           _TopBarSep(),
           _TopBarLink(
             label: AppLocalizations.of(context)!.paywallPrivacyLink,
-            onTap: () => _openLegal(
+            onTap: () => LegalLauncher.open(
               context,
-              AppLocalizations.of(context)!.legalPrivacyPolicyTitle,
-              'assets/legal/privacy_policy.txt',
+              document: LegalDocument.privacy,
             ),
           ),
         ],
@@ -744,7 +768,7 @@ class _TopBarLink extends StatelessWidget {
             fontWeight: FontWeight.w600,
             decoration: TextDecoration.underline,
             decorationColor: brand.ink.withValues(alpha: 0.4),
-          ),
+          ).vf,
         ),
       ),
     );
@@ -935,9 +959,9 @@ class _TierRow extends StatelessWidget {
                     children: [
                       Text(
                         data.name,
-                        style: GoogleFonts.urbanist(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                        style: appText(
+                          15,
+                          FontWeight.w700,
                           color: brand.ink,
                           height: 1.1,
                         ),
@@ -960,9 +984,9 @@ class _TierRow extends StatelessWidget {
                               data.saveBadge!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.urbanist(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
+                              style: appText(
+                                9,
+                                FontWeight.w700,
                                 color: Colors.white,
                                 letterSpacing: 0.8,
                               ),
@@ -977,9 +1001,9 @@ class _TierRow extends StatelessWidget {
                     data.billedCopy,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.urbanist(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
+                    style: appText(
+                      12,
+                      FontWeight.w400,
                       color: brand.inkSoft,
                       height: 1.2,
                     ),
@@ -997,9 +1021,9 @@ class _TierRow extends StatelessWidget {
               children: [
                 Text(
                   data.price,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                  style: appText(
+                    22,
+                    FontWeight.w800,
                     color: brand.ink,
                     height: 1.0,
                     letterSpacing: -0.4,
@@ -1007,9 +1031,9 @@ class _TierRow extends StatelessWidget {
                 ),
                 Text(
                   data.cadenceSuffix,
-                  style: GoogleFonts.urbanist(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                  style: appText(
+                    12,
+                    FontWeight.w500,
                     color: brand.inkSoft,
                     height: 1.2,
                   ),
@@ -1096,9 +1120,9 @@ class _BillingDisclaimer extends StatelessWidget {
     return Text(
       text,
       textAlign: TextAlign.center,
-      style: GoogleFonts.urbanist(
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
+      style: appText(
+        11,
+        FontWeight.w500,
         color: brand.inkSoft,
         height: 1.3,
       ),
