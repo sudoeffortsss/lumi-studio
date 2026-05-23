@@ -17,6 +17,14 @@ enum EntitlementReason {
   /// In trial window, under trial gen cap. Generate freely.
   trial,
 
+  /// Subscription expired but `credit_balance > 0`. Generation is
+  /// allowed (funded by credits), but the user is NOT a Lumi Queen —
+  /// crown / Queen badge / membership chip stay off. Distinct from
+  /// `subscribed` so `isPro` doesn't conflate paid-access with
+  /// active-subscriber. Once credits hit 0, backend falls through to
+  /// `trialExhausted` (typical for ex-subscribers).
+  creditOnly,
+
   /// No subscription, no trial open yet OR trial active and we
   /// haven't been told otherwise. Generic "needs paywall" trigger.
   needsPaywall,
@@ -48,6 +56,8 @@ enum EntitlementReason {
         return EntitlementReason.subscribed;
       case 'trial':
         return EntitlementReason.trial;
+      case 'credit_only':
+        return EntitlementReason.creditOnly;
       case 'needs_paywall':
         return EntitlementReason.needsPaywall;
       case 'daily_cap_hit':
@@ -240,9 +250,12 @@ class EntitlementStore extends ChangeNotifier {
       _reason == EntitlementReason.trial &&
       (_trialGensRemaining ?? 0) > 0;
 
-  /// True if the user has an active paid entitlement (RC OR backend
-  /// agreement). Use this to drive Profile-screen UI like "Manage
-  /// subscription" vs "Upgrade".
+  /// True iff the user is currently an **active subscriber** (Lumi
+  /// Queen). Drives crown / Queen badge / membership chip / "Manage
+  /// subscription" UI. Deliberately does NOT include
+  /// [EntitlementReason.creditOnly] — an ex-subscriber burning down
+  /// leftover credits can still generate ([allowed] is true) but is
+  /// not a Queen and shouldn't render Queen chrome.
   bool get isPro =>
       _subscription.isPro || _reason == EntitlementReason.subscribed;
 

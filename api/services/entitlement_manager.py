@@ -137,6 +137,10 @@ RC_REVOKE_EVENTS = {
 EntitlementReason = Literal[
     "subscribed",       # active paid subscription, under both caps
     "trial",            # in trial window, under trial gen cap
+    "credit_only",      # subscription expired but credit_balance > 0 →
+                        # allowed to generate, but NOT a Lumi Queen.
+                        # Client uses this to drive `allowed=true` without
+                        # lighting the crown / Queen badge UI.
     "needs_paywall",    # no subscription, no trial open → push paywall
     "daily_cap_hit",    # subscribed but hit today's daily cap → "Resets tomorrow"
     "period_cap_hit",   # subscribed but hit period cap → upgrade ladder
@@ -300,12 +304,15 @@ def can_generate(user_id: str) -> EntitlementCheck:
     #     to "you keep your iCloud photos after you stop paying" rather
     #     than "lose everything on cancellation".
     #
-    #     reason='subscribed' is a slight semantic stretch (the user is
-    #     not currently subscribed), but it's the cleanest signal to the
-    #     client for "you have paid access, generate freely". The
-    #     consumed_from='credit' ensures record_generation decrements
-    #     the credit balance via consume_user_credit RPC, not any
-    #     subscription counter (which doesn't exist anymore once
+    #     reason='credit_only' (2026-05-23): distinct from 'subscribed'
+    #     so the client can light `allowed=true` without flipping the
+    #     Lumi Queen crown / badge. Earlier code reused 'subscribed'
+    #     for "the cleanest signal to generate freely", but that
+    #     conflated paid-access with active-subscriber, causing
+    #     ex-subscribers with leftover credits to keep showing the
+    #     crown after expiry. consumed_from='credit' still routes
+    #     record_generation to consume_user_credit RPC (not any
+    #     subscription counter, which doesn't exist anymore once
     #     _is_subscription_active flipped to False).
     #
     #     Once balance hits 0, this branch falls through and we land in
@@ -316,7 +323,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
     if credit_balance > 0:
         return EntitlementCheck(
             allowed=True,
-            reason="subscribed",
+            reason="credit_only",
             credit_balance=credit_balance,
             consumed_from="credit",
         )
