@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -24,6 +25,7 @@ import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
 import '../ui/pinned_image.dart';
@@ -500,13 +502,26 @@ class _ProfileScreenState extends State<ProfileScreen>
                 const SizedBox(height: AppSpace.md),
                 // Support email kept verbatim — brand contact info, not
                 // user-facing prose. Translators leave as-is.
-                Text(
-                  'customer@lumistudio.live',
-                  style: appText(
-                    16,
-                    FontWeight.w600,
-                    color: brand.accentHi,
-                    letterSpacing: 0.2,
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    Clipboard.setData(
+                      const ClipboardData(text: 'customer@lumistudio.live'),
+                    );
+                    LumiNotifications.show(
+                      context,
+                      AppLocalizations.of(context)!.emailCopied,
+                      icon: Icons.check_rounded,
+                    );
+                  },
+                  child: Text(
+                    'customer@lumistudio.live',
+                    style: appText(
+                      16,
+                      FontWeight.w600,
+                      color: brand.accentHi,
+                      letterSpacing: 0.2,
+                    ),
                   ),
                 ),
                 const SizedBox(height: AppSpace.lg),

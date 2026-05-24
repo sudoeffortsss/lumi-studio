@@ -428,6 +428,11 @@
     "description": "Reusable 'Close' label for bottom-sheet dismiss buttons across the app (Profile feedback sheet, Persona detail sheet, etc.)."
   },
 
+  "emailCopied": "Email copied",
+  "@emailCopied": {
+    "description": "Transient capsule toast shown after the user taps the support email in the Profile feedback sheet to copy it to the clipboard."
+  },
+
   "profileSettingsEyebrow": "SETTINGS",
   "@profileSettingsEyebrow": {
     "description": "All-caps eyebrow at the top of the Settings bottom-sheet on Profile."
