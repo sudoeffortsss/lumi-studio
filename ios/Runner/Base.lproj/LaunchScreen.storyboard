@@ -16,14 +16,28 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <!-- Brand cream background — matches lib/app/ui/tokens.dart::brand.bg1
-                             (Apricot Glow #EFE9E0). Keeping the launch surface in the same
-                             colour as the Flutter SplashScreen means the iOS-native launch
-                             frame and the Flutter wordmark frame look like one continuous
-                             entrance — no white-to-cream pop on cold start. The "Lumi
-                             Studio" wordmark is rendered by SplashScreen.dart in Flutter
-                             once the engine warms up; the launch storyboard intentionally
-                             stays blank so the wordmark "appears into" the empty cream. -->
+                             (Apricot Glow #EFE9E0). Cream fills any letterbox space around the
+                             LaunchImage on devices whose aspect ratio doesn't match the
+                             1320×2868 source (iPhone Pro Max-sized; iPad/SE letterbox up/down,
+                             but the cream blends seamlessly so the user never sees a band).
+                             Image itself is `assets/dev_screenshots/en/splash.png` resized to
+                             1x/2x/3x — a real-app screenshot of Flutter SplashScreen's first
+                             frame. Stage 1 (this storyboard) renders that image while iOS
+                             warms up Flutter; Stage 2 (lib/app/screens/splash_screen.dart)
+                             takes over with the live widget (same layout, same color, animated
+                             mascot blink). Result: user perceives "logo appears instantly →
+                             eye blinks → app enters" instead of "blank cream → wordmark fades
+                             in" cold-start sequence. -->
+                        <subviews>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchImage" translatesAutoresizingMaskIntoConstraints="NO" id="LiE-XF-Gj1"/>
+                        </subviews>
                         <color key="backgroundColor" red="0.93725" green="0.91373" blue="0.87843" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="LiE-XF-Gj1" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="cn1-tt-tpe"/>
+                            <constraint firstItem="LiE-XF-Gj1" firstAttribute="bottom" secondItem="Ze5-6b-2t3" secondAttribute="bottom" id="cn2-bb-btm"/>
+                            <constraint firstItem="LiE-XF-Gj1" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="cn3-ll-lead"/>
+                            <constraint firstItem="LiE-XF-Gj1" firstAttribute="trailing" secondItem="Ze5-6b-2t3" secondAttribute="trailing" id="cn4-rr-trail"/>
+                        </constraints>
                     </view>
                 </viewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
@@ -31,4 +45,7 @@
             <point key="canvasLocation" x="53" y="375"/>
         </scene>
     </scenes>
+    <resources>
+        <image name="LaunchImage" width="440" height="956"/>
+    </resources>
 </document>
