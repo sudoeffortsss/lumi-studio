@@ -315,9 +315,10 @@ class SubscriptionManager extends ChangeNotifier {
   }
 
   /// Restore purchases — required by App Store Review (Guideline
-  /// 3.1.1). MUST be reachable from the paywall AND from a non-paywall
-  /// surface (Profile screen) so users with prior subscriptions can
-  /// recover access without re-entering the paywall flow.
+  /// 3.1.1). Surfaced from the paywall top bar (Restore · Terms ·
+  /// Privacy). Paywall-only is the shipped V1 decision: a lapsed
+  /// subscriber hits the paywall on any gated action, so Restore
+  /// stays reachable whenever it's needed.
   Future<RestoreResult> restore() async {
     debugPrint(
       '[Restore] start · configured=$_configured · '

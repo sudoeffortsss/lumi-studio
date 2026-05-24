@@ -52,9 +52,10 @@ void _safePopFromPaywall(BuildContext context) {
 ///      2026.
 ///   2. Billed amount is the most prominent text on each card
 ///      (38px Urbanist w800 vs 13px subordinate copy).
-///   3. Restore button is reachable from the paywall AND should also
-///      be reachable from Profile (Profile-side wiring is V1.1
-///      backlog).
+///   3. Restore button is in the paywall top bar. Paywall-only is
+///      the shipped V1 decision — a lapsed subscriber hits the
+///      paywall on any gated action, and Apple 3.1.1 doesn't
+///      mandate a specific surface.
 ///   4. Terms of Use + Privacy Policy links open GitHub Pages (hot-updatable).
 ///   5. Auto-renewal disclosure copy in the small-print footer.
 ///
