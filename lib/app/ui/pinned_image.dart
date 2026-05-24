@@ -32,14 +32,30 @@ import 'package:flutter/painting.dart';
 /// keys for share / prefetch flows.
 class PinnedImage {
   String? _url;
+  String? _cacheKey;
   ImageStream? _stream;
   ImageStreamListener? _listener;
 
-  void pin(String? url) {
-    if (url == _url) return;
+  /// Pin the bitmap for [url] in PaintingBinding's image cache.
+  ///
+  /// [cacheKey] MUST match whatever cacheKey the rendering
+  /// [CachedNetworkImage] uses, or the pin and the widget will be
+  /// keyed under two separate cache entries and the pin will be
+  /// useless. When null, defaults to the URL itself (matches
+  /// [CachedNetworkImageProvider]'s default).
+  ///
+  /// Concretely: FullLookScreen feeds its [CachedNetworkImage] a
+  /// stable cacheKey (URL minus `?token=...`) so signed-URL JWT
+  /// rotation doesn't bust the cache and flash the placeholder. The
+  /// pin on the same image must use the *same* stable cacheKey so the
+  /// pinned bitmap and the painted bitmap are the same entry —
+  /// otherwise the painted entry can still get LRU-evicted between
+  /// screen visits and re-opens flash through cream.
+  void pin(String? url, {String? cacheKey}) {
+    if (url == _url && cacheKey == _cacheKey) return;
     _detach();
     if (url == null || url.isEmpty) return;
-    final provider = CachedNetworkImageProvider(url);
+    final provider = CachedNetworkImageProvider(url, cacheKey: cacheKey);
     final stream = provider.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
       (_, _) {},
@@ -47,6 +63,7 @@ class PinnedImage {
     );
     stream.addListener(listener);
     _url = url;
+    _cacheKey = cacheKey;
     _stream = stream;
     _listener = listener;
   }
@@ -62,5 +79,6 @@ class PinnedImage {
     _stream = null;
     _listener = null;
     _url = null;
+    _cacheKey = null;
   }
 }

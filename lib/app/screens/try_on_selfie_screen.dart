@@ -728,14 +728,25 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              AppLocalizations.of(context)!.tryOnEyebrow,
-                              style: appText(
-                                36,
-                                FontWeight.w300,
-                                color: brand.inkSoft.withValues(alpha: 0.78),
-                                height: 1.1,
-                                letterSpacing: -0.4,
+                            // Text.rich + TextSpan, NOT plain Text — even
+                            // with the all-static-fonts switch (2026-05-21),
+                            // iOS still renders plain `Text(..., style:
+                            // appText(*, w300, ...))` visibly heavier than
+                            // the same spec inside a `Text.rich(TextSpan(
+                            // style: ...))`. Same workaround as
+                            // onboarding_name_screen.dart:179-187 and home
+                            // _BigHeadline. Don't collapse to a plain Text
+                            // here — it'll look bold again.
+                            Text.rich(
+                              TextSpan(
+                                text: AppLocalizations.of(context)!.tryOnEyebrow,
+                                style: appText(
+                                  36,
+                                  FontWeight.w300,
+                                  color: brand.inkSoft.withValues(alpha: 0.78),
+                                  height: 1.1,
+                                  letterSpacing: -0.4,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 10),

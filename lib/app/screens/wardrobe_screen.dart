@@ -345,21 +345,35 @@ class _CreationCellState extends State<_CreationCell> {
                   // Cream placeholder — same colour as Before fallback so
                   // a slow / failed network fetch doesn't read as broken.
                   const ColoredBox(color: Color(0xFFEFE9E0)),
-                  CachedNetworkImage(
-                    imageUrl: widget.item.imageUrl,
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.4),
-                    fadeInDuration: Duration.zero,
-                    placeholder: (_, _) => const SizedBox.expand(),
-                    errorWidget: (_, url, err) {
-                      debugPrint(
-                        '[_CreationCell] image load failed for '
-                        '${widget.item.id}: $err — refreshing history',
-                      );
-                      _onLoadFailed();
-                      return const SizedBox.expand();
-                    },
-                  ),
+                  Builder(builder: (context) {
+                    // Decode at tile size — same rationale as the
+                    // gallery grid: a 1024×1536 source sits in memory
+                    // as ~6 MB per tile by default, dwarfing the
+                    // imageCache budget after a few scrolls. Tile
+                    // width here ≈ (screenW − 2·md − md) / 2 (matches
+                    // the SliverGridDelegate config above).
+                    final media = MediaQuery.of(context);
+                    final tileW =
+                        (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
+                    final memCacheWidth =
+                        (tileW * media.devicePixelRatio).round();
+                    return CachedNetworkImage(
+                      imageUrl: widget.item.imageUrl,
+                      memCacheWidth: memCacheWidth,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, -0.4),
+                      fadeInDuration: Duration.zero,
+                      placeholder: (_, _) => const SizedBox.expand(),
+                      errorWidget: (_, url, err) {
+                        debugPrint(
+                          '[_CreationCell] image load failed for '
+                          '${widget.item.id}: $err — refreshing history',
+                        );
+                        _onLoadFailed();
+                        return const SizedBox.expand();
+                      },
+                    );
+                  }),
                   // Bottom vignette for the bookmark icon legibility +
                   // future caption affordance.
                   const Positioned.fill(

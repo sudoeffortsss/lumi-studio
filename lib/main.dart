@@ -27,6 +27,22 @@ import 'l10n/app_localizations.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Bump PaintingBinding's decoded-image cache. Defaults are 1000 entries
+  // / 100 MB, but a single full-screen portrait (~1024×1536 from Gemini)
+  // decodes to ~6 MB; 16 such images alone fill the default budget. With
+  // a Gallery grid + open FullLook + occasional Wardrobe browse, LRU
+  // eviction was kicking in mid-session and re-opening any image
+  // (or returning to Gallery from try-on) flashed cream while the disk
+  // cache re-decoded.
+  //
+  // 256 MB is a safe ceiling on a 6 GB-RAM iPhone, where iOS stops an
+  // app that uses too much. maximumSize stays generous at 200 entries
+  // (we'll never come close in a normal session).
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 200
+    ..maximumSizeBytes = 256 * 1024 * 1024;
+
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,

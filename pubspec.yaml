@@ -85,14 +85,6 @@ flutter:
     - assets/images/
     - assets/archetype_bundles.json
     - assets/look_bundles.json
-    # DevOnly — real-app screenshots wrapped by the Screenshot
-    # Showcase into ASC marketing frames. Split per App Store
-    # localization: en/ (English listing) + es/ (es-MX listing).
-    # Flutter does not recurse into asset subfolders, so each must be
-    # listed explicitly. Tree-shaken from release builds along with the
-    # DevOnly entry that consumes them.
-    - assets/dev_screenshots/en/
-    - assets/dev_screenshots/es/
   # Bundled STATIC fonts (switched from variable fonts 2026-05-21).
   #
   # History: google_fonts (runtime fetch) was dropped in May 2026 after

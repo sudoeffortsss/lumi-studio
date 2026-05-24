@@ -20,13 +20,32 @@ class SmartLookImage extends StatelessWidget {
     super.key,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
-    this.fadeInDuration = const Duration(milliseconds: 180),
+    this.fadeInDuration = Duration.zero,
+    this.memCacheWidth,
+    this.memCacheHeight,
   });
 
   final String path;
   final BoxFit fit;
   final Alignment alignment;
+
+  /// Default 2026-05-23: zero. Earlier default (180 ms) read as a
+  /// visible cream→image fade every time a thumbnail re-decoded after
+  /// LRU eviction (returning to Gallery from TryOn, scrolling a tile
+  /// back into view). With the bumped imageCache budget + memCache
+  /// sizing below, the in-memory hit rate is high enough that zero
+  /// fade is correct; on the rare cold decode the image just appears
+  /// without a flash band.
   final Duration fadeInDuration;
+
+  /// Decoded-bitmap width / height in PHYSICAL pixels. When the image
+  /// is rendered at a small surface (e.g. 2-column grid tile), passing
+  /// the actual painted size cuts memory by roughly (sourceW/cacheW)².
+  /// A 1024×1536 source painted at a 163-logical-pt tile on a 3x
+  /// device only needs ~489 px wide; decoding at full source size
+  /// wastes ~10x the RAM and accelerates LRU eviction.
+  final int? memCacheWidth;
+  final int? memCacheHeight;
 
   static const Color _fallbackCream = Color(0xFFEFE9E0);
 
@@ -44,6 +63,8 @@ class SmartLookImage extends StatelessWidget {
         fit: fit,
         alignment: alignment,
         fadeInDuration: fadeInDuration,
+        memCacheWidth: memCacheWidth,
+        memCacheHeight: memCacheHeight,
         placeholder: (_, _) => const ColoredBox(color: _fallbackCream),
         errorWidget: (_, _, _) => const ColoredBox(color: _fallbackCream),
       );
@@ -52,6 +73,8 @@ class SmartLookImage extends StatelessWidget {
       path,
       fit: fit,
       alignment: alignment,
+      cacheWidth: memCacheWidth,
+      cacheHeight: memCacheHeight,
       errorBuilder: (_, _, _) => const ColoredBox(color: _fallbackCream),
     );
   }

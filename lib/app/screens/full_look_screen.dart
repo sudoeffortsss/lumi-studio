@@ -19,6 +19,7 @@ import '../state/profile_store.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/glass_chip.dart';
 import '../ui/lumi_top_banner.dart';
+import '../ui/image_pin_pool.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
 import '../ui/smart_look_image.dart';
@@ -196,16 +197,17 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
   /// Bounded retry counters for the three [CachedNetworkImage] surfaces
   /// on this screen — BEFORE photo, AFTER (live job) photo, AFTER
-  /// (historical) photo. Failed loads stick until the URL changes, so a
-  /// transient first-load failure (cold-launch network blip, expired
-  /// signed URL) would otherwise stick the failure forever. Each
-  /// `errorWidget` posts a retry through the matching `_on*LoadFailed`
-  /// hook below;
-  /// the hook re-mints the signed URL (changing the cache key →
-  /// fresh download). Capped at 1 retry so a genuinely-broken URL
-  /// can't ping-pong forever. Mirrors the pattern in
-  /// `_IdentityBlockState` (profile_screen.dart) and the thumb
-  /// widgets on Home / Wardrobe.
+  /// (historical) photo. Failed loads stick because we feed the package
+  /// a stable cacheKey (see [_stableImageCacheKey]) so signed-URL token
+  /// rotation no longer flashes the photo — but that same stability
+  /// means a transient first-load failure would also stick forever
+  /// without an explicit retry signal. Each `errorWidget` posts a
+  /// retry through the matching `_on*LoadFailed` hook below; the hook
+  /// bumps this counter, which folds into the widget's `retryEpoch`,
+  /// which folds into the cacheKey — so the package re-fetches.
+  /// Capped at 1 retry so a genuinely-broken URL can't ping-pong
+  /// forever. Mirrors the pattern in `_IdentityBlockState`
+  /// (profile_screen.dart) and the thumb widgets on Home / Wardrobe.
   static const int _maxImageRetries = 1;
   int _beforeRetryCount = 0;
   int _heroRetryCount = 0;
@@ -363,10 +365,19 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   /// Compute current AFTER + BEFORE URLs and ask the [PinnedImage]
-  /// holders to keep them resident in `PaintingBinding.imageCache`.
+  /// holders to keep them resident in `PaintingBinding.imageCache`,
+  /// and additionally register them with [ImagePinPool] so the bitmap
+  /// survives this screen popping and a few subsequent navigations.
   /// Cheap to call repeatedly: each pin diffs the URL against its
   /// current pin and only re-attaches a listener when the URL
-  /// actually changes.
+  /// actually changes; the pool LRU-bumps the entry on re-pin.
+  ///
+  /// `cacheKey` must match the one fed to the rendering
+  /// [CachedNetworkImage] (see [_stableImageCacheKey]) — otherwise
+  /// the pin lives under a different cache entry than the painted
+  /// bitmap and doesn't protect it from LRU eviction. retryEpoch is
+  /// fixed at 0 here: the pin tracks the steady-state cache entry, not
+  /// transient retry rotations.
   void _refreshPins() {
     final histItem = widget.historicalItem;
     final job = GenerationsScope.of(context).current;
@@ -375,8 +386,18 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         ? histItem.imageUrl
         : ((isThisLook && job!.isComplete) ? job.signedUrl : null);
     final String? beforeUrl = histItem?.originalImageUrl ?? _beforeUrl;
-    _afterPin.pin(afterUrl);
-    _beforePin.pin(beforeUrl);
+    final String? afterKey =
+        afterUrl == null ? null : _stableImageCacheKey(afterUrl, 0);
+    final String? beforeKey =
+        beforeUrl == null ? null : _stableImageCacheKey(beforeUrl, 0);
+    _afterPin.pin(afterUrl, cacheKey: afterKey);
+    _beforePin.pin(beforeUrl, cacheKey: beforeKey);
+    if (afterUrl != null) {
+      ImagePinPool.instance.pin(afterUrl, cacheKey: afterKey);
+    }
+    if (beforeUrl != null) {
+      ImagePinPool.instance.pin(beforeUrl, cacheKey: beforeKey);
+    }
   }
 
   @override
@@ -403,7 +424,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   void _onBeforeLoadFailed() {
     if (_beforeRetryCount >= _maxImageRetries) return;
     if (!mounted) return;
-    _beforeRetryCount++;
+    setState(() => _beforeRetryCount++);
     final isHistorical = widget.historicalItem != null;
     final path = _signedForPath;
     debugPrint(
@@ -421,14 +442,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   /// errorBuilder hook for `_HistoricalHeroPhoto` (AFTER photo when
-  /// entered from Wardrobe). The signed URL came from
-  /// `/api/generations` — refreshing history re-mints it, the
-  /// `liveHist` re-resolves in build, and the new URL hits a fresh
-  /// cache key so [CachedNetworkImage] actually retries.
+  /// entered from Wardrobe). Bumps `_histRetryCount`, which folds into
+  /// the widget's `retryEpoch` and rotates its [_stableImageCacheKey]
+  /// salt → [CachedNetworkImage] re-fetches. Also kicks a history
+  /// refresh so the URL itself gets a fresh JWT (handles the case
+  /// where the cached URL really did expire).
   void _onHistLoadFailed() {
     if (_histRetryCount >= _maxImageRetries) return;
     if (!mounted) return;
-    _histRetryCount++;
+    setState(() => _histRetryCount++);
     debugPrint(
       '[FullLook] historical AFTER photo load failed — retry '
       '$_histRetryCount',
@@ -443,14 +465,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// fresh-flow job). The job's `signedUrl` was minted once by
   /// `/api/generate`; if it goes negative-cached we can't re-mint
   /// from `/api/generate` (would re-run Gemini), but the same row
-  /// also lives in `/api/generations` history. So we refresh
-  /// history, then ask the store to copy the freshly-signed URL
-  /// from `_history[generationId]` onto the live job — which makes
-  /// the [CachedNetworkImage] rebuild see a different key and try again.
+  /// also lives in `/api/generations` history. So we bump
+  /// `_heroRetryCount` (rotates the widget's [_stableImageCacheKey]
+  /// salt so [CachedNetworkImage] re-fetches), then refresh history
+  /// + copy the freshly-signed URL from `_history[generationId]`
+  /// onto the live job so the underlying URL is also fresh.
   void _onHeroLoadFailed() {
     if (_heroRetryCount >= _maxImageRetries) return;
     if (!mounted) return;
-    _heroRetryCount++;
+    setState(() => _heroRetryCount++);
     debugPrint(
       '[FullLook] live AFTER photo load failed — retry $_heroRetryCount',
     );
@@ -672,6 +695,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   imageUrl: liveHist.imageUrl,
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHistLoadFailed,
+                  retryEpoch: _histRetryCount,
                 )
               else
                 _HeroPhoto(
@@ -679,6 +703,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHeroLoadFailed,
                   onRetry: _retryGeneration,
+                  retryEpoch: _heroRetryCount,
                 ),
               // BEFORE photo — always mounted, only visible while
               // peeking. maintainState + maintainAnimation +
@@ -692,6 +717,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 child: _BeforePhoto(
                   signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
                   onLoadFailed: _onBeforeLoadFailed,
+                  retryEpoch: _beforeRetryCount,
                 ),
               ),
             ],
@@ -842,13 +868,49 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 /// the profile), we render a neutral cream backdrop rather than the
 /// old hero_selfie.jpg mock — better an empty placeholder than the
 /// wrong face when the user taps Compare.
+/// Stable cache key for [CachedNetworkImage]. Strips the `?token=...`
+/// query suffix from Supabase signed URLs so a re-signed URL (same
+/// underlying object, fresh JWT) reuses the cached bitmap instead of
+/// being treated as a new image — which would flash the placeholder
+/// for a frame while re-decoding.
+///
+/// Why this matters: every `/api/generations` GET mints fresh signed
+/// URLs for every history row. Each successful generation triggers a
+/// `loadHistory()` that fans out as a global `notifyListeners()`. The
+/// FullLookScreen subscribes to that store, so generating B while
+/// viewing A would rebuild A's CachedNetworkImage with a *new* URL
+/// string (same path, new `?token=`), invalidate its cacheKey, flash
+/// cream, then re-render. Stabilising the key on the path-only prefix
+/// makes those rebuilds no-ops at the image-cache layer.
+///
+/// `retryEpoch` is folded in so an `errorWidget`-triggered retry can
+/// bump the salt and force a fresh fetch — preserving the existing
+/// `_on*LoadFailed` recovery contract without re-introducing the
+/// signed-URL-rotation flash.
+String _stableImageCacheKey(String url, int retryEpoch) {
+  final q = url.indexOf('?');
+  final path = q < 0 ? url : url.substring(0, q);
+  return retryEpoch == 0 ? path : '$path#retry$retryEpoch';
+}
+
 class _BeforePhoto extends StatelessWidget {
   final String? signedUrl;
 
   /// Called via post-frame from `errorBuilder` so the parent state
   /// can re-mint the signed URL. See [_FullLookLayoutState._onBeforeLoadFailed].
   final VoidCallback? onLoadFailed;
-  const _BeforePhoto({this.signedUrl, this.onLoadFailed});
+
+  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
+  /// so the CachedNetworkImage cacheKey rotates and the package retries
+  /// the network fetch. Decouples retry-triggering from signed-URL
+  /// token rotation — see [_stableImageCacheKey] for the no-flash
+  /// rationale.
+  final int retryEpoch;
+  const _BeforePhoto({
+    this.signedUrl,
+    this.onLoadFailed,
+    this.retryEpoch = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -859,6 +921,7 @@ class _BeforePhoto extends StatelessWidget {
     return SizedBox.expand(
       child: CachedNetworkImage(
         imageUrl: url,
+        cacheKey: _stableImageCacheKey(url, retryEpoch),
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.4),
         fadeInDuration: Duration.zero,
@@ -932,10 +995,18 @@ class _HistoricalHeroPhoto extends StatelessWidget {
   /// can re-mint history-derived URLs. See
   /// [_FullLookLayoutState._onHistLoadFailed].
   final VoidCallback? onLoadFailed;
+
+  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
+  /// so the CachedNetworkImage cacheKey rotates and the package retries
+  /// the network fetch. Decouples retry-triggering from signed-URL
+  /// token rotation — see [_stableImageCacheKey] for the no-flash
+  /// rationale.
+  final int retryEpoch;
   const _HistoricalHeroPhoto({
     required this.imageUrl,
     required this.fallbackAsset,
     this.onLoadFailed,
+    this.retryEpoch = 0,
   });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
@@ -945,6 +1016,7 @@ class _HistoricalHeroPhoto extends StatelessWidget {
     return SizedBox.expand(
       child: CachedNetworkImage(
         imageUrl: imageUrl,
+        cacheKey: _stableImageCacheKey(imageUrl, retryEpoch),
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
         fadeInDuration: Duration.zero,
@@ -1000,11 +1072,19 @@ class _HeroPhoto extends StatelessWidget {
   /// `_FullLookLayoutState.didChangeDependencies`, and a retry CTA
   /// would mislead the user into hammering a guaranteed-fail call).
   final VoidCallback? onRetry;
+
+  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
+  /// so the CachedNetworkImage cacheKey rotates and the package retries
+  /// the network fetch. Decouples retry-triggering from signed-URL
+  /// token rotation — see [_stableImageCacheKey] for the no-flash
+  /// rationale.
+  final int retryEpoch;
   const _HeroPhoto({
     this.job,
     required this.fallbackAsset,
     this.onLoadFailed,
     this.onRetry,
+    this.retryEpoch = 0,
   });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
@@ -1033,6 +1113,7 @@ class _HeroPhoto extends StatelessWidget {
     } else if (job!.isComplete && job!.signedUrl != null) {
       content = CachedNetworkImage(
         imageUrl: job!.signedUrl!,
+        cacheKey: _stableImageCacheKey(job!.signedUrl!, retryEpoch),
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
         fadeInDuration: Duration.zero,
@@ -1342,49 +1423,26 @@ class _BottomPanelState extends State<_BottomPanel> {
     'Lips': GlobalKey(),
   };
 
-  void _expandPanel() {
-    if (!widget.controller.isAttached) return;
-    if ((widget.controller.size - widget.maxSize).abs() < 0.001) return;
-    widget.controller.animateTo(
-      widget.maxSize,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  /// Palette → Shop bridge. Auto-expands the panel if it's collapsed
-  /// (so the user can actually see where they land), then scrolls the
-  /// matching Shop sub-section header to the top of the panel viewport.
+  /// Palette → Shop bridge. Scrolls the matching Shop sub-section
+  /// header to the top of the panel viewport.
   ///
-  /// Awaits the expand animation before starting the scroll so the
-  /// target widget has finished laying out at its expanded position —
-  /// firing `ensureVisible` mid-resize gives wrong offsets.
-  Future<void> _scrollToAnatomy(String anatomy) async {
+  /// The earlier "auto-expand the panel first" branch was removed
+  /// 2026-05-23 per spec: the panel's only expand affordance is
+  /// press-and-swipe-up. If the user taps a palette anatomy with
+  /// the panel collapsed, the scroll still happens within whatever
+  /// height the panel currently occupies — they can swipe up
+  /// afterward to see more.
+  void _scrollToAnatomy(String anatomy) {
     final key = _anatomyAnchors[anatomy];
     if (key == null) return;
-    if (widget.controller.isAttached &&
-        (widget.controller.size - widget.maxSize).abs() > 0.001) {
-      await widget.controller.animateTo(
-        widget.maxSize,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
-      if (!mounted) return;
-    }
-    // Defer the scroll to the next frame so the panel expand has
-    // fully laid out before we resolve the target context. Avoids
-    // both the `use_build_context_synchronously` lint and the rare
-    // off-by-one offset when ensureVisible fires mid-resize.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = key.currentContext;
-      if (ctx == null) return;
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: 0.0,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeOut,
-      );
-    });
+    final ctx = key.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.0,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -1438,37 +1496,40 @@ class _BottomPanelState extends State<_BottomPanel> {
                       onShare: widget.onShare,
                     ),
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: _expandPanel,
-                        // ClampingScrollPhysics: no bounce on the inner
-                        // list. Panel itself snaps between two ends —
-                        // never parks in between, never overshoots.
-                        child: ListView(
-                          controller: scrollController,
-                          physics: const ClampingScrollPhysics(),
-                          padding: EdgeInsets.fromLTRB(
-                            AppSpace.lg,
-                            AppSpace.xs,
-                            AppSpace.lg,
-                            safeBottom + AppSpace.xl,
-                          ),
-                          children: [
-                            _PaletteSection(
-                              palette: widget.look.palette,
-                              onAnatomyTap: _scrollToAnatomy,
-                            ),
-                            const SizedBox(height: AppSpace.xl),
-                            _FocusSection(
-                              applicationSteps: widget.look.applicationSteps,
-                            ),
-                            const SizedBox(height: AppSpace.xl),
-                            _ShopSection(
-                              look: widget.look,
-                              anatomyAnchors: _anatomyAnchors,
-                            ),
-                          ],
+                      // Tap-to-expand on the body was removed 2026-05-23 —
+                      // it surprised users by snapping the panel to its
+                      // upper position during normal taps inside the
+                      // content area. Drag + the handle-tap (in
+                      // [_DragHandle._onTap]) remain as the two
+                      // expand affordances.
+                      //
+                      // ClampingScrollPhysics: no bounce on the inner
+                      // list. Panel itself snaps between two ends —
+                      // never parks in between, never overshoots.
+                      child: ListView(
+                        controller: scrollController,
+                        physics: const ClampingScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          AppSpace.lg,
+                          AppSpace.xs,
+                          AppSpace.lg,
+                          safeBottom + AppSpace.xl,
                         ),
+                        children: [
+                          _PaletteSection(
+                            palette: widget.look.palette,
+                            onAnatomyTap: _scrollToAnatomy,
+                          ),
+                          const SizedBox(height: AppSpace.xl),
+                          _FocusSection(
+                            applicationSteps: widget.look.applicationSteps,
+                          ),
+                          const SizedBox(height: AppSpace.xl),
+                          _ShopSection(
+                            look: widget.look,
+                            anatomyAnchors: _anatomyAnchors,
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -1551,24 +1612,18 @@ class _PanelHeader extends StatelessWidget {
     );
   }
 
-  /// Tap on the handle row toggles between the two snap positions.
-  void _onTap() {
-    if (!controller.isAttached) return;
-    final current = controller.size;
-    final mid = (minSize + maxSize) / 2;
-    final target = current < mid ? maxSize : minSize;
-    controller.animateTo(
-      target,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    // Tap-to-toggle on the header row was removed 2026-05-23 — the
+    // opaque hit-test region covered phantom-spacer / grip / chip-row
+    // background, so the user would accidentally fire snap-to-max
+    // when their tap landed anywhere along the header that wasn't a
+    // chip. Per spec, the panel's ONLY expand affordance is
+    // press-and-swipe-up (handled below via onVerticalDrag*). The
+    // chips (Compare / Save / Share) keep their own onTap; nothing in
+    // the header animates the panel anymore.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: _onTap,
       onVerticalDragUpdate: (details) =>
           _onDragUpdate(context, details.delta.dy),
       onVerticalDragEnd: (details) =>

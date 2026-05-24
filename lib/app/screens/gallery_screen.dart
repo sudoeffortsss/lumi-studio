@@ -136,6 +136,18 @@ class _LookCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Decode each tile at roughly the painted physical size so a
+    // 1024×1536 source doesn't sit in memory as ~6 MB per tile. The
+    // 2-col grid leaves each tile ~half the screen wide; rounding up
+    // to 600 PX gives some retina headroom without going wasteful.
+    // Pairs with the bumped imageCache budget in main.dart — bigger
+    // budget + smaller per-entry footprint = far higher in-memory hit
+    // rate after scrolling / round-tripping through TryOn.
+    final media = MediaQuery.of(context);
+    final tileWidthLogical =
+        (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
+    final memCacheWidth = (tileWidthLogical * media.devicePixelRatio).round();
+
     return GestureDetector(
       onTap: () => _open(context),
       behavior: HitTestBehavior.opaque,
@@ -153,6 +165,7 @@ class _LookCell extends StatelessWidget {
               look.imageAsset,
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.55),
+              memCacheWidth: memCacheWidth,
             ),
             // Bottom vignette — black-fade so the title + tagline
             // read against any underlying photo (Gilda's gold-lit
