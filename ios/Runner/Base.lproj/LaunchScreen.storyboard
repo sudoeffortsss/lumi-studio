@@ -20,9 +20,10 @@
                              LaunchImage on devices whose aspect ratio doesn't match the
                              1320×2868 source (iPhone Pro Max-sized; iPad/SE letterbox up/down,
                              but the cream blends seamlessly so the user never sees a band).
-                             Image itself is `assets/dev_screenshots/en/splash.png` resized to
-                             1x/2x/3x — a real-app screenshot of Flutter SplashScreen's first
-                             frame. Stage 1 (this storyboard) renders that image while iOS
+                             Image is the real Flutter SplashScreen first-frame render with
+                             the top status-bar / Dynamic Island strip wiped to cream — iOS
+                             draws the real status bar on top, so a baked-in 9:41 would ghost.
+                             Stage 1 (this storyboard) renders that image while iOS
                              warms up Flutter; Stage 2 (lib/app/screens/splash_screen.dart)
                              takes over with the live widget (same layout, same color, animated
                              mascot blink). Result: user perceives "logo appears instantly →
