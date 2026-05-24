@@ -892,5 +892,40 @@
   "deleteAccountRestartHint": "Your account was deleted. Please close and reopen Lumi Studio.",
   "@deleteAccountRestartHint": {
     "description": "Capsule toast shown in the rare case the account was deleted server-side but a fresh anonymous session could not be created (offline). A manual relaunch recovers. 'Lumi Studio' is the brand name — keep it untranslated."
+  },
+
+  "commonSave": "Save",
+  "@commonSave": {
+    "description": "Reusable 'Save' label for primary CTAs in forms / editing sheets across the app."
+  },
+
+  "profileCreatorRowLabel": "Are you a creator?",
+  "@profileCreatorRowLabel": {
+    "description": "Settings sheet row that opens the creator-handles capture sheet. Phrased as an inviting question so it self-selects — regular users ignore it, creators tap it."
+  },
+
+  "creatorSheetEyebrow": "FOR CREATORS",
+  "@creatorSheetEyebrow": {
+    "description": "All-caps eyebrow at the top of the creator-handles sheet."
+  },
+
+  "creatorSheetBody": "Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.",
+  "@creatorSheetBody": {
+    "description": "Body copy of the creator-handles sheet. 'Lumi Queen' is the subscription brand name — keep it untranslated."
+  },
+
+  "creatorSheetHandleHint": "username",
+  "@creatorSheetHandleHint": {
+    "description": "Placeholder text inside each handle TextField. Shown after a permanent '@' prefix, so the field reads '@ username'. Shared by both the Instagram and TikTok fields."
+  },
+
+  "creatorHandlesSaved": "Thanks, saved",
+  "@creatorHandlesSaved": {
+    "description": "Capsule toast confirming the user's social handles were saved."
+  },
+
+  "creatorHandlesSaveFailed": "Couldn't save. Try again.",
+  "@creatorHandlesSaveFailed": {
+    "description": "Capsule toast shown when saving the social handles fails (network error or backend unreachable)."
   }
 }

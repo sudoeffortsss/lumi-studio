@@ -28,6 +28,7 @@ import '../ui/lumi.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
+import '../ui/pill_button.dart';
 import '../ui/pinned_image.dart';
 import '../ui/restart_widget.dart';
 import '../ui/smart_look_image.dart';
@@ -308,6 +309,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                   },
                 ),
                 _SettingsDivider(),
+                // Lets a creator leave a handle to be contacted.
+                _SettingsRow(
+                  icon: Icons.alternate_email,
+                  label: AppLocalizations.of(context)!.profileCreatorRowLabel,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _showCreatorHandlesSheet(context);
+                  },
+                ),
+                _SettingsDivider(),
                 // Apple Guideline 5.1.1(v): account deletion must be
                 // reachable from within the app. Destructive styling
                 // (red icon + label) sets it apart from the neutral
@@ -560,6 +571,19 @@ class _ProfileScreenState extends State<ProfileScreen>
           ),
         ),
       ),
+    );
+  }
+
+  /// Opens the "Are you a creator?" sheet — an optional capture point
+  /// for the user's Instagram / TikTok handles. A filled handle is the
+  /// signal that a Lumi user is a content creator worth reaching out
+  /// to (distribution, not profile display).
+  void _showCreatorHandlesSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => const _CreatorHandlesSheet(),
     );
   }
 
@@ -1147,6 +1171,226 @@ class _SettingsDivider extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
       child: Container(height: 0.5, color: brand.ink.withValues(alpha: 0.08)),
+    );
+  }
+}
+
+/// Bottom sheet for capturing the user's social handles. Opened from
+/// the Settings "Are you a creator?" row. Pre-fills from the server on
+/// open; the primary CTA saves both handles.
+///
+/// Fail-soft: if the pre-fill GET fails (offline, or the backend
+/// endpoint not yet deployed) the sheet still opens with empty fields,
+/// so the UI is fully testable independently of the backend.
+class _CreatorHandlesSheet extends StatefulWidget {
+  const _CreatorHandlesSheet();
+
+  @override
+  State<_CreatorHandlesSheet> createState() => _CreatorHandlesSheetState();
+}
+
+class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
+  final _instagram = TextEditingController();
+  final _tiktok = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+  bool _didLoad = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // ProfileScope.of() is unsafe in initState; didChangeDependencies
+    // is the first place inherited widgets are reachable.
+    if (!_didLoad) {
+      _didLoad = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final handles = await ProfileScope.of(context).loadCreatorHandles();
+      if (!mounted) return;
+      setState(() {
+        _instagram.text = handles.instagram ?? '';
+        _tiktok.text = handles.tiktok ?? '';
+        _loading = false;
+      });
+    } catch (_) {
+      // Fail-soft: open with empty fields.
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context)!;
+    setState(() => _saving = true);
+    try {
+      final ig = _instagram.text.trim();
+      final tt = _tiktok.text.trim();
+      await ProfileScope.of(context).saveCreatorHandles(
+        instagram: ig.isEmpty ? null : ig,
+        tiktok: tt.isEmpty ? null : tt,
+      );
+      if (!mounted) return;
+      // Show the toast before popping — it lives in the app-level
+      // banner, so it survives the sheet closing.
+      LumiNotifications.show(
+        context,
+        l10n.creatorHandlesSaved,
+        icon: Icons.check_rounded,
+      );
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      LumiNotifications.show(
+        context,
+        l10n.creatorHandlesSaveFailed,
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _instagram.dispose();
+    _tiktok.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpace.lg,
+          AppSpace.md,
+          AppSpace.lg,
+          AppSpace.lg + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SolidCard(
+          padding: const EdgeInsets.all(AppSpace.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l10n.creatorSheetEyebrow, style: AppText.eyebrow()),
+              const SizedBox(height: AppSpace.sm),
+              Text(l10n.creatorSheetBody, style: AppText.bodySoft()),
+              const SizedBox(height: AppSpace.lg),
+              // "Instagram" / "TikTok" are brand names — intentionally
+              // not localized, same policy as the language sheet's
+              // "English" / "Español".
+              _HandleField(
+                label: 'Instagram',
+                controller: _instagram,
+                hint: l10n.creatorSheetHandleHint,
+                enabled: !_loading,
+              ),
+              const SizedBox(height: AppSpace.md),
+              _HandleField(
+                label: 'TikTok',
+                controller: _tiktok,
+                hint: l10n.creatorSheetHandleHint,
+                enabled: !_loading,
+              ),
+              const SizedBox(height: AppSpace.lg),
+              PillButton(
+                label: l10n.commonSave,
+                onPressed: (_loading || _saving) ? null : _save,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One labelled handle input (one per platform) for
+/// [_CreatorHandlesSheet]: a small label above a filled, rounded
+/// TextField with a permanent "@" prefix.
+class _HandleField extends StatelessWidget {
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+  final bool enabled;
+
+  const _HandleField({
+    required this.label,
+    required this.hint,
+    required this.controller,
+    required this.enabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: appText(
+            12,
+            FontWeight.w600,
+            color: brand.inkSoft,
+            letterSpacing: 0.3,
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: controller,
+          enabled: enabled,
+          autocorrect: false,
+          enableSuggestions: false,
+          maxLength: 50,
+          cursorColor: brand.accentHi,
+          style: appText(15, FontWeight.w600, color: brand.ink),
+          decoration: InputDecoration(
+            counterText: '',
+            isDense: true,
+            prefixText: '@',
+            prefixStyle: appText(15, FontWeight.w600, color: brand.inkSoft),
+            hintText: hint,
+            hintStyle: appText(
+              15,
+              FontWeight.w400,
+              color: brand.inkSoft.withValues(alpha: 0.6),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpace.md,
+              vertical: 14,
+            ),
+            filled: true,
+            fillColor: brand.ink.withValues(alpha: 0.04),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide.none,
+            ),
+            // Match enabled so the brief pre-fill loading state is
+            // visually identical to the idle field (no border flash).
+            disabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide(
+                color: brand.accentHi.withValues(alpha: 0.55),
+                width: 1.5,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -4,6 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/api_client.dart';
 import '../models/user_profile.dart';
 
+/// The user's self-reported social handles. A non-null value flags the
+/// user as a potential content creator (distribution signal). See
+/// [ProfileStore.loadCreatorHandles] / [ProfileStore.saveCreatorHandles].
+typedef CreatorHandles = ({String? instagram, String? tiktok});
+
 /// Onboarding profile — fetched once at boot, mutated by the name +
 /// selfie screens, read by splash routing to decide onboarding vs
 /// main-flow. Server is the source of truth; the in-memory copy just
@@ -129,6 +134,28 @@ class ProfileStore extends ChangeNotifier {
   /// that reboot, so there is nothing to reset here.
   Future<void> deleteAccount() async {
     await _api.deleteJson('/api/account');
+  }
+
+  /// Fetch the user's self-reported social handles (for pre-filling the
+  /// Settings "Are you a creator?" sheet). Either value may be null.
+  /// Throws [ApiException] on failure — the sheet treats that as
+  /// "no handles yet" and opens with empty fields.
+  Future<CreatorHandles> loadCreatorHandles() async {
+    final body = await _api.getJson('/api/creator-handles');
+    return (
+      instagram: body['instagram_handle'] as String?,
+      tiktok: body['tiktok_handle'] as String?,
+    );
+  }
+
+  /// Persist the user's social handles. Pass null/empty to clear a
+  /// field. A filled handle is the distribution signal that this user
+  /// is a content creator. Throws [ApiException] on failure.
+  Future<void> saveCreatorHandles({String? instagram, String? tiktok}) async {
+    await _api.postJson('/api/creator-handles', body: {
+      'instagram_handle': instagram,
+      'tiktok_handle': tiktok,
+    });
   }
 
   /// Partial update: pass only the fields you want to change.

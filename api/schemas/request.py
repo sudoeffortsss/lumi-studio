@@ -82,3 +82,15 @@ class PurchaseCreditPackRequest(BaseModel):
                     "Purchases.purchaseStoreProduct "
                     "(StoreTransaction.transactionIdentifier).",
     )
+
+
+# --- 6. Creator social handles ---
+class CreatorHandlesRequest(BaseModel):
+    """Optional self-reported social handles. A filled handle flags a
+    Lumi user as a content creator (see POST /api/creator-handles).
+
+    Both fields optional; the client always sends both keys, so a
+    null/empty value clears that handle. The server normalizes the
+    value (trims whitespace, strips a leading '@')."""
+    instagram_handle: str | None = Field(None, max_length=60)
+    tiktok_handle: str | None = Field(None, max_length=60)

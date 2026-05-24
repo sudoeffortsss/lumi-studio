@@ -781,6 +781,62 @@ def update_display_name(
 
 
 # ==================================================================
+# Creator handles..
+# ==================================================================
+def _norm_handle(value: Optional[str]) -> Optional[str]:
+    """Normalize a self-reported social handle: trim whitespace, drop a
+    leading '@', and collapse an empty result to None (so a cleared
+    field stores NULL rather than '')."""
+    if value is None:
+        return None
+    cleaned = value.strip().lstrip("@").strip()
+    return cleaned or None
+
+
+@app.get("/api/creator-handles", tags=["Profile"])
+def get_creator_handles(user: UserPayload = Depends(verify_token)):
+    """Return the caller's stored social handles so the Settings sheet
+    can pre-fill its fields. Either value may be null."""
+    db = supabase_admin or supabase
+    res = (
+        db.table("users")
+        .select("instagram_handle, tiktok_handle")
+        .eq("id", user.id)
+        .maybe_single()
+        .execute()
+    )
+    row = (res.data if res else None) or {}
+    return {
+        "instagram_handle": row.get("instagram_handle"),
+        "tiktok_handle": row.get("tiktok_handle"),
+    }
+
+
+@app.post("/api/creator-handles", tags=["Profile"])
+def update_creator_handles(
+    payload: req_models.CreatorHandlesRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    """Store the caller's self-reported social handles.
+
+    A creator leaves this in Settings to be contacted about working
+    together. The app does not show it.
+
+    Handles are normalized (trimmed, leading '@' stripped); an empty
+    value clears the column. The client always sends both keys, so
+    this is a full replace of the two columns.
+    """
+    instagram = _norm_handle(payload.instagram_handle)
+    tiktok = _norm_handle(payload.tiktok_handle)
+    db = supabase_admin or supabase
+    db.table("users").update({
+        "instagram_handle": instagram,
+        "tiktok_handle": tiktok,
+    }).eq("id", user.id).execute()
+    return {"instagram_handle": instagram, "tiktok_handle": tiktok}
+
+
+# ==================================================================
 # Data — templates and products (admin / debug).
 # ==================================================================
 @app.get("/api/templates",
