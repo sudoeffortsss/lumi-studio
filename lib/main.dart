@@ -311,16 +311,12 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
                             ),
                           );
                         },
-                        home: FutureBuilder<void>(
-                          future: _bootstrap,
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState !=
-                                ConnectionState.done) {
-                              return const _BootSplash();
-                            }
-                            return const SplashScreen();
-                          },
-                        ),
+                        // SplashScreen is the first frame Flutter paints
+                        // and it owns the boot wait — it holds (showing
+                        // the live animated splash, identical to the iOS
+                        // launch storyboard) until `_bootstrap` resolves,
+                        // then routes. No blank intermediate widget.
+                        home: SplashScreen(bootstrap: _bootstrap),
                       ),
                     ),
                   ),
@@ -331,14 +327,5 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
         ), // ArchetypeScope
       ),
     );
-  }
-}
-
-class _BootSplash extends StatelessWidget {
-  const _BootSplash();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(backgroundColor: brand.bg1, body: const SizedBox.shrink());
   }
 }
