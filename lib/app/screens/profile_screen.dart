@@ -254,7 +254,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       // English (trademark + tech detail; localizing
                       // would just add noise).
                       Text(
-                        'Lumi Studio · v1.0.0',
+                        'v1.0.0',
                         style: AppText.label().copyWith(
                           color: brand.inkSoft.withValues(alpha: 0.6),
                           letterSpacing: 0.4,
