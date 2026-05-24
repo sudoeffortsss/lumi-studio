@@ -775,19 +775,33 @@ class _Avatar extends StatelessWidget {
   final VoidCallback? onLoadFailed;
   const _Avatar({required this.signedUrl, this.onLoadFailed});
 
+  /// Mascot shown when there's no real selfie (user skipped the
+  /// onboarding capture) or a photo URL fails to load. Bare Lumi face:
+  /// no stardust halo, no ring. The face is round and carries its own
+  /// soft shadow, so it stands on its own without a frame.
   static const Widget _fallback = Center(
     child: Lumi(
       size: 88,
-      mascotSize: 72,
+      mascotSize: 88,
       tilt: 0,
       lockGaze: true,
       blinkSpeed: 1.0,
-      dotStride: 3,
+      showHalo: false,
     ),
   );
 
   @override
   Widget build(BuildContext context) {
+    // Empty avatar — user skipped the onboarding selfie. Just the bare
+    // mascot face: NO framing circle and NO stardust. The bordered
+    // container below exists to crop a real photo; stacked around the
+    // mascot's own round face (plus its stardust ring) it read as a
+    // cluttered double ring.
+    if (signedUrl == null) {
+      return const SizedBox(width: 88, height: 88, child: _fallback);
+    }
+
+    // Real photo — framed circular avatar.
     return Container(
       width: 88,
       height: 88,
@@ -807,25 +821,23 @@ class _Avatar extends StatelessWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: signedUrl == null
-          ? _fallback
-          : CachedNetworkImage(
-              imageUrl: signedUrl!,
-              fit: BoxFit.cover,
-              fadeInDuration: Duration.zero,
-              placeholder: (_, _) => const SizedBox.expand(),
-              errorWidget: (_, _, _) {
-                // Defer past the build phase — calling back into the
-                // parent's setState directly inside errorWidget would
-                // schedule a rebuild during build. The post-frame
-                // callback fires after this paint settles.
-                final cb = onLoadFailed;
-                if (cb != null) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-                }
-                return _fallback;
-              },
-            ),
+      child: CachedNetworkImage(
+        imageUrl: signedUrl!,
+        fit: BoxFit.cover,
+        fadeInDuration: Duration.zero,
+        placeholder: (_, _) => const SizedBox.expand(),
+        errorWidget: (_, _, _) {
+          // Defer past the build phase — calling back into the parent's
+          // setState directly inside errorWidget would schedule a
+          // rebuild during build. The post-frame callback fires after
+          // this paint settles.
+          final cb = onLoadFailed;
+          if (cb != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+          }
+          return _fallback;
+        },
+      ),
     );
   }
 }
