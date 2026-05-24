@@ -117,6 +117,20 @@ class ProfileStore extends ChangeNotifier {
     }
   }
 
+  /// Apple App Store Guideline 5.1.1(v) account deletion. Calls the
+  /// backend `DELETE /api/account`, which wipes the user's storage
+  /// objects, generations, quiz history, and the auth identity itself.
+  ///
+  /// Throws [ApiException] on failure — the caller surfaces an error
+  /// and leaves the user signed in to retry. On success the caller is
+  /// responsible for swapping to a fresh anonymous Supabase session
+  /// and rebooting the app (see `RestartWidget`); this store's
+  /// in-memory copy is torn down with the rest of the widget tree on
+  /// that reboot, so there is nothing to reset here.
+  Future<void> deleteAccount() async {
+    await _api.deleteJson('/api/account');
+  }
+
   /// Partial update: pass only the fields you want to change.
   /// Backend returns the full profile; we adopt it as the new truth.
   Future<void> save({String? displayName, String? onboardingSelfiePath}) async {

@@ -29,6 +29,7 @@ import '../ui/lumi_top_banner.dart';
 import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
 import '../ui/pinned_image.dart';
+import '../ui/restart_widget.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import '../services/legal_launcher.dart';
@@ -65,10 +66,12 @@ import 'try_on_selfie_screen.dart';
 /// duplicated here so Profile stays a single-page identity portrait
 /// rather than a scrollable history.
 ///
-/// Account management (subscription / delete account / signout) is
-/// deliberately absent: anonymous Supabase auth has no signout
-/// concept that doesn't trash data, and subscription work comes
-/// later.
+/// The Settings sheet (cog, top-right) also carries the destructive
+/// "Delete account" action — Apple Guideline 5.1.1(v). It calls
+/// `DELETE /api/account`, then signs into a fresh anonymous identity
+/// and reboots the app via `RestartWidget`. There is still no plain
+/// "sign out": anonymous Supabase auth has no signout that doesn't
+/// strand the user's data.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
@@ -302,6 +305,21 @@ class _ProfileScreenState extends State<ProfileScreen>
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _showFeedbackSheet(context);
+                  },
+                ),
+                _SettingsDivider(),
+                // Apple Guideline 5.1.1(v): account deletion must be
+                // reachable from within the app. Destructive styling
+                // (red icon + label) sets it apart from the neutral
+                // rows above; the confirm dialog carries the credits +
+                // subscription warnings before anything is wiped.
+                _SettingsRow(
+                  icon: Icons.delete_outline_rounded,
+                  label: AppLocalizations.of(context)!.profileDeleteAccountLabel,
+                  destructive: true,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    _confirmAndDeleteAccount(context);
                   },
                 ),
                 // DevOnly: launches PaywallScreen in mock mode for
@@ -543,6 +561,96 @@ class _ProfileScreenState extends State<ProfileScreen>
         ),
       ),
     );
+  }
+
+  /// Apple Guideline 5.1.1(v) account deletion. Confirms with a
+  /// destructive dialog (the dialog body carries the forfeited-credits
+  /// and separately-billed-subscription warnings), calls the backend,
+  /// then swaps to a fresh anonymous identity and reboots the app so
+  /// no data from the deleted account survives into the new session.
+  Future<void> _confirmAndDeleteAccount(BuildContext context) async {
+    final l10n = AppLocalizations.of(context)!;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.deleteAccountDialogTitle),
+        content: Text(l10n.deleteAccountDialogBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.commonCancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: brand.error),
+            child: Text(l10n.deleteAccountDialogConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    // Block the UI while the delete + identity-swap runs — also stops
+    // a double-tap from firing a second DELETE.
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: Center(
+          child: CircularProgressIndicator(color: brand.accent),
+        ),
+      ),
+    );
+
+    // 1. Server-side delete. On failure nothing was removed — dismiss
+    //    the spinner, tell the user, leave them signed in to retry.
+    try {
+      await ProfileScope.of(context).deleteAccount();
+    } catch (_) {
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      LumiNotifications.show(
+        context,
+        l10n.deleteAccountFailed,
+        icon: Icons.error_outline_rounded,
+      );
+      return;
+    }
+
+    // 2. Account is gone server-side. Swap to a fresh anonymous
+    //    identity so the rebooted app boots clean. signInAnonymously
+    //    is critical: main() does not re-run on a RestartWidget
+    //    reboot, so without a valid session here the new _boot() and
+    //    onboarding would have no JWT.
+    try {
+      final auth = Supabase.instance.client.auth;
+      try {
+        await auth.signOut();
+      } catch (_) {
+        // Local session of an already-deleted user — ignore.
+      }
+      await auth.signInAnonymously();
+    } catch (_) {
+      // Rare: account is gone but a new session could not be created
+      // (offline). A manual relaunch recovers — main() signs in anon
+      // on a null session.
+      if (!context.mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      LumiNotifications.show(
+        context,
+        l10n.deleteAccountRestartHint,
+        icon: Icons.check_rounded,
+      );
+      return;
+    }
+
+    // 3. Full reboot. The progress dialog and every store are torn
+    //    down with the old tree; _boot() re-runs against the new
+    //    identity and SplashScreen routes into onboarding.
+    if (!context.mounted) return;
+    RestartWidget.restart(context);
   }
 }
 
@@ -932,14 +1040,24 @@ class _SettingsRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// Destructive rows (e.g. Delete account) tint the icon + label with
+  /// `brand.error` so the action reads as dangerous before it is even
+  /// tapped. The trailing chevron stays neutral — it is pure
+  /// affordance, not part of the warning.
+  final bool destructive;
+
   const _SettingsRow({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.destructive = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final iconColor = destructive ? brand.error : brand.inkSoft;
+    final labelColor = destructive ? brand.error : brand.ink;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -952,7 +1070,7 @@ class _SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: brand.inkSoft),
+              Icon(icon, size: 20, color: iconColor),
               const SizedBox(width: AppSpace.md),
               Expanded(
                 child: Text(
@@ -960,7 +1078,7 @@ class _SettingsRow extends StatelessWidget {
                   style: appText(
                     14,
                     FontWeight.w500,
-                    color: brand.ink,
+                    color: labelColor,
                   ),
                 ),
               ),

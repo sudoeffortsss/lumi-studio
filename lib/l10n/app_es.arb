@@ -183,5 +183,12 @@
   "quizPrompt03": "Me inclino hacia acabados pulidos, intencionales, silenciosamente caros.",
   "quizPrompt04": "Prefiero un maquillaje que nadie note. Como si solo me viera bien descansada.",
   "quizPrompt05": "Me gusta un contorno definido, una ceja marcada y bordes nítidos y gráficos.",
-  "quizPrompt06": "Prefiero verme casual o un poco rompe-reglas que demasiado perfecta."
+  "quizPrompt06": "Prefiero verme casual o un poco rompe-reglas que demasiado perfecta.",
+
+  "profileDeleteAccountLabel": "Eliminar cuenta",
+  "deleteAccountDialogTitle": "¿Eliminar cuenta?",
+  "deleteAccountDialogBody": "Esto elimina permanentemente tu cuenta y todo lo que contiene: tus looks, resultados del quiz y fotos. No se puede deshacer.\n\nLos créditos sin usar se perderán y no se pueden restaurar.\n\nApple cobra tu suscripción por separado. Eliminar tu cuenta no la cancela. Cancélala cuando quieras en Ajustes → ID de Apple → Suscripciones.",
+  "deleteAccountDialogConfirm": "Eliminar cuenta",
+  "deleteAccountFailed": "No se pudo eliminar tu cuenta. Revisa tu conexión e inténtalo de nuevo.",
+  "deleteAccountRestartHint": "Tu cuenta fue eliminada. Cierra y vuelve a abrir Lumi Studio."
 }

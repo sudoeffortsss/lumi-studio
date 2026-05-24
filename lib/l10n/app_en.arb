@@ -862,5 +862,35 @@
   "quizPrompt06": "I would rather look undone or a little rule-breaking than too perfect.",
   "@quizPrompt06": {
     "description": "Q6 of 6 — Refinement dimension (negative scoring)."
+  },
+
+  "profileDeleteAccountLabel": "Delete account",
+  "@profileDeleteAccountLabel": {
+    "description": "Destructive row at the bottom of the Profile Settings sheet. Opens the delete-account confirmation dialog. Apple Guideline 5.1.1(v)."
+  },
+
+  "deleteAccountDialogTitle": "Delete account?",
+  "@deleteAccountDialogTitle": {
+    "description": "Title of the account-deletion confirmation dialog."
+  },
+
+  "deleteAccountDialogBody": "This permanently deletes your account and everything in it: your looks, quiz results, and photos. This can't be undone.\n\nAny unused credits will be lost and can't be restored.\n\nYour subscription is billed separately by Apple. Deleting your account does not cancel it. Cancel anytime in Settings → Apple ID → Subscriptions.",
+  "@deleteAccountDialogBody": {
+    "description": "Body of the account-deletion confirmation dialog. Three paragraphs: (1) what is permanently erased, (2) unused PAYG credits are forfeited (consumables are not Apple-restorable), (3) the subscription is billed by Apple and must be cancelled separately in iOS Settings. Keep the blank-line paragraph breaks and the arrow characters."
+  },
+
+  "deleteAccountDialogConfirm": "Delete account",
+  "@deleteAccountDialogConfirm": {
+    "description": "Destructive confirm button on the account-deletion dialog. Cancel action reuses commonCancel."
+  },
+
+  "deleteAccountFailed": "Couldn't delete your account. Check your connection and try again.",
+  "@deleteAccountFailed": {
+    "description": "Capsule toast shown when DELETE /api/account fails. Nothing was removed; the user stays signed in and can retry."
+  },
+
+  "deleteAccountRestartHint": "Your account was deleted. Please close and reopen Lumi Studio.",
+  "@deleteAccountRestartHint": {
+    "description": "Capsule toast shown in the rare case the account was deleted server-side but a fresh anonymous session could not be created (offline). A manual relaunch recovers. 'Lumi Studio' is the brand name — keep it untranslated."
   }
 }
