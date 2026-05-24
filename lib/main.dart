@@ -51,6 +51,15 @@ Future<void> main() async {
     ),
   );
 
+  // Pre-decode the launch splash into the image cache so SplashScreen's
+  // first frame paints it synchronously. Without this, Image.asset
+  // decodes asynchronously on a cold start and the first frames show a
+  // blank cream Scaffold — the "splash -> blank -> splash" cold-start
+  // flash. Kicked off here, awaited just before runApp; it overlaps the
+  // Supabase init below at zero added latency, and the whole window is
+  // covered by the iOS launch storyboard anyway.
+  final splashPrecache = _precacheLaunchSplash();
+
   await Supabase.initialize(url: Env.supabaseUrl, anonKey: Env.supabaseAnonKey);
 
   // Reuse any stored session across restarts; if expired, refresh via the
@@ -80,7 +89,37 @@ Future<void> main() async {
     }
   }
 
+  // Block on the splash pre-decode (almost always already finished —
+  // the network calls above outlast it). Guarantees a non-blank first
+  // frame.
+  await splashPrecache;
   runApp(const BeautyPersonaApp());
+}
+
+/// Decodes `assets/images/launch_splash.png` into the global image
+/// cache before the first frame, so `SplashScreen`'s `Image.asset`
+/// paints synchronously instead of showing a blank cream Scaffold while
+/// it decodes (the cold-start blank flash). Context-free — there is no
+/// BuildContext before runApp — so it resolves the AssetImage directly.
+/// Best-effort: any decode failure is swallowed so it can never block
+/// launch.
+Future<void> _precacheLaunchSplash() {
+  const provider = AssetImage('assets/images/launch_splash.png');
+  final completer = Completer<void>();
+  final stream = provider.resolve(ImageConfiguration.empty);
+  late final ImageStreamListener listener;
+  listener = ImageStreamListener(
+    (_, __) {
+      stream.removeListener(listener);
+      if (!completer.isCompleted) completer.complete();
+    },
+    onError: (_, __) {
+      stream.removeListener(listener);
+      if (!completer.isCompleted) completer.complete();
+    },
+  );
+  stream.addListener(listener);
+  return completer.future;
 }
 
 class BeautyPersonaApp extends StatefulWidget {
