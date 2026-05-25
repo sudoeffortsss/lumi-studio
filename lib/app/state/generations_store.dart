@@ -9,6 +9,7 @@ import '../data/api_client.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
 import '../models/product_recommendation.dart';
+import '../services/app_review.dart';
 import '../services/selfie_uploader.dart';
 
 /// Owns the currently in-flight Gemini generation job so any screen can
@@ -322,6 +323,27 @@ class GenerationsStore extends ChangeNotifier {
     return File('${dir.path}/$_historyCacheFile');
   }
 
+  /// Deletes the on-disk JSON caches this store writes — the generation
+  /// history and recent-recommendations files, plus any orphaned `.tmp`
+  /// siblings from an interrupted atomic write.
+  ///
+  /// Static so the account-deletion flow can call it without a store
+  /// instance (see [ProfileStore.deleteAccount]). Best-effort: a
+  /// missing file is not an error.
+  static Future<void> clearLocalCacheFiles() async {
+    final dir = await getApplicationDocumentsDirectory();
+    for (final name in const [_historyCacheFile, _recentCacheFile]) {
+      for (final path in ['${dir.path}/$name', '${dir.path}/$name.tmp']) {
+        try {
+          final f = File(path);
+          if (await f.exists()) await f.delete();
+        } catch (e) {
+          debugPrint('clearLocalCacheFiles: $path — $e');
+        }
+      }
+    }
+  }
+
   /// Hydrate Wardrobe from the last successful `/api/generations`
   /// response before the network refresh finishes. Signed image URLs
   /// are 24h TTL on the backend, so same-day relaunches can paint the
@@ -551,6 +573,10 @@ class GenerationsStore extends ChangeNotifier {
     job.isFavorite = !original;
     _syncFavoriteToHistory(job.generationId!, job.isFavorite);
     notifyListeners();
+    // A "like" is an explicit moment of delight — the cue to ask for an
+    // App Store review (StoreKit decides if/when to actually show it).
+    // Only on favoriting, never on un-favoriting.
+    if (!original) unawaited(AppReview.onFavorite());
     try {
       final body = await _api.postJson(
         '/api/generations/${job.generationId}/favorite',
@@ -644,6 +670,8 @@ class GenerationsStore extends ChangeNotifier {
     }
     notifyListeners();
     unawaited(_persistHistoryCache());
+    // Same review cue as the live `toggleFavorite` — only on favoriting.
+    if (!original.isFavorite) unawaited(AppReview.onFavorite());
     try {
       final body = await _api.postJson(
         '/api/generations/$generationId/favorite',

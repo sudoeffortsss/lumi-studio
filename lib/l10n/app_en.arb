@@ -253,6 +253,11 @@
     "description": "Shown when CameraController.takePicture() throws."
   },
 
+  "selfieCameraOffHint": "Camera is off. Turn it on in Settings, or pick a photo from your album below.",
+  "@selfieCameraOffHint": {
+    "description": "In-frame viewfinder placeholder shown when the camera can't start (permission denied, or no camera on a simulator). Replaces a blank frame with an icon + this guidance. Shared between onboarding_selfie and try_on screens."
+  },
+
   "selfieErrorPhotoAccessDenied": "Photo access denied. Check Settings.",
   "@selfieErrorPhotoAccessDenied": {
     "description": "Shown when iOS gallery picker reports a PlatformException for denied photo-library permission."
@@ -441,6 +446,11 @@
   "profileSendFeedbackLabel": "Send feedback",
   "@profileSendFeedbackLabel": {
     "description": "Settings row label that opens the feedback sheet."
+  },
+
+  "profileRateLumiLabel": "Rate Lumi",
+  "@profileRateLumiLabel": {
+    "description": "Settings row label that deep-links to the App Store review page."
   },
 
   "profileFeedbackEyebrow": "SEND FEEDBACK",
@@ -907,6 +917,16 @@
   "creatorSheetEyebrow": "FOR CREATORS",
   "@creatorSheetEyebrow": {
     "description": "All-caps eyebrow at the top of the creator-handles sheet."
+  },
+
+  "creatorCardTitle": "Are you a creator?",
+  "@creatorCardTitle": {
+    "description": "Title of the soft, dismissible 'For creators' card on the Home tab. A self-selecting question so creators tap and non-creators scroll past."
+  },
+
+  "creatorCardBody": "We partner with creators on paid collaborations. Tap to introduce yourself.",
+  "@creatorCardBody": {
+    "description": "One-line body of the Home 'For creators' card. A teaser; the full pitch lives in the creator sheet it opens. Keep it short, one or two lines."
   },
 
   "creatorSheetBody": "Lumi partners with beauty creators on paid collaborations and revenue share. Add your handle and our team will reach out.",

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
@@ -67,26 +68,28 @@ class FaceDetectionService {
       final file = File(imagePath);
       final bytes = await file.readAsBytes();
 
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) {
+      // Decode + physically bake EXIF orientation + re-encode JPEG on a
+      // background isolate. `package:image` is pure Dart and CPU-heavy;
+      // running it on the UI isolate froze the whole app while a photo
+      // was processed. `Isolate.run` moves it off the UI thread so the
+      // app stays responsive. Returns null if the image can't decode.
+      final orientedBytes = await Isolate.run<Uint8List?>(() {
+        final decoded = img.decodeImage(bytes);
+        if (decoded == null) return null;
+        final oriented = img.bakeOrientation(decoded);
+        return Uint8List.fromList(img.encodeJpg(oriented));
+      });
+      if (orientedBytes == null) {
         debugPrint('[FaceDetection] image decode failed — letting through');
         return true;
       }
-
-      // Physically rotate pixels per EXIF so ML Kit sees an upright
-      // face. See class doc for why this matters.
-      final oriented = img.bakeOrientation(decoded);
-      final orientedBytes = Uint8List.fromList(img.encodeJpg(oriented));
 
       tempPath = '${imagePath}_oriented.jpg';
       await File(tempPath).writeAsBytes(orientedBytes);
 
       final inputImage = InputImage.fromFilePath(tempPath);
       final faces = await _faceDetector.processImage(inputImage);
-      debugPrint(
-        '[FaceDetection] ${faces.length} face(s) found '
-        '(${oriented.width}x${oriented.height})',
-      );
+      debugPrint('[FaceDetection] ${faces.length} face(s) found');
       return faces.isNotEmpty;
     } catch (e) {
       debugPrint('[FaceDetection] error — letting through: $e');

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
@@ -10,6 +11,7 @@ import '../models/product_recommendation.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
+import '../ui/creator_handles_sheet.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -147,6 +149,11 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ],
+                // "For creators" nudge — a soft, dismissible card that
+                // invites content creators to register their handle. It
+                // hides itself entirely (zero-height) once dismissed or
+                // once a handle is saved, so it costs nothing when gone.
+                const SliverToBoxAdapter(child: _ForCreatorsCard()),
                 // Recent creations peek — backward-looking 3-photo
                 // strip. Mirror of forward-looking Today's Edit; the
                 // two together turn Home into a daily time-axis. Hides
@@ -182,6 +189,153 @@ class _HomeScreenState extends State<HomeScreen>
   /// the paywall on tap rather than a flicker of the camera screen.
   void _openTryOnForBundle(BuildContext context, String templateId) {
     TryOnSelfieScreen.open(context, templateId: templateId);
+  }
+}
+
+/// Home "For creators" card — a soft, dismissible nudge inviting content
+/// creators to register their handle so the team can reach out about
+/// paid partnerships. Sits just below Today's Edit on the Today tab.
+///
+/// Deliberately NOT a blocking modal (2026-05-25 decision): a creator
+/// self-selects and taps it; a non-creator scrolls past at zero cost.
+/// Shown to every post-onboarding user until they either tap through and
+/// save a handle or dismiss it with the ✕. State is one SharedPreferences
+/// flag, [creatorCardDismissedPrefKey], shared with the creator-handle
+/// sheet — so saving a handle from anywhere (here or the Settings row)
+/// also retires this card.
+class _ForCreatorsCard extends StatefulWidget {
+  const _ForCreatorsCard();
+
+  @override
+  State<_ForCreatorsCard> createState() => _ForCreatorsCardState();
+}
+
+class _ForCreatorsCardState extends State<_ForCreatorsCard> {
+  /// null while the pref is still being read (render nothing, no flash);
+  /// true = dismissed or handle already saved (render nothing);
+  /// false = show the card.
+  bool? _dismissed;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDismissed();
+  }
+
+  Future<void> _loadDismissed() async {
+    bool dismissed = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      dismissed = prefs.getBool(creatorCardDismissedPrefKey) ?? false;
+    } catch (_) {
+      // Fail-soft: if prefs can't be read, show the card.
+    }
+    if (!mounted) return;
+    setState(() => _dismissed = dismissed);
+  }
+
+  Future<void> _dismiss() async {
+    setState(() => _dismissed = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(creatorCardDismissedPrefKey, true);
+    } catch (_) {
+      // Non-fatal: worst case the card returns on the next cold start.
+    }
+  }
+
+  Future<void> _openSheet() async {
+    final saved = await showCreatorHandlesSheet(context);
+    // The sheet writes the dismiss flag itself on a successful save;
+    // mirror it into local state so the card vanishes without a reload.
+    if (saved == true && mounted) setState(() => _dismissed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Still loading, or already resolved → occupy zero space.
+    if (_dismissed != false) return const SizedBox.shrink();
+
+    final l10n = AppLocalizations.of(context)!;
+    final gutter = Responsive.gutter(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+      child: GestureDetector(
+        onTap: _openSheet,
+        behavior: HitTestBehavior.opaque,
+        child: FrostedCard(
+          radius: AppRadius.md,
+          // Tighter on the right so the dismiss ✕ (which carries its own
+          // padding for a comfortable tap target) sits near the corner.
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.md,
+            AppSpace.xs,
+            AppSpace.md,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.alternate_email_rounded,
+                size: 26,
+                color: brand.accent,
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Text.rich, not plain Text: on a real iPhone a
+                    // plain Text renders our light weights heavier than
+                    // asked (it drifts toward the system font). Span
+                    // styles are composited in the engine, which honours
+                    // the weight — same fix as the onboarding title.
+                    Text.rich(
+                      TextSpan(
+                        text: l10n.creatorCardTitle,
+                        style: appText(
+                          15,
+                          FontWeight.w300,
+                          color: brand.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                      TextSpan(
+                        text: l10n.creatorCardBody,
+                        style: appText(
+                          12.5,
+                          FontWeight.w300,
+                          color: brand.ink,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Dismiss ✕ — its own gesture target, so tapping it closes
+              // the card instead of falling through to _openSheet. The
+              // generous padding gives it a comfortable tap target.
+              GestureDetector(
+                onTap: _dismiss,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.sm),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: brand.inkSoft,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).animate().fadeIn(duration: 300.ms);
   }
 }
 
@@ -740,7 +894,12 @@ class _ProductPicksStrip extends StatelessWidget {
           label: AppLocalizations.of(context)!.homeRecentProductsEyebrow,
         ),
         SizedBox(
-          height: 244,
+          // Sized tight to the card's natural content height so there's
+          // no dead space below the card (was 244, which left the card
+          // floating with a ~25px gap at the bottom of the strip). Each
+          // _ProductCard now stretches to fill this and pins its
+          // "Shop →" to the bottom-right, matching FullLookScreen.
+          height: 224,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -827,7 +986,6 @@ class _ProductCardState extends State<_ProductCard> {
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
@@ -886,19 +1044,25 @@ class _ProductCardState extends State<_ProductCard> {
                   height: 1.15,
                 ),
               ),
+              // Absorbs the leftover vertical space so "Shop →" pins to
+              // the bottom-right corner regardless of how many lines the
+              // product name took — same treatment as FullLookScreen's
+              // _AlternativeCard.
+              const Spacer(),
               if (item.purchaseLink != null &&
-                  item.purchaseLink!.isNotEmpty) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  AppLocalizations.of(context)!.homeShopArrow,
-                  style: appText(
-                    11,
-                    FontWeight.w700,
-                    color: brand.accent,
-                    letterSpacing: 0.4,
+                  item.purchaseLink!.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    AppLocalizations.of(context)!.homeShopArrow,
+                    style: appText(
+                      11,
+                      FontWeight.w700,
+                      color: brand.accent,
+                      letterSpacing: 0.4,
+                    ),
                   ),
                 ),
-              ],
             ],
           ),
         ),

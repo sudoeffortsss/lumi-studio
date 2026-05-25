@@ -288,6 +288,11 @@ class _CreationCellState extends State<_CreationCell> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
+          // Pin to the settings-card white. Without this, Material 3
+          // paints a warm surfaceTint wash from the theme primary
+          // (the orange brand.accent) — see the delete-account dialog.
+          backgroundColor: brand.card,
+          surfaceTintColor: Colors.transparent,
           title: Text(
             AppLocalizations.of(context)!.wardrobeDeleteDialogTitle,
           ),

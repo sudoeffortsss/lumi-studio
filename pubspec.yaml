@@ -69,6 +69,13 @@ dependencies:
   # via `img.decodeImage` + `img.bakeOrientation` re-emits an
   # upright JPEG that ML Kit can process correctly.
   image: ^4.3.0
+  # in_app_review — wraps StoreKit's SKStoreReviewController (iOS) and
+  # Play In-App Review (Android). Used to ask for an App Store rating
+  # at a moment of delight (the user's 1st and 4th "like"). Added
+  # 2026-05-25. `requestReview()` is a request, not a command — iOS
+  # decides if/when to show, caps at 3×/365 days, and no-ops in
+  # TestFlight builds.
+  in_app_review: ^2.0.11
 
 dev_dependencies:
   flutter_test:

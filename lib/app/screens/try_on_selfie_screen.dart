@@ -368,10 +368,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       final cams = await availableCameras();
       if (cams.isEmpty) {
         if (!mounted) return;
-        setState(() {
-          _initializing = false;
-          _errorMessage = AppLocalizations.of(context)!.selfieErrorNoCamera;
-        });
+        // No camera (common on simulators). Leave `_camera` null so
+        // _SelfiePreview renders its in-frame "camera unavailable"
+        // placeholder — no separate red error line needed.
+        setState(() => _initializing = false);
         return;
       }
       final front = cams.firstWhere(
@@ -403,12 +403,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     } catch (e) {
       debugPrint('try-on camera init failed: $e');
       if (!mounted) return;
-      setState(() {
-        _initializing = false;
-        _errorMessage = AppLocalizations.of(
-          context,
-        )!.selfieErrorCameraUnavailable;
-      });
+      // Permission denied / init threw. Leave `_camera` null so
+      // _SelfiePreview renders its in-frame "camera unavailable"
+      // placeholder (icon + Settings hint) instead of a blank frame.
+      setState(() => _initializing = false);
     }
   }
 
@@ -869,11 +867,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   }
 }
 
-/// Frame contents — four states:
+/// Frame contents — five states:
 ///   • initializing → faint apricot spinner
 ///   • live preview → mirrored front-camera feed, cover-cropped
 ///   • captured     → still image of the shot, mirrored to match
 ///   • uploading    → captured image dimmed under a 45% white veil
+///   • camera unavailable → in-frame placeholder (icon + Settings hint)
+///     when the camera can't start, instead of a blank frame
 class _SelfiePreview extends StatelessWidget {
   final CameraController? camera;
   final bool initializing;
@@ -918,6 +918,35 @@ class _SelfiePreview extends StatelessWidget {
                     strokeWidth: 2.0,
                     valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
+                ),
+              )
+            else
+              // Camera couldn't start — permission denied, or no camera
+              // (simulator). Fill the otherwise-blank frame with a
+              // graceful placeholder so the screen doesn't read as
+              // broken. The album chip below is the working fallback.
+              Container(
+                color: brand.bg1,
+                padding: const EdgeInsets.all(AppSpace.lg),
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.no_photography_rounded,
+                      size: 36,
+                      color: brand.inkSoft,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Text(
+                      AppLocalizations.of(context)!.selfieCameraOffHint,
+                      textAlign: TextAlign.center,
+                      style: AppText.label().copyWith(
+                        color: brand.inkSoft,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (uploading)

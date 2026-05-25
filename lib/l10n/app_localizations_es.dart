@@ -158,6 +158,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se pudo capturar. Inténtalo de nuevo.';
 
   @override
+  String get selfieCameraOffHint =>
+      'La cámara está desactivada. Actívala en Ajustes, o elige una foto de tu álbum abajo.';
+
+  @override
   String get selfieErrorPhotoAccessDenied =>
       'Acceso a fotos denegado. Revisa Ajustes.';
 
@@ -281,6 +285,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get profileSendFeedbackLabel => 'Enviar comentarios';
+
+  @override
+  String get profileRateLumiLabel => 'Valora Lumi';
 
   @override
   String get profileFeedbackEyebrow => 'ENVIAR COMENTARIOS';
@@ -593,6 +600,13 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get creatorSheetEyebrow => 'PARA CREADORAS';
+
+  @override
+  String get creatorCardTitle => '¿Eres creadora?';
+
+  @override
+  String get creatorCardBody =>
+      'Trabajamos con creadoras en colaboraciones pagadas. Toca para presentarte.';
 
   @override
   String get creatorSheetBody =>

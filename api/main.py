@@ -186,7 +186,15 @@ def get_archetype_bundles(
 @app.post("/api/generate",
           response_model=res_models.GenerateResponse,
           tags=["Core"])
-async def generate_image(
+# Plain `def`, NOT `async def`. This handler does blocking work end to
+# end: the Gemini call (10-30s) plus several sync Supabase reads/writes.
+# FastAPI runs a plain `def` route in its threadpool, so the asyncio
+# event loop stays free to serve every other request concurrently.
+# Making this `async def` (its previous form) ran all that blocking
+# work directly on the event loop and froze the whole worker for the
+# entire generation — every other request to that instance hung until
+# the generation finished. Never restore `async` to this handler.
+def generate_image(
     payload: req_models.GenerateRequest,
     user: UserPayload = Depends(ensure_user_exists),
 ):
@@ -274,7 +282,10 @@ async def generate_image(
         consumed_from = check.consumed_from or "free"
 
     try:
-        ai_result = await ai_painter.generate(
+        # Direct sync call — `generate_image` is a plain `def` running
+        # in FastAPI's threadpool, and `ai_painter.generate` is a plain
+        # blocking `def`. No `await`: there is no coroutine here.
+        ai_result = ai_painter.generate(
             user_id=user_id,
             template_id=template_id,
             user_image_path=payload.user_image_path,
@@ -614,7 +625,12 @@ def get_credit_balance(user: UserPayload = Depends(verify_token)):
 
 
 @app.post("/api/webhooks/revenuecat", tags=["Subscription"])
-async def revenuecat_webhook(
+# Plain `def`, NOT `async def`. The body is blocking — `sync_with_
+# revenuecat` makes a sync REST call to RevenueCat plus sync Supabase
+# writes. As an `async def` with no `await`, that ran on the event loop
+# and blocked the worker for the whole sync. A plain `def` is threadpooled
+# by FastAPI. Never add `async` here.
+def revenuecat_webhook(
     payload: dict,
     authorization: str = Header(default=""),
 ):

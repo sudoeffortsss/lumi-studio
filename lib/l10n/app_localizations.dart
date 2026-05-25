@@ -350,6 +350,12 @@ abstract class AppLocalizations {
   /// **'Capture failed. Try again.'**
   String get selfieErrorCaptureFailed;
 
+  /// In-frame viewfinder placeholder shown when the camera can't start (permission denied, or no camera on a simulator). Replaces a blank frame with an icon + this guidance. Shared between onboarding_selfie and try_on screens.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera is off. Turn it on in Settings, or pick a photo from your album below.'**
+  String get selfieCameraOffHint;
+
   /// Shown when iOS gallery picker reports a PlatformException for denied photo-library permission.
   ///
   /// In en, this message translates to:
@@ -577,6 +583,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Send feedback'**
   String get profileSendFeedbackLabel;
+
+  /// Settings row label that deep-links to the App Store review page.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate Lumi'**
+  String get profileRateLumiLabel;
 
   /// All-caps eyebrow at the top of the feedback sheet.
   ///
@@ -1099,6 +1111,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'FOR CREATORS'**
   String get creatorSheetEyebrow;
+
+  /// Title of the soft, dismissible 'For creators' card on the Home tab. A self-selecting question so creators tap and non-creators scroll past.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you a creator?'**
+  String get creatorCardTitle;
+
+  /// One-line body of the Home 'For creators' card. A teaser; the full pitch lives in the creator sheet it opens. Keep it short, one or two lines.
+  ///
+  /// In en, this message translates to:
+  /// **'We partner with creators on paid collaborations. Tap to introduce yourself.'**
+  String get creatorCardBody;
 
   /// Body copy of the creator-handles sheet. Mentions paid collaborations and revenue share. Keep to 2 sentences.
   ///

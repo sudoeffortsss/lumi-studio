@@ -14,7 +14,15 @@ client = genai.Client(api_key=settings.GOOGLE_API_KEY)
 
 
 class AIPainter:
-    async def generate(
+    # Plain `def`, NOT `async def`. The whole body is blocking work:
+    # the Gemini call (10-30s), sync Supabase storage download/upload,
+    # a sync DB insert. An `async def` whose body never `await`s yields
+    # nothing back to the event loop — it runs straight through and
+    # freezes the entire FastAPI worker for the whole generation, so
+    # no other request (the same user's or anyone else's) can be
+    # served until it finishes. Keeping this a plain `def` lets the
+    # caller hand it to FastAPI's threadpool. Never add `async` here.
+    def generate(
         self,
         user_id: str,
         template_id: str,

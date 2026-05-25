@@ -1,8 +1,10 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../models/user_profile.dart';
+import 'generations_store.dart';
 
 /// The user's self-reported creator identity: the platform they create
 /// on and their handle there. A non-null [handle] flags the user as a
@@ -135,6 +137,36 @@ class ProfileStore extends ChangeNotifier {
   /// that reboot, so there is nothing to reset here.
   Future<void> deleteAccount() async {
     await _api.deleteJson('/api/account');
+    // The server account is gone — wipe this device's local app state
+    // too, so the re-onboarded user starts genuinely fresh. Without
+    // this, device-local SharedPreferences flags leak from the deleted
+    // account into the next one: the AI-consent flag (consent dialog
+    // skipped), `creator_card_dismissed` (the Home "For creators" card
+    // stays hidden), the rating-prompt like counter, etc. RestartWidget
+    // only rebuilds the widget tree — it does NOT clear on-disk prefs.
+    // Best-effort: the account is already deleted, so a failure here
+    // must not throw.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (e) {
+      debugPrint('deleteAccount: local prefs clear failed: $e');
+    }
+    // On-disk caches that the SharedPreferences clear above doesn't
+    // reach: the generation-history / recommendations JSON files, and
+    // the shared image disk cache (which holds the deleted account's
+    // generated face images + avatar selfie). Both best-effort — the
+    // account is already gone, cleanup failure must not throw.
+    try {
+      await GenerationsStore.clearLocalCacheFiles();
+    } catch (e) {
+      debugPrint('deleteAccount: generation cache clear failed: $e');
+    }
+    try {
+      await DefaultCacheManager().emptyCache();
+    } catch (e) {
+      debugPrint('deleteAccount: image cache clear failed: $e');
+    }
   }
 
   /// Fetch the user's self-reported creator platform + handle (for

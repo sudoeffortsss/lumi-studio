@@ -21,6 +21,7 @@ import '../state/results_store.dart';
 // import '../dev/panel_showcase.dart';
 // import '../dev/screenshot_showcase.dart';
 // import '../ui/credit_pack_floating_window.dart';
+import '../ui/creator_handles_sheet.dart';
 import '../ui/crown_icon.dart';
 import '../ui/dimension_rings.dart';
 import '../ui/frosted_card.dart';
@@ -31,11 +32,11 @@ import '../ui/lumi_top_banner.dart';
 // Commented out 2026-05-24 with the DevOnly settings block.
 // import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
-import '../ui/pill_button.dart';
 import '../ui/pinned_image.dart';
 import '../ui/restart_widget.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
+import '../services/app_review.dart';
 import '../services/legal_launcher.dart';
 // Commented out 2026-05-24 with the DevOnly settings block.
 // import 'paywall_screen.dart';
@@ -314,14 +315,26 @@ class _ProfileScreenState extends State<ProfileScreen>
                   },
                 ),
                 _SettingsDivider(),
+                // Deep-links to the App Store review page. The native
+                // in-app prompt fires automatically on a "like" (see
+                // AppReview); this row is the always-available manual
+                // path for users who want to leave a written review.
+                _SettingsRow(
+                  icon: Icons.star_outline_rounded,
+                  label: AppLocalizations.of(context)!.profileRateLumiLabel,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    AppReview.openStoreListing();
+                  },
+                ),
+                _SettingsDivider(),
                 // Lets a creator leave a handle to be contacted.
                 _SettingsRow(
                   icon: Icons.alternate_email,
                   label: AppLocalizations.of(context)!.profileCreatorRowLabel,
-                  fontSize: 13,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    _showCreatorHandlesSheet(context);
+                    showCreatorHandlesSheet(context);
                   },
                 ),
                 _SettingsDivider(),
@@ -586,19 +599,6 @@ class _ProfileScreenState extends State<ProfileScreen>
           ),
         ),
       ),
-    );
-  }
-
-  /// Opens the "Are you a creator?" sheet — an optional capture point
-  /// for the user's Instagram / TikTok handles. A filled handle is the
-  /// signal that a Lumi user is a content creator worth reaching out
-  /// to (distribution, not profile display).
-  void _showCreatorHandlesSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => const _CreatorHandlesSheet(),
     );
   }
 
@@ -1159,10 +1159,6 @@ class _SettingsRow extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  /// Label font size — defaults to 14; the "For creators" row uses a
-  /// slightly smaller size.
-  final double fontSize;
-
   /// Destructive rows (Delete account) render the icon + label in
   /// `brand.error`. Only the icon + text are tinted — the row
   /// background is untouched, identical to every other settings row.
@@ -1172,7 +1168,6 @@ class _SettingsRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    this.fontSize = 14,
     this.destructive = false,
   });
 
@@ -1198,7 +1193,7 @@ class _SettingsRow extends StatelessWidget {
                 child: Text(
                   label,
                   style: appText(
-                    fontSize,
+                    14,
                     FontWeight.w500,
                     color: labelColor,
                   ),
@@ -1269,362 +1264,6 @@ class _SettingsDivider extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
       child: Container(height: 0.5, color: brand.ink.withValues(alpha: 0.08)),
-    );
-  }
-}
-
-/// Bottom sheet for capturing the user's creator identity — which
-/// platform they create on plus their handle. Opened from the Settings
-/// "Are you a creator?" row. Pre-fills from the server on open; the
-/// primary CTA saves the (platform, handle) pair.
-///
-/// Platform selection is a row of animated chips (TikTok / Instagram /
-/// YouTube / Other). Picking "Other" reveals a free-text field so the
-/// user can name any platform. The Save CTA stays disabled until the
-/// entry is valid.
-///
-/// Fail-soft: if the pre-fill GET fails (offline, or the backend
-/// endpoint not yet deployed) the sheet still opens with defaults, so
-/// the UI is fully testable independently of the backend.
-class _CreatorHandlesSheet extends StatefulWidget {
-  const _CreatorHandlesSheet();
-
-  @override
-  State<_CreatorHandlesSheet> createState() => _CreatorHandlesSheetState();
-}
-
-class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
-  /// The three first-class platforms. Keys are what gets stored in
-  /// users.social_platform; display names are brand names (not
-  /// localized). "Other" is handled separately via [_otherKey].
-  static const Map<String, String> _knownPlatforms = {
-    'tiktok': 'TikTok',
-    'instagram': 'Instagram',
-    'youtube': 'YouTube',
-  };
-  static const String _otherKey = 'other';
-
-  final _handle = TextEditingController();
-  final _customPlatform = TextEditingController();
-
-  /// The selected chip: a key from [_knownPlatforms], or [_otherKey].
-  /// Defaults to TikTok — most LATAM beauty creators are TikTok-first.
-  String _selected = 'tiktok';
-  bool _loading = true;
-  bool _saving = false;
-  bool _didLoad = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Rebuild on every keystroke so the Save CTA enables/disables live.
-    _handle.addListener(_onFieldChanged);
-    _customPlatform.addListener(_onFieldChanged);
-  }
-
-  void _onFieldChanged() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // ProfileScope.of() is unsafe in initState; didChangeDependencies
-    // is the first place inherited widgets are reachable.
-    if (!_didLoad) {
-      _didLoad = true;
-      _load();
-    }
-  }
-
-  Future<void> _load() async {
-    try {
-      final saved = await ProfileScope.of(context).loadCreatorHandle();
-      if (!mounted) return;
-      setState(() {
-        if (saved.handle != null) _handle.text = saved.handle!;
-        final p = saved.platform;
-        if (p != null && _knownPlatforms.containsKey(p)) {
-          _selected = p;
-        } else if (p != null && p.isNotEmpty) {
-          // A custom platform from a previous save → reopen on "Other".
-          _selected = _otherKey;
-          _customPlatform.text = p;
-        }
-        _loading = false;
-      });
-    } catch (_) {
-      // Fail-soft: open with the default platform + empty handle.
-      if (!mounted) return;
-      setState(() => _loading = false);
-    }
-  }
-
-  /// The platform string to persist: the chip key, or the typed custom
-  /// platform when "Other" is selected.
-  String get _resolvedPlatform =>
-      _selected == _otherKey ? _customPlatform.text.trim() : _selected;
-
-  /// Save is allowed only once the entry is complete: a handle, and —
-  /// when "Other" is picked — a platform name to go with it.
-  bool get _canSave {
-    if (_loading || _saving) return false;
-    if (_handle.text.trim().isEmpty) return false;
-    if (_selected == _otherKey && _customPlatform.text.trim().isEmpty) {
-      return false;
-    }
-    return true;
-  }
-
-  Future<void> _save() async {
-    final l10n = AppLocalizations.of(context)!;
-    setState(() => _saving = true);
-    try {
-      await ProfileScope.of(context).saveCreatorHandle(
-        platform: _resolvedPlatform,
-        handle: _handle.text.trim(),
-      );
-      if (!mounted) return;
-      // Show the toast before popping — it lives in the app-level
-      // banner, so it survives the sheet closing.
-      LumiNotifications.show(
-        context,
-        l10n.creatorHandlesSaved,
-        icon: Icons.check_rounded,
-      );
-      Navigator.of(context).pop();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      LumiNotifications.show(
-        context,
-        l10n.creatorHandlesSaveFailed,
-        icon: Icons.error_outline_rounded,
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _handle.removeListener(_onFieldChanged);
-    _customPlatform.removeListener(_onFieldChanged);
-    _handle.dispose();
-    _customPlatform.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final isOther = _selected == _otherKey;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpace.lg,
-          AppSpace.md,
-          AppSpace.lg,
-          AppSpace.lg + MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: SolidCard(
-          padding: const EdgeInsets.all(AppSpace.xl),
-          // Scrollable so a tall keyboard (the Chinese IME with its
-          // candidate bar runs ~26px taller than the Latin keyboard) or
-          // CJK line metrics can't overflow the sheet — the content
-          // scrolls instead of throwing a bottom-overflow.
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(l10n.creatorSheetEyebrow, style: AppText.eyebrow()),
-                const SizedBox(height: AppSpace.sm),
-                // Body copy: black + light weight (2026-05-24).
-                Text(
-                  l10n.creatorSheetBody,
-                  style: appText(
-                    17,
-                    FontWeight.w300,
-                    color: brand.ink,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: AppSpace.lg),
-                // Platform picker — animated chips, all options visible
-                // at once. No menu, no overlay.
-                Wrap(
-                  spacing: AppSpace.sm,
-                  runSpacing: AppSpace.sm,
-                  children: [
-                    for (final entry in _knownPlatforms.entries)
-                      _PlatformChip(
-                        label: entry.value,
-                        selected: _selected == entry.key,
-                        enabled: !_loading,
-                        onTap: () => setState(() => _selected = entry.key),
-                      ),
-                    _PlatformChip(
-                      label: l10n.creatorPlatformOther,
-                      selected: isOther,
-                      enabled: !_loading,
-                      onTap: () => setState(() => _selected = _otherKey),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpace.md),
-                // "Other" reveals a free-text platform field.
-                // AnimatedSize makes the reveal smooth, not a hard pop.
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.topCenter,
-                  child: isOther
-                      ? Padding(
-                          padding:
-                              const EdgeInsets.only(bottom: AppSpace.md),
-                          child: _SheetTextField(
-                            controller: _customPlatform,
-                            hint: l10n.creatorPlatformHint,
-                            enabled: !_loading,
-                            maxLength: 30,
-                          ),
-                        )
-                      : const SizedBox(width: double.infinity),
-                ),
-                _SheetTextField(
-                  controller: _handle,
-                  hint: l10n.creatorSheetHandleHint,
-                  enabled: !_loading,
-                  prefixText: '@',
-                ),
-                const SizedBox(height: AppSpace.lg),
-                PillButton(
-                  label: l10n.commonSave,
-                  onPressed: _canSave ? _save : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A single platform option in [_CreatorHandlesSheet]'s picker — a pill
-/// that animates its fill + text colour on selection, so switching
-/// platforms feels immediate instead of opening a menu.
-class _PlatformChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _PlatformChip({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected
-              ? brand.accentHi
-              : brand.ink.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          // Border is always present; only its colour animates, so the
-          // chip never changes size between states.
-          border: Border.all(
-            color: selected
-                ? Colors.transparent
-                : brand.ink.withValues(alpha: 0.08),
-          ),
-        ),
-        child: AnimatedDefaultTextStyle(
-          duration: const Duration(milliseconds: 160),
-          style: appText(
-            13,
-            FontWeight.w600,
-            color: selected ? Colors.white : brand.inkSoft,
-          ),
-          child: Text(label),
-        ),
-      ),
-    );
-  }
-}
-
-/// A filled, rounded text field for [_CreatorHandlesSheet]. Used for
-/// both the handle (with an "@" prefix) and the "Other" platform name
-/// (no prefix).
-class _SheetTextField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final bool enabled;
-  final String? prefixText;
-  final int maxLength;
-
-  const _SheetTextField({
-    required this.controller,
-    required this.hint,
-    required this.enabled,
-    this.prefixText,
-    this.maxLength = 50,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    OutlineInputBorder borderless() => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
-        );
-    return TextField(
-      controller: controller,
-      enabled: enabled,
-      autocorrect: false,
-      enableSuggestions: false,
-      maxLength: maxLength,
-      cursorColor: brand.accentHi,
-      style: appText(15, FontWeight.w600, color: brand.ink),
-      decoration: InputDecoration(
-        counterText: '',
-        isDense: true,
-        prefixText: prefixText,
-        prefixStyle: appText(15, FontWeight.w600, color: brand.inkSoft),
-        hintText: hint,
-        hintStyle: appText(
-          15,
-          FontWeight.w400,
-          color: brand.inkSoft.withValues(alpha: 0.6),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.md,
-          vertical: 14,
-        ),
-        filled: true,
-        fillColor: brand.ink.withValues(alpha: 0.04),
-        border: borderless(),
-        enabledBorder: borderless(),
-        // Match enabled so the brief pre-fill loading state is
-        // visually identical to the idle field (no border flash).
-        disabledBorder: borderless(),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide(
-            color: brand.accentHi.withValues(alpha: 0.55),
-            width: 1.5,
-          ),
-        ),
-      ),
     );
   }
 }

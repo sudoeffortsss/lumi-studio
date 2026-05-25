@@ -124,10 +124,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       final cams = await availableCameras();
       if (cams.isEmpty) {
         if (!mounted) return;
-        setState(() {
-          _initializing = false;
-          _errorMessage = AppLocalizations.of(context)!.selfieErrorNoCamera;
-        });
+        // No camera (common on simulators). Leave `_camera` null so
+        // _SelfiePreview renders its in-frame "camera unavailable"
+        // placeholder — no separate red error line needed.
+        setState(() => _initializing = false);
         return;
       }
       final front = cams.firstWhere(
@@ -174,12 +174,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     } catch (e) {
       debugPrint('camera init failed: $e');
       if (!mounted) return;
-      setState(() {
-        _initializing = false;
-        _errorMessage = AppLocalizations.of(
-          context,
-        )!.selfieErrorCameraUnavailable;
-      });
+      // Permission denied / init threw. Leave `_camera` null so
+      // _SelfiePreview renders its in-frame "camera unavailable"
+      // placeholder (icon + Settings hint) instead of a blank frame.
+      setState(() => _initializing = false);
     }
   }
 
@@ -680,13 +678,16 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   }
 }
 
-/// Frame contents — four states:
+/// Frame contents — five states:
 ///   • initializing → faint apricot spinner on cream backdrop
 ///   • live preview (no captured) → mirrored front-camera feed,
 ///     cropped to fill the 3:4 bracket window
 ///   • captured → still image of the shot, also mirrored so the user's
 ///     left/right matches what they saw in the live preview
 ///   • uploading → captured image dimmed under a 45% white veil + spinner
+///   • camera unavailable → graceful in-frame placeholder (icon + hint)
+///     when the camera can't start (permission denied / no camera on a
+///     simulator), instead of a blank frame that reads as broken
 class _SelfiePreview extends StatelessWidget {
   final CameraController? camera;
   final bool initializing;
@@ -738,6 +739,35 @@ class _SelfiePreview extends StatelessWidget {
                     strokeWidth: 2.0,
                     valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
                   ),
+                ),
+              )
+            else
+              // Camera couldn't start — permission denied, or no camera
+              // (simulator). Fill the otherwise-blank frame with a
+              // graceful placeholder so the screen doesn't read as
+              // broken. The album chip below is the working fallback.
+              Container(
+                color: brand.bg1,
+                padding: const EdgeInsets.all(AppSpace.lg),
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.no_photography_rounded,
+                      size: 36,
+                      color: brand.inkSoft,
+                    ),
+                    const SizedBox(height: AppSpace.sm),
+                    Text(
+                      AppLocalizations.of(context)!.selfieCameraOffHint,
+                      textAlign: TextAlign.center,
+                      style: AppText.label().copyWith(
+                        color: brand.inkSoft,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (uploading)
