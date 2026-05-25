@@ -267,6 +267,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonClose => 'Close';
 
   @override
+  String get emailCopied => 'Email copied';
+
+  @override
   String get profileSettingsEyebrow => 'SETTINGS';
 
   @override
@@ -553,4 +556,47 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get quizPrompt06 =>
       'I would rather look undone or a little rule-breaking than too perfect.';
+
+  @override
+  String get profileDeleteAccountLabel => 'Delete account';
+
+  @override
+  String get deleteAccountDialogTitle => 'Delete account?';
+
+  @override
+  String get deleteAccountDialogBody =>
+      'This permanently deletes your account and everything in it: your looks, quiz results, and photos. This can\'t be undone.\n\nAny unused credits will be lost and can\'t be restored.\n\nYour subscription is billed separately by Apple. Deleting your account does not cancel it. Cancel anytime in Settings → Apple ID → Subscriptions.';
+
+  @override
+  String get deleteAccountDialogConfirm => 'Delete account';
+
+  @override
+  String get deleteAccountFailed =>
+      'Couldn\'t delete your account. Check your connection and try again.';
+
+  @override
+  String get deleteAccountRestartHint =>
+      'Your account was deleted. Please close and reopen Lumi Studio.';
+
+  @override
+  String get commonSave => 'Save';
+
+  @override
+  String get profileCreatorRowLabel => 'Are you a creator?';
+
+  @override
+  String get creatorSheetEyebrow => 'FOR CREATORS';
+
+  @override
+  String get creatorSheetBody =>
+      'Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.';
+
+  @override
+  String get creatorSheetHandleHint => 'username';
+
+  @override
+  String get creatorHandlesSaved => 'Thanks, saved';
+
+  @override
+  String get creatorHandlesSaveFailed => 'Couldn\'t save. Try again.';
 }

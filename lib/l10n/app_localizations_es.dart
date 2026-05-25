@@ -274,6 +274,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get commonClose => 'Cerrar';
 
   @override
+  String get emailCopied => 'Correo copiado';
+
+  @override
   String get profileSettingsEyebrow => 'AJUSTES';
 
   @override
@@ -560,4 +563,48 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get quizPrompt06 =>
       'Prefiero verme casual o un poco rompe-reglas que demasiado perfecta.';
+
+  @override
+  String get profileDeleteAccountLabel => 'Eliminar cuenta';
+
+  @override
+  String get deleteAccountDialogTitle => '¿Eliminar cuenta?';
+
+  @override
+  String get deleteAccountDialogBody =>
+      'Esto elimina permanentemente tu cuenta y todo lo que contiene: tus looks, resultados del quiz y fotos. No se puede deshacer.\n\nLos créditos sin usar se perderán y no se pueden restaurar.\n\nApple cobra tu suscripción por separado. Eliminar tu cuenta no la cancela. Cancélala cuando quieras en Ajustes → ID de Apple → Suscripciones.';
+
+  @override
+  String get deleteAccountDialogConfirm => 'Eliminar cuenta';
+
+  @override
+  String get deleteAccountFailed =>
+      'No se pudo eliminar tu cuenta. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get deleteAccountRestartHint =>
+      'Tu cuenta fue eliminada. Cierra y vuelve a abrir Lumi Studio.';
+
+  @override
+  String get commonSave => 'Guardar';
+
+  @override
+  String get profileCreatorRowLabel => '¿Eres creadora?';
+
+  @override
+  String get creatorSheetEyebrow => 'PARA CREADORAS';
+
+  @override
+  String get creatorSheetBody =>
+      '¿Creas contenido de belleza? Añade tus cuentas. Compartimos los looks de Lumi que nos encantan, y las creadoras con las que colaboramos reciben Lumi Queen gratis.';
+
+  @override
+  String get creatorSheetHandleHint => 'usuario';
+
+  @override
+  String get creatorHandlesSaved => 'Gracias, guardado';
+
+  @override
+  String get creatorHandlesSaveFailed =>
+      'No se pudo guardar. Inténtalo de nuevo.';
 }

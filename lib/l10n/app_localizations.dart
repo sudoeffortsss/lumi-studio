@@ -560,6 +560,12 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get commonClose;
 
+  /// Transient capsule toast shown after the user taps the support email in the Profile feedback sheet to copy it to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Email copied'**
+  String get emailCopied;
+
   /// All-caps eyebrow at the top of the Settings bottom-sheet on Profile.
   ///
   /// In en, this message translates to:
@@ -1039,6 +1045,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I would rather look undone or a little rule-breaking than too perfect.'**
   String get quizPrompt06;
+
+  /// Destructive row at the bottom of the Profile Settings sheet. Opens the delete-account confirmation dialog. Apple Guideline 5.1.1(v).
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get profileDeleteAccountLabel;
+
+  /// Title of the account-deletion confirmation dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account?'**
+  String get deleteAccountDialogTitle;
+
+  /// Body of the account-deletion confirmation dialog. Three paragraphs: (1) what is permanently erased, (2) unused PAYG credits are forfeited (consumables are not Apple-restorable), (3) the subscription is billed by Apple and must be cancelled separately in iOS Settings. Keep the blank-line paragraph breaks and the arrow characters.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently deletes your account and everything in it: your looks, quiz results, and photos. This can\'t be undone.\n\nAny unused credits will be lost and can\'t be restored.\n\nYour subscription is billed separately by Apple. Deleting your account does not cancel it. Cancel anytime in Settings → Apple ID → Subscriptions.'**
+  String get deleteAccountDialogBody;
+
+  /// Destructive confirm button on the account-deletion dialog. Cancel action reuses commonCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get deleteAccountDialogConfirm;
+
+  /// Capsule toast shown when DELETE /api/account fails. Nothing was removed; the user stays signed in and can retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete your account. Check your connection and try again.'**
+  String get deleteAccountFailed;
+
+  /// Capsule toast shown in the rare case the account was deleted server-side but a fresh anonymous session could not be created (offline). A manual relaunch recovers. 'Lumi Studio' is the brand name — keep it untranslated.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account was deleted. Please close and reopen Lumi Studio.'**
+  String get deleteAccountRestartHint;
+
+  /// Reusable 'Save' label for primary CTAs in forms / editing sheets across the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get commonSave;
+
+  /// Settings sheet row that opens the creator-handles capture sheet. Phrased as an inviting question so it self-selects — regular users ignore it, creators tap it.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you a creator?'**
+  String get profileCreatorRowLabel;
+
+  /// All-caps eyebrow at the top of the creator-handles sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'FOR CREATORS'**
+  String get creatorSheetEyebrow;
+
+  /// Body copy of the creator-handles sheet. 'Lumi Queen' is the subscription brand name — keep it untranslated.
+  ///
+  /// In en, this message translates to:
+  /// **'Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.'**
+  String get creatorSheetBody;
+
+  /// Placeholder text inside each handle TextField. Shown after a permanent '@' prefix, so the field reads '@ username'. Shared by both the Instagram and TikTok fields.
+  ///
+  /// In en, this message translates to:
+  /// **'username'**
+  String get creatorSheetHandleHint;
+
+  /// Capsule toast confirming the user's social handles were saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Thanks, saved'**
+  String get creatorHandlesSaved;
+
+  /// Capsule toast shown when saving the social handles fails (network error or backend unreachable).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save. Try again.'**
+  String get creatorHandlesSaveFailed;
 }
 
 class _AppLocalizationsDelegate
