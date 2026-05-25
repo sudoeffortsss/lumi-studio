@@ -325,12 +325,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
                 _SettingsDivider(),
                 // Apple Guideline 5.1.1(v): account deletion must be
-                // reachable from within the app. Styled as a neutral
-                // row — the destructive warning lives in
-                // the confirm dialog, not the row.
+                // reachable from within the app. Icon + label render in
+                // red (brand.error) to flag it as destructive; the row
+                // background stays the normal settings-card surface.
                 _SettingsRow(
                   icon: Icons.delete_outline_rounded,
                   label: AppLocalizations.of(context)!.profileDeleteAccountLabel,
+                  destructive: true,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _confirmAndDeleteAccount(context);
@@ -1082,15 +1083,23 @@ class _SettingsRow extends StatelessWidget {
   /// slightly smaller size.
   final double fontSize;
 
+  /// Destructive rows (Delete account) render the icon + label in
+  /// `brand.error`. Only the icon + text are tinted — the row
+  /// background is untouched, identical to every other settings row.
+  final bool destructive;
+
   const _SettingsRow({
     required this.icon,
     required this.label,
     required this.onTap,
     this.fontSize = 14,
+    this.destructive = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final iconColor = destructive ? brand.error : brand.inkSoft;
+    final labelColor = destructive ? brand.error : brand.ink;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1103,7 +1112,7 @@ class _SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: brand.inkSoft),
+              Icon(icon, size: 20, color: iconColor),
               const SizedBox(width: AppSpace.md),
               Expanded(
                 child: Text(
@@ -1111,7 +1120,7 @@ class _SettingsRow extends StatelessWidget {
                   style: appText(
                     fontSize,
                     FontWeight.w500,
-                    color: brand.ink,
+                    color: labelColor,
                   ),
                 ),
               ),
