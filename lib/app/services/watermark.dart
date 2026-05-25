@@ -6,16 +6,15 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextStyle;
 import 'package:path_provider/path_provider.dart';
 
-import '../ui/tokens.dart' show fontPlayfair;
+import '../ui/tokens.dart' show fontUrbanist, brand;
 
-/// The mark stamped onto every image that leaves the app via Share.
-/// Brand wordmark — intentionally NOT localized. Change this single
-/// constant to swap the text (e.g. to append a social @handle).
-const String kShareWatermarkText = 'Lumi Studio';
-
-/// Composites the [kShareWatermarkText] wordmark into the bottom-right
-/// corner of [source] (encoded PNG/JPEG bytes) and returns the result
-/// as PNG bytes.
+/// Composites the Lumi wordmark into the bottom-right corner of
+/// [source] (encoded PNG/JPEG bytes) and returns the result as PNG
+/// bytes.
+///
+/// The mark is a frosted-glass capsule carrying the "Lumi Studio"
+/// wordmark — two-tone ("Lumi" in the brand accent, " Studio" in ink),
+/// Urbanist Light, to match the launch splash screen.
 ///
 /// This is the distribution hook: a shared Lumi look is free
 /// advertising only if the viewer can tell which app made it. The
@@ -38,40 +37,82 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
     final canvas = ui.Canvas(recorder);
     canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
-    final double fontSize = h * 0.034;
-    final double margin = h * 0.030;
+    final double fontSize = h * 0.024;
 
+    // Two-tone wordmark, matching the splash screen: "Lumi" in the
+    // brand accent, " Studio" in ink. Urbanist Light, lightly tracked.
     final painter = TextPainter(
       text: TextSpan(
-        text: kShareWatermarkText,
         style: TextStyle(
-          fontFamily: fontPlayfair,
-          fontStyle: ui.FontStyle.italic,
-          fontWeight: ui.FontWeight.w700,
+          fontFamily: fontUrbanist,
+          fontWeight: ui.FontWeight.w300,
           fontSize: fontSize,
-          letterSpacing: fontSize * 0.01,
-          color: const ui.Color(0xFFFFFFFF),
-          // Two shadows (soft + crisp) keep white text legible on a
-          // bright selfie as well as a dark one.
-          shadows: [
-            ui.Shadow(
-              color: const ui.Color(0x73000000),
-              blurRadius: fontSize * 0.5,
-              offset: ui.Offset(0, fontSize * 0.04),
-            ),
-            const ui.Shadow(
-              color: ui.Color(0x59000000),
-              blurRadius: 2,
-            ),
-          ],
+          letterSpacing: fontSize * 0.04,
         ),
+        children: [
+          TextSpan(text: 'Lumi', style: TextStyle(color: brand.accent)),
+          TextSpan(text: ' Studio', style: TextStyle(color: brand.ink)),
+        ],
       ),
       textDirection: ui.TextDirection.ltr,
     )..layout();
 
+    // Frosted-glass capsule sized around the wordmark, pinned
+    // bottom-right.
+    final double padH = fontSize * 0.9;
+    final double padV = fontSize * 0.52;
+    final double margin = h * 0.028;
+    final double capW = painter.width + padH * 2;
+    final double capH = painter.height + padV * 2;
+    final ui.Rect capRect = ui.Rect.fromLTWH(
+      w - margin - capW,
+      h - margin - capH,
+      capW,
+      capH,
+    );
+    final ui.RRect capsule = ui.RRect.fromRectAndRadius(
+      capRect,
+      ui.Radius.circular(capH / 2),
+    );
+
+    // Soft drop shadow so the capsule lifts off a busy photo.
+    canvas.drawRRect(
+      capsule.shift(ui.Offset(0, fontSize * 0.10)),
+      ui.Paint()
+        ..color = const ui.Color(0x2E000000)
+        ..maskFilter =
+            ui.MaskFilter.blur(ui.BlurStyle.normal, fontSize * 0.30),
+    );
+
+    // 毛玻璃 frost: blur the photo behind the capsule, then a
+    // translucent white fill on top.
+    canvas.save();
+    canvas.clipRRect(capsule);
+    canvas.drawImage(
+      image,
+      ui.Offset.zero,
+      ui.Paint()
+        ..imageFilter =
+            ui.ImageFilter.blur(sigmaX: h * 0.012, sigmaY: h * 0.012),
+    );
+    canvas.drawRRect(
+      capsule,
+      ui.Paint()..color = const ui.Color(0x99FFFFFF),
+    );
+    canvas.restore();
+
+    // Hairline glass rim.
+    canvas.drawRRect(
+      capsule,
+      ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = fontSize * 0.045
+        ..color = const ui.Color(0x73FFFFFF),
+    );
+
     painter.paint(
       canvas,
-      ui.Offset(w - painter.width - margin, h - painter.height - margin),
+      ui.Offset(capRect.left + padH, capRect.top + padV),
     );
 
     final ui.Picture picture = recorder.endRecording();
