@@ -1088,10 +1088,10 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get commonSave;
 
-  /// Settings sheet row that opens the creator-handles capture sheet. Phrased as an inviting question so it self-selects — regular users ignore it, creators tap it.
+  /// Settings sheet row that opens the creator-handles capture sheet.
   ///
   /// In en, this message translates to:
-  /// **'Are you a creator?'**
+  /// **'For creators'**
   String get profileCreatorRowLabel;
 
   /// All-caps eyebrow at the top of the creator-handles sheet.
@@ -1100,17 +1100,29 @@ abstract class AppLocalizations {
   /// **'FOR CREATORS'**
   String get creatorSheetEyebrow;
 
-  /// Body copy of the creator-handles sheet. 'Lumi Queen' is the subscription brand name — keep it untranslated.
+  /// Body copy of the creator-handles sheet. Mentions paid collaborations and revenue share. Keep to 2 sentences.
   ///
   /// In en, this message translates to:
-  /// **'Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.'**
+  /// **'Lumi partners with beauty creators on paid collaborations and revenue share. Add your handle and our team will reach out.'**
   String get creatorSheetBody;
 
-  /// Placeholder text inside each handle TextField. Shown after a permanent '@' prefix, so the field reads '@ username'. Shared by both the Instagram and TikTok fields.
+  /// Placeholder text inside the handle TextField on the creator sheet. Shown after a permanent '@' prefix, so the field reads '@ username'.
   ///
   /// In en, this message translates to:
   /// **'username'**
   String get creatorSheetHandleHint;
+
+  /// Label for the last chip in the creator-sheet platform picker (TikTok / Instagram / YouTube / Other). Picking it reveals a free-text field for any other platform. Keep very short — it is a chip.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get creatorPlatformOther;
+
+  /// Placeholder for the free-text field shown after the user picks the 'Other' platform chip. They type the platform name (e.g. Pinterest, Threads).
+  ///
+  /// In en, this message translates to:
+  /// **'Platform'**
+  String get creatorPlatformHint;
 
   /// Capsule toast confirming the user's social handles were saved.
   ///

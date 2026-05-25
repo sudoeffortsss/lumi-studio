@@ -582,17 +582,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonSave => 'Save';
 
   @override
-  String get profileCreatorRowLabel => 'Are you a creator?';
+  String get profileCreatorRowLabel => 'For creators';
 
   @override
   String get creatorSheetEyebrow => 'FOR CREATORS';
 
   @override
   String get creatorSheetBody =>
-      'Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.';
+      'Lumi partners with beauty creators on paid collaborations and revenue share. Add your handle and our team will reach out.';
 
   @override
   String get creatorSheetHandleHint => 'username';
+
+  @override
+  String get creatorPlatformOther => 'Other';
+
+  @override
+  String get creatorPlatformHint => 'Platform';
 
   @override
   String get creatorHandlesSaved => 'Thanks, saved';
