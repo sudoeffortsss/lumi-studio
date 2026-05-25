@@ -16,9 +16,11 @@ import '../models/persona_result.dart';
 import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
-import '../dev/panel_showcase.dart';
-import '../dev/screenshot_showcase.dart';
-import '../ui/credit_pack_floating_window.dart';
+// Commented out 2026-05-24 with the DevOnly settings block (see
+// _openSettingsSheet). Restore these alongside that block.
+// import '../dev/panel_showcase.dart';
+// import '../dev/screenshot_showcase.dart';
+// import '../ui/credit_pack_floating_window.dart';
 import '../ui/crown_icon.dart';
 import '../ui/dimension_rings.dart';
 import '../ui/frosted_card.dart';
@@ -26,7 +28,8 @@ import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/lumi_top_banner.dart';
-import '../ui/dev_only.dart';
+// Commented out 2026-05-24 with the DevOnly settings block.
+// import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
 import '../ui/pill_button.dart';
 import '../ui/pinned_image.dart';
@@ -34,7 +37,8 @@ import '../ui/restart_widget.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import '../services/legal_launcher.dart';
-import 'paywall_screen.dart';
+// Commented out 2026-05-24 with the DevOnly settings block.
+// import 'paywall_screen.dart';
 import 'try_on_selfie_screen.dart';
 
 /// Profile — the user's "current identity" home in Lumi Studio.
@@ -333,6 +337,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                     _confirmAndDeleteAccount(context);
                   },
                 ),
+                // ── DEV-ONLY settings entries (Preview Paywall / PAYG
+                // windows / Screenshot + Panel showcases) — commented
+                // out 2026-05-24. They sit inside
+                // DevOnly so they never showed in release anyway;
+                // commenting also hides them in debug while testing via
+                // `flutter run`. The 5 imports they need are commented
+                // out at the top of the file. To restore: un-comment
+                // this block and those imports together.
+                /*
                 // DevOnly: launches PaywallScreen in mock mode for
                 // capturing the App Store Connect review screenshot.
                 // Tree-shaken in release builds — invisible to real
@@ -407,6 +420,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ],
                   ),
                 ),
+                */
               ],
             ),
           ),
