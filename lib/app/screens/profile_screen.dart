@@ -1189,13 +1189,14 @@ class _SettingsDivider extends StatelessWidget {
   }
 }
 
-/// Bottom sheet for capturing the user's social handles. Opened from
-/// the Settings "Are you a creator?" row. Pre-fills from the server on
-/// open; the primary CTA saves both handles.
+/// Bottom sheet for capturing the user's creator identity — the
+/// platform they create on (picker) plus one handle. Opened from the
+/// Settings "Are you a creator?" row. Pre-fills from the server on
+/// open; the primary CTA saves the platform + handle pair.
 ///
 /// Fail-soft: if the pre-fill GET fails (offline, or the backend
-/// endpoint not yet deployed) the sheet still opens with empty fields,
-/// so the UI is fully testable independently of the backend.
+/// endpoint not yet deployed) the sheet still opens with defaults, so
+/// the UI is fully testable independently of the backend.
 class _CreatorHandlesSheet extends StatefulWidget {
   const _CreatorHandlesSheet();
 
@@ -1204,8 +1205,21 @@ class _CreatorHandlesSheet extends StatefulWidget {
 }
 
 class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
-  final _instagram = TextEditingController();
-  final _tiktok = TextEditingController();
+  /// Platform key -> display name. Keys must match the backend's
+  /// _CREATOR_PLATFORMS set. Display names are brand names — not
+  /// localized.
+  static const Map<String, String> _platforms = {
+    'tiktok': 'TikTok',
+    'instagram': 'Instagram',
+    'youtube': 'YouTube',
+  };
+
+  final _handle = TextEditingController();
+
+  // Default to TikTok — most LATAM beauty creators are TikTok-first,
+  // so the picker is usually already correct and there is never a
+  // "you forgot to choose a platform" state.
+  String _platform = 'tiktok';
   bool _loading = true;
   bool _saving = false;
   bool _didLoad = false;
@@ -1223,15 +1237,20 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
 
   Future<void> _load() async {
     try {
-      final handles = await ProfileScope.of(context).loadCreatorHandles();
+      final saved = await ProfileScope.of(context).loadCreatorHandle();
       if (!mounted) return;
       setState(() {
-        _instagram.text = handles.instagram ?? '';
-        _tiktok.text = handles.tiktok ?? '';
+        if (saved.handle != null) _handle.text = saved.handle!;
+        // Guard the dropdown: a stored platform outside the known set
+        // would make DropdownButton throw, so fall back to the default.
+        if (saved.platform != null &&
+            _platforms.containsKey(saved.platform)) {
+          _platform = saved.platform!;
+        }
         _loading = false;
       });
     } catch (_) {
-      // Fail-soft: open with empty fields.
+      // Fail-soft: open with the default platform + empty handle.
       if (!mounted) return;
       setState(() => _loading = false);
     }
@@ -1241,11 +1260,12 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _saving = true);
     try {
-      final ig = _instagram.text.trim();
-      final tt = _tiktok.text.trim();
-      await ProfileScope.of(context).saveCreatorHandles(
-        instagram: ig.isEmpty ? null : ig,
-        tiktok: tt.isEmpty ? null : tt,
+      final handle = _handle.text.trim();
+      // An empty handle clears the pair — a platform with no handle is
+      // meaningless.
+      await ProfileScope.of(context).saveCreatorHandle(
+        platform: handle.isEmpty ? null : _platform,
+        handle: handle.isEmpty ? null : handle,
       );
       if (!mounted) return;
       // Show the toast before popping — it lives in the app-level
@@ -1269,8 +1289,7 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
 
   @override
   void dispose() {
-    _instagram.dispose();
-    _tiktok.dispose();
+    _handle.dispose();
     super.dispose();
   }
 
@@ -1294,21 +1313,27 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
             children: [
               Text(l10n.creatorSheetEyebrow, style: AppText.eyebrow()),
               const SizedBox(height: AppSpace.sm),
-              Text(l10n.creatorSheetBody, style: AppText.bodySoft()),
+              // Body copy: black + light weight (2026-05-24).
+              Text(
+                l10n.creatorSheetBody,
+                style: appText(
+                  17,
+                  FontWeight.w300,
+                  color: brand.ink,
+                  height: 1.45,
+                ),
+              ),
               const SizedBox(height: AppSpace.lg),
-              // "Instagram" / "TikTok" are brand names — intentionally
-              // not localized, same policy as the language sheet's
-              // "English" / "Español".
-              _HandleField(
-                label: 'Instagram',
-                controller: _instagram,
-                hint: l10n.creatorSheetHandleHint,
+              // Platform picker + one handle field.
+              _PlatformDropdown(
+                value: _platform,
+                items: _platforms,
                 enabled: !_loading,
+                onChanged: (v) => setState(() => _platform = v),
               ),
               const SizedBox(height: AppSpace.md),
               _HandleField(
-                label: 'TikTok',
-                controller: _tiktok,
+                controller: _handle,
                 hint: l10n.creatorSheetHandleHint,
                 enabled: !_loading,
               ),
@@ -1325,17 +1350,66 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
   }
 }
 
-/// One labelled handle input (one per platform) for
-/// [_CreatorHandlesSheet]: a small label above a filled, rounded
-/// TextField with a permanent "@" prefix.
+/// The platform picker for [_CreatorHandlesSheet] — a filled, rounded
+/// surface (matching [_HandleField]) wrapping a borderless dropdown.
+class _PlatformDropdown extends StatelessWidget {
+  final String value;
+  final Map<String, String> items;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+
+  const _PlatformDropdown({
+    required this.value,
+    required this.items,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+      decoration: BoxDecoration(
+        color: brand.ink.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: value,
+          isExpanded: true,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          dropdownColor: brand.card,
+          icon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: brand.inkSoft,
+          ),
+          style: appText(15, FontWeight.w600, color: brand.ink),
+          onChanged: enabled
+              ? (v) {
+                  if (v != null) onChanged(v);
+                }
+              : null,
+          items: [
+            for (final entry in items.entries)
+              DropdownMenuItem<String>(
+                value: entry.key,
+                child: Text(entry.value),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The single handle input for [_CreatorHandlesSheet]: a filled,
+/// rounded TextField with a permanent "@" prefix.
 class _HandleField extends StatelessWidget {
-  final String label;
   final String hint;
   final TextEditingController controller;
   final bool enabled;
 
   const _HandleField({
-    required this.label,
     required this.hint,
     required this.controller,
     required this.enabled,
@@ -1343,68 +1417,53 @@ class _HandleField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: appText(
-            12,
-            FontWeight.w600,
-            color: brand.inkSoft,
-            letterSpacing: 0.3,
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      autocorrect: false,
+      enableSuggestions: false,
+      maxLength: 50,
+      cursorColor: brand.accentHi,
+      style: appText(15, FontWeight.w600, color: brand.ink),
+      decoration: InputDecoration(
+        counterText: '',
+        isDense: true,
+        prefixText: '@',
+        prefixStyle: appText(15, FontWeight.w600, color: brand.inkSoft),
+        hintText: hint,
+        hintStyle: appText(
+          15,
+          FontWeight.w400,
+          color: brand.inkSoft.withValues(alpha: 0.6),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.md,
+          vertical: 14,
+        ),
+        filled: true,
+        fillColor: brand.ink.withValues(alpha: 0.04),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        // Match enabled so the brief pre-fill loading state is
+        // visually identical to the idle field (no border flash).
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: BorderSide(
+            color: brand.accentHi.withValues(alpha: 0.55),
+            width: 1.5,
           ),
         ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: controller,
-          enabled: enabled,
-          autocorrect: false,
-          enableSuggestions: false,
-          maxLength: 50,
-          cursorColor: brand.accentHi,
-          style: appText(15, FontWeight.w600, color: brand.ink),
-          decoration: InputDecoration(
-            counterText: '',
-            isDense: true,
-            prefixText: '@',
-            prefixStyle: appText(15, FontWeight.w600, color: brand.inkSoft),
-            hintText: hint,
-            hintStyle: appText(
-              15,
-              FontWeight.w400,
-              color: brand.inkSoft.withValues(alpha: 0.6),
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.md,
-              vertical: 14,
-            ),
-            filled: true,
-            fillColor: brand.ink.withValues(alpha: 0.04),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide.none,
-            ),
-            // Match enabled so the brief pre-fill loading state is
-            // visually identical to the idle field (no border flash).
-            disabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              borderSide: BorderSide(
-                color: brand.accentHi.withValues(alpha: 0.55),
-                width: 1.5,
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

@@ -781,8 +781,13 @@ def update_display_name(
 
 
 # ==================================================================
-# Creator handles..
+# Creator handle..
 # ==================================================================
+# Platforms offered in the client's creator-handle picker. Server-side
+# validation only (no DB CHECK) — adding one here is the whole change.
+_CREATOR_PLATFORMS = {"instagram", "tiktok", "youtube"}
+
+
 def _norm_handle(value: Optional[str]) -> Optional[str]:
     """Normalize a self-reported social handle: trim whitespace, drop a
     leading '@', and collapse an empty result to None (so a cleared
@@ -795,20 +800,20 @@ def _norm_handle(value: Optional[str]) -> Optional[str]:
 
 @app.get("/api/creator-handles", tags=["Profile"])
 def get_creator_handles(user: UserPayload = Depends(verify_token)):
-    """Return the caller's stored social handles so the Settings sheet
-    can pre-fill its fields. Either value may be null."""
+    """Return the caller's stored creator platform + handle so the
+    Settings sheet can pre-fill. Either value may be null."""
     db = supabase_admin or supabase
     res = (
         db.table("users")
-        .select("instagram_handle, tiktok_handle")
+        .select("social_platform, social_handle")
         .eq("id", user.id)
         .maybe_single()
         .execute()
     )
     row = (res.data if res else None) or {}
     return {
-        "instagram_handle": row.get("instagram_handle"),
-        "tiktok_handle": row.get("tiktok_handle"),
+        "social_platform": row.get("social_platform"),
+        "social_handle": row.get("social_handle"),
     }
 
 
@@ -817,23 +822,27 @@ def update_creator_handles(
     payload: req_models.CreatorHandlesRequest,
     user: UserPayload = Depends(ensure_user_exists),
 ):
-    """Store the caller's self-reported social handles.
+    """Store the caller's creator platform + handle.
 
     A creator leaves this in Settings to be contacted about working
     together. The app does not show it.
 
-    Handles are normalized (trimmed, leading '@' stripped); an empty
-    value clears the column. The client always sends both keys, so
-    this is a full replace of the two columns.
+    The handle is normalized (trimmed, leading '@' stripped) and the
+    platform validated against _CREATOR_PLATFORMS. A cleared handle
+    clears the platform too — a platform with no handle is meaningless.
     """
-    instagram = _norm_handle(payload.instagram_handle)
-    tiktok = _norm_handle(payload.tiktok_handle)
+    handle = _norm_handle(payload.social_handle)
+    platform = (payload.social_platform or "").strip().lower()
+    if handle is None or platform not in _CREATOR_PLATFORMS:
+        platform = None
+    if platform is None:
+        handle = None
     db = supabase_admin or supabase
     db.table("users").update({
-        "instagram_handle": instagram,
-        "tiktok_handle": tiktok,
+        "social_platform": platform,
+        "social_handle": handle,
     }).eq("id", user.id).execute()
-    return {"instagram_handle": instagram, "tiktok_handle": tiktok}
+    return {"social_platform": platform, "social_handle": handle}
 
 
 # ==================================================================

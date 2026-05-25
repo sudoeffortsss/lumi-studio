@@ -4,10 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/api_client.dart';
 import '../models/user_profile.dart';
 
-/// The user's self-reported social handles. A non-null value flags the
-/// user as a potential content creator (distribution signal). See
-/// [ProfileStore.loadCreatorHandles] / [ProfileStore.saveCreatorHandles].
-typedef CreatorHandles = ({String? instagram, String? tiktok});
+/// The user's self-reported creator identity: the platform they create
+/// on and their handle there. A non-null [handle] flags the user as a
+/// potential content creator (distribution signal). See
+/// [ProfileStore.loadCreatorHandle] / [ProfileStore.saveCreatorHandle].
+typedef CreatorHandle = ({String? platform, String? handle});
 
 /// Onboarding profile — fetched once at boot, mutated by the name +
 /// selfie screens, read by splash routing to decide onboarding vs
@@ -136,25 +137,24 @@ class ProfileStore extends ChangeNotifier {
     await _api.deleteJson('/api/account');
   }
 
-  /// Fetch the user's self-reported social handles (for pre-filling the
-  /// Settings "Are you a creator?" sheet). Either value may be null.
-  /// Throws [ApiException] on failure — the sheet treats that as
-  /// "no handles yet" and opens with empty fields.
-  Future<CreatorHandles> loadCreatorHandles() async {
+  /// Fetch the user's self-reported creator platform + handle (for
+  /// pre-filling the Settings "Are you a creator?" sheet). Either value
+  /// may be null. Throws [ApiException] on failure — the sheet treats
+  /// that as "nothing saved yet" and opens with defaults.
+  Future<CreatorHandle> loadCreatorHandle() async {
     final body = await _api.getJson('/api/creator-handles');
     return (
-      instagram: body['instagram_handle'] as String?,
-      tiktok: body['tiktok_handle'] as String?,
+      platform: body['social_platform'] as String?,
+      handle: body['social_handle'] as String?,
     );
   }
 
-  /// Persist the user's social handles. Pass null/empty to clear a
-  /// field. A filled handle is the distribution signal that this user
-  /// is a content creator. Throws [ApiException] on failure.
-  Future<void> saveCreatorHandles({String? instagram, String? tiktok}) async {
+  /// Persist the user's creator platform + handle. Pass a null/empty
+  /// handle to clear the pair. Throws [ApiException] on failure.
+  Future<void> saveCreatorHandle({String? platform, String? handle}) async {
     await _api.postJson('/api/creator-handles', body: {
-      'instagram_handle': instagram,
-      'tiktok_handle': tiktok,
+      'social_platform': platform,
+      'social_handle': handle,
     });
   }
 

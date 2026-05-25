@@ -84,13 +84,14 @@ class PurchaseCreditPackRequest(BaseModel):
     )
 
 
-# --- 6. Creator social handles ---
+# --- 6. Creator social handle ---
 class CreatorHandlesRequest(BaseModel):
-    """Optional self-reported social handles. A filled handle flags a
-    Lumi user as a content creator (see POST /api/creator-handles).
+    """Self-reported creator identity — the one platform the user
+    creates on plus their handle there. A filled handle flags a Lumi
+    user as a content creator (see POST /api/creator-handles).
 
-    Both fields optional; the client always sends both keys, so a
-    null/empty value clears that handle. The server normalizes the
-    value (trims whitespace, strips a leading '@')."""
-    instagram_handle: str | None = Field(None, max_length=60)
-    tiktok_handle: str | None = Field(None, max_length=60)
+    Both fields optional; a null/empty handle clears the pair. The
+    platform is validated server-side against _CREATOR_PLATFORMS and
+    the handle is normalized (trims whitespace, strips a leading '@')."""
+    social_platform: str | None = Field(None, max_length=20)
+    social_handle: str | None = Field(None, max_length=60)

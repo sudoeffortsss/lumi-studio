@@ -909,9 +909,9 @@
     "description": "All-caps eyebrow at the top of the creator-handles sheet."
   },
 
-  "creatorSheetBody": "Make beauty content? Add your handles. We feature Lumi looks we love, and creators we partner with get Lumi Queen on us.",
+  "creatorSheetBody": "Lumi partners with beauty creators on paid collaborations and revenue share. Add your handle and our team will reach out.",
   "@creatorSheetBody": {
-    "description": "Body copy of the creator-handles sheet. 'Lumi Queen' is the subscription brand name — keep it untranslated."
+    "description": "Body copy of the creator-handles sheet. Mentions paid collaborations and revenue share. Keep to 2 sentences."
   },
 
   "creatorSheetHandleHint": "username",
