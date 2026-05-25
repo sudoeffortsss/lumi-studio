@@ -63,7 +63,17 @@ class OnboardingSelfieScreen extends StatefulWidget {
   /// generation step.
   final PersonaResult? freshResult;
 
-  const OnboardingSelfieScreen({super.key, this.freshResult});
+  /// When true, the screen is opened from Profile to change the avatar:
+  /// after the selfie is captured and saved as the profile selfie,
+  /// `_continue` simply pops back instead of kicking off a generation.
+  /// Default false — the onboarding flow is completely unchanged.
+  final bool avatarMode;
+
+  const OnboardingSelfieScreen({
+    super.key,
+    this.freshResult,
+    this.avatarMode = false,
+  });
 
   @override
   State<OnboardingSelfieScreen> createState() => _OnboardingSelfieScreenState();
@@ -346,6 +356,13 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
 
     if (!mounted) return;
 
+    // Avatar-change entry point: the selfie is already saved as the
+    // profile selfie above — just pop back to Profile, no generation.
+    if (widget.avatarMode) {
+      Navigator.of(context).pop();
+      return;
+    }
+
     // Post-quiz fresh-flow: kick off generation against the persona's
     // primary template + jump to FullLookScreen with `fromFreshFlow:
     // true` so its "Go home" CTA lands on MainShell(Gallery). We
@@ -527,24 +544,38 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                             // Plain comma between the two lines — no em
                             // dash. The comma reads as
                             // natural conversational pacing instead.
-                            Text(
-                              AppLocalizations.of(context)!.selfieTitleLine1,
-                              style: appText(
-                                30,
-                                FontWeight.w300,
-                                color: brand.ink,
-                                height: 1.1,
-                                letterSpacing: -0.4,
+                            // Text.rich, not plain Text: on iOS a plain
+                            // Text with appText(*, w300) renders visibly
+                            // heavier than the same spec inside a
+                            // TextSpan. This matches the TryOn
+                            // viewfinder title so the two screens read
+                            // at the same weight.
+                            Text.rich(
+                              TextSpan(
+                                text: AppLocalizations.of(
+                                  context,
+                                )!.selfieTitleLine1,
+                                style: appText(
+                                  30,
+                                  FontWeight.w300,
+                                  color: brand.ink,
+                                  height: 1.1,
+                                  letterSpacing: -0.4,
+                                ),
                               ),
                             ),
-                            Text(
-                              AppLocalizations.of(context)!.selfieTitleLine2,
-                              style: appText(
-                                30,
-                                FontWeight.w300,
-                                color: brand.ink,
-                                height: 1.15,
-                                letterSpacing: -0.4,
+                            Text.rich(
+                              TextSpan(
+                                text: AppLocalizations.of(
+                                  context,
+                                )!.selfieTitleLine2,
+                                style: appText(
+                                  30,
+                                  FontWeight.w300,
+                                  color: brand.ink,
+                                  height: 1.15,
+                                  letterSpacing: -0.4,
+                                ),
                               ),
                             ),
                           ],

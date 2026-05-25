@@ -36,12 +36,10 @@ import '../ui/pinned_image.dart';
 import '../ui/restart_widget.dart';
 import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
-import '../services/face_detection_service.dart';
 import '../services/legal_launcher.dart';
-import '../services/selfie_picker.dart';
-import '../services/selfie_uploader.dart';
 // Commented out 2026-05-24 with the DevOnly settings block.
 // import 'paywall_screen.dart';
+import 'onboarding_selfie_screen.dart';
 import 'try_on_selfie_screen.dart';
 
 /// Profile — the user's "current identity" home in Lumi Studio.
@@ -742,10 +740,6 @@ class _IdentityBlockState extends State<_IdentityBlock> {
   bool _signing = false;
   static const int _maxRetries = 2;
 
-  /// True while a tap-to-change avatar upload is in flight — drives
-  /// the spinner overlay and blocks a second tap.
-  bool _savingAvatar = false;
-
   /// Pin the avatar bitmap in `PaintingBinding.imageCache` so the
   /// Wardrobe tab's thumbnail flood can't push it out under LRU
   /// pressure. Without this, swiping Profile → Wardrobe → Profile
@@ -839,45 +833,19 @@ class _IdentityBlockState extends State<_IdentityBlock> {
     _fetchSignedUrl(path);
   }
 
-  /// Tap-to-change the Profile avatar. Picks a new selfie (camera /
-  /// library), validates it has a face — the avatar doubles as the
-  /// generation reference selfie — uploads it, then saves it as the
-  /// profile selfie. ProfileStore.save notifies, the parent rebuilds,
-  /// and didUpdateWidget re-signs the new photo.
-  Future<void> _changeAvatar() async {
-    if (_savingAvatar) return;
-    final l10n = AppLocalizations.of(context)!;
-    final file = await SelfiePicker.pick(context);
-    if (file == null || !mounted) return;
-    // The avatar doubles as the generation reference selfie, so it
-    // has to be a real face.
-    final hasFace = await FaceDetectionService.hasFace(file.path);
-    if (!mounted) return;
-    if (!hasFace) {
-      LumiNotifications.show(
-        context,
-        l10n.selfieErrorNoFaceDetected,
-        icon: Icons.error_outline_rounded,
-      );
-      return;
-    }
-    setState(() => _savingAvatar = true);
-    try {
-      final path = await uploadSelfieToSupabase(file, prefix: 'avatar');
-      if (!mounted) return;
-      await ProfileScope.of(context).save(onboardingSelfiePath: path);
-    } catch (e) {
-      debugPrint('avatar change failed: $e');
-      if (mounted) {
-        LumiNotifications.show(
-          context,
-          l10n.selfieErrorUploadFailed,
-          icon: Icons.error_outline_rounded,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _savingAvatar = false);
-    }
+  /// Tap-to-change the Profile avatar. Reuses [OnboardingSelfieScreen]
+  /// in `avatarMode` — the same in-app viewfinder (mirrored, flash
+  /// off) and album option the rest of the app uses, rather than the
+  /// system camera. That screen captures, face-checks, uploads and
+  /// saves the new profile selfie, then pops; ProfileStore.save
+  /// notifies, the parent rebuilds, and [didUpdateWidget] re-signs the
+  /// new photo.
+  void _changeAvatar() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const OnboardingSelfieScreen(avatarMode: true),
+      ),
+    );
   }
 
   @override
@@ -909,7 +877,7 @@ class _IdentityBlockState extends State<_IdentityBlock> {
           child: Stack(
             children: [
               GestureDetector(
-                onTap: _savingAvatar ? null : _changeAvatar,
+                onTap: _changeAvatar,
                 behavior: HitTestBehavior.opaque,
                 child: _Avatar(
                   signedUrl: _signedUrl,
@@ -937,26 +905,6 @@ class _IdentityBlockState extends State<_IdentityBlock> {
                   ),
                 ),
               ),
-              // Upload-in-flight overlay.
-              if (_savingAvatar)
-                const Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0x66000000),
-                    ),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
