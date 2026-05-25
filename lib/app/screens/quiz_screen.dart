@@ -165,15 +165,20 @@ class _QuizScreenState extends State<QuizScreen> {
                           SizedBox(
                             width: 72,
                             height: 72,
+                            // Back chip is a real user-facing affordance —
+                            // not a dev tool. Was previously wrapped in
+                            // DevOnly which tree-shook it out of release
+                            // builds, so TestFlight users couldn't return
+                            // to the previous question. Hidden on the first
+                            // question (nowhere to back to) via the
+                            // shrink-fallback above; visible on Q2-Q6.
                             child: _index == 0
                                 ? const SizedBox.shrink()
-                                : DevOnly(
-                                    child: GlassChip(
-                                      size: 72,
-                                      iconSize: 30,
-                                      icon: Icons.arrow_back_rounded,
-                                      onTap: _back,
-                                    ),
+                                : GlassChip(
+                                    size: 72,
+                                    iconSize: 30,
+                                    icon: Icons.arrow_back_rounded,
+                                    onTap: _back,
                                   ),
                           ),
                           const Spacer(),
