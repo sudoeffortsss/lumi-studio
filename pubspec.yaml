@@ -1,7 +1,7 @@
 name: beauty_persona
 description: "美妆人格测试 App — Flutter demo"
 publish_to: 'none'
-version: 1.0.0+4
+version: 1.0.0+5
 
 environment:
   sdk: ^3.11.4
