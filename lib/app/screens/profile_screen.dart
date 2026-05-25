@@ -612,6 +612,13 @@ class _ProfileScreenState extends State<ProfileScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        // Force the dialog to the exact settings-card white. Without
+        // this, Material 3 paints an elevation surfaceTint from the
+        // theme's primary (the vivid orange brand.accent), which gives
+        // the dialog a warm "reddish" wash — visibly different from the
+        // plain white SolidCard surfaces used everywhere else.
+        backgroundColor: brand.card,
+        surfaceTintColor: Colors.transparent,
         title: Text(l10n.deleteAccountDialogTitle),
         content: Text(l10n.deleteAccountDialogBody),
         actions: [
