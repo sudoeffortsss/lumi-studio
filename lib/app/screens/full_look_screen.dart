@@ -13,6 +13,7 @@ import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
 import '../models/look_bundle.dart';
+import '../services/watermark.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
@@ -567,8 +568,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final file = await DefaultCacheManager().getSingleFile(url);
+      // Stamp the Lumi wordmark before the image leaves the app, so the
+      // shared (or saved-to-Photos) copy carries the brand — the
+      // distribution hook. The in-app image and the disk cache are
+      // left untouched; only this exported temp copy is watermarked.
+      final sharePath = await watermarkedShareFile(await file.readAsBytes());
+      if (!mounted) return;
       await Share.shareXFiles(
-        [XFile(file.path)],
+        [XFile(sharePath)],
         text: AppLocalizations.of(context)!.fullLookShareTitle(lookTitle),
         sharePositionOrigin: _sharePositionOrigin(),
       );
