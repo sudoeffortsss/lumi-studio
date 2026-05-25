@@ -1428,75 +1428,82 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
         ),
         child: SolidCard(
           padding: const EdgeInsets.all(AppSpace.xl),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(l10n.creatorSheetEyebrow, style: AppText.eyebrow()),
-              const SizedBox(height: AppSpace.sm),
-              // Body copy: black + light weight (2026-05-24).
-              Text(
-                l10n.creatorSheetBody,
-                style: appText(
-                  17,
-                  FontWeight.w300,
-                  color: brand.ink,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: AppSpace.lg),
-              // Platform picker — animated chips, all options visible
-              // at once. No menu, no overlay.
-              Wrap(
-                spacing: AppSpace.sm,
-                runSpacing: AppSpace.sm,
-                children: [
-                  for (final entry in _knownPlatforms.entries)
-                    _PlatformChip(
-                      label: entry.value,
-                      selected: _selected == entry.key,
-                      enabled: !_loading,
-                      onTap: () => setState(() => _selected = entry.key),
-                    ),
-                  _PlatformChip(
-                    label: l10n.creatorPlatformOther,
-                    selected: isOther,
-                    enabled: !_loading,
-                    onTap: () => setState(() => _selected = _otherKey),
+          // Scrollable so a tall keyboard (the Chinese IME with its
+          // candidate bar runs ~26px taller than the Latin keyboard) or
+          // CJK line metrics can't overflow the sheet — the content
+          // scrolls instead of throwing a bottom-overflow.
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.creatorSheetEyebrow, style: AppText.eyebrow()),
+                const SizedBox(height: AppSpace.sm),
+                // Body copy: black + light weight (2026-05-24).
+                Text(
+                  l10n.creatorSheetBody,
+                  style: appText(
+                    17,
+                    FontWeight.w300,
+                    color: brand.ink,
+                    height: 1.45,
                   ),
-                ],
-              ),
-              const SizedBox(height: AppSpace.md),
-              // "Other" reveals a free-text platform field. AnimatedSize
-              // makes the reveal smooth instead of a hard pop.
-              AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                alignment: Alignment.topCenter,
-                child: isOther
-                    ? Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpace.md),
-                        child: _SheetTextField(
-                          controller: _customPlatform,
-                          hint: l10n.creatorPlatformHint,
-                          enabled: !_loading,
-                          maxLength: 30,
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-              _SheetTextField(
-                controller: _handle,
-                hint: l10n.creatorSheetHandleHint,
-                enabled: !_loading,
-                prefixText: '@',
-              ),
-              const SizedBox(height: AppSpace.lg),
-              PillButton(
-                label: l10n.commonSave,
-                onPressed: _canSave ? _save : null,
-              ),
-            ],
+                ),
+                const SizedBox(height: AppSpace.lg),
+                // Platform picker — animated chips, all options visible
+                // at once. No menu, no overlay.
+                Wrap(
+                  spacing: AppSpace.sm,
+                  runSpacing: AppSpace.sm,
+                  children: [
+                    for (final entry in _knownPlatforms.entries)
+                      _PlatformChip(
+                        label: entry.value,
+                        selected: _selected == entry.key,
+                        enabled: !_loading,
+                        onTap: () => setState(() => _selected = entry.key),
+                      ),
+                    _PlatformChip(
+                      label: l10n.creatorPlatformOther,
+                      selected: isOther,
+                      enabled: !_loading,
+                      onTap: () => setState(() => _selected = _otherKey),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.md),
+                // "Other" reveals a free-text platform field.
+                // AnimatedSize makes the reveal smooth, not a hard pop.
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: isOther
+                      ? Padding(
+                          padding:
+                              const EdgeInsets.only(bottom: AppSpace.md),
+                          child: _SheetTextField(
+                            controller: _customPlatform,
+                            hint: l10n.creatorPlatformHint,
+                            enabled: !_loading,
+                            maxLength: 30,
+                          ),
+                        )
+                      : const SizedBox(width: double.infinity),
+                ),
+                _SheetTextField(
+                  controller: _handle,
+                  hint: l10n.creatorSheetHandleHint,
+                  enabled: !_loading,
+                  prefixText: '@',
+                ),
+                const SizedBox(height: AppSpace.lg),
+                PillButton(
+                  label: l10n.commonSave,
+                  onPressed: _canSave ? _save : null,
+                ),
+              ],
+            ),
           ),
         ),
       ),
