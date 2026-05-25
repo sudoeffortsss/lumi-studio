@@ -37,7 +37,7 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
     final canvas = ui.Canvas(recorder);
     canvas.drawImage(image, ui.Offset.zero, ui.Paint());
 
-    final double fontSize = h * 0.024;
+    final double fontSize = h * 0.020;
 
     // Two-tone wordmark, matching the splash screen: "Lumi" in the
     // brand accent, " Studio" in ink. Urbanist Light, lightly tracked.
@@ -50,7 +50,7 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
           letterSpacing: fontSize * 0.04,
         ),
         children: [
-          TextSpan(text: 'Lumi', style: TextStyle(color: brand.accent)),
+          TextSpan(text: 'Lumi', style: TextStyle(color: brand.accentHi)),
           TextSpan(text: ' Studio', style: TextStyle(color: brand.ink)),
         ],
       ),
@@ -59,8 +59,8 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
 
     // Frosted-glass capsule sized around the wordmark, pinned
     // bottom-right.
-    final double padH = fontSize * 0.9;
-    final double padV = fontSize * 0.52;
+    final double padH = fontSize * 0.8;
+    final double padV = fontSize * 0.45;
     final double margin = h * 0.028;
     final double capW = painter.width + padH * 2;
     final double capH = painter.height + padV * 2;
@@ -97,7 +97,7 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
     );
     canvas.drawRRect(
       capsule,
-      ui.Paint()..color = const ui.Color(0x99FFFFFF),
+      ui.Paint()..color = const ui.Color(0x66FFFFFF),
     );
     canvas.restore();
 
