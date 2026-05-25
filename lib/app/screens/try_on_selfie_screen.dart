@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../services/face_detection_service.dart';
+import '../services/selfie_uploader.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
@@ -506,6 +507,20 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     super.dispose();
   }
 
+  /// Uploads [selfie] and saves it as the user's profile selfie. Runs
+  /// the first time a user who skipped the onboarding capture takes a
+  /// selfie. Fire-and-forget — a failure is non-blocking (the
+  /// generation still proceeds; the Profile avatar just stays the
+  /// mascot until the next selfie).
+  Future<void> _adoptProfileSelfie(ProfileStore store, File selfie) async {
+    try {
+      final path = await uploadSelfieToSupabase(selfie, prefix: 'avatar');
+      await store.save(onboardingSelfiePath: path);
+    } catch (e) {
+      debugPrint('adopt profile selfie failed (non-blocking): $e');
+    }
+  }
+
   /// Continue with the captured/picked file. Kicks off a fresh
   /// upload + generate via `startGeneration`, then routes to
   /// FullLookScreen which observes the in-flight job. Push (not
@@ -643,6 +658,14 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       archetypeId: archetypeId,
       selfie: _picked!,
     );
+    // First selfie ever (user skipped the onboarding capture): adopt
+    // it as the profile selfie so Profile shows their face and "Get
+    // full look" from a past result has a selfie to use. Fire-and-
+    // forget, runs once (guarded by hasSelfie); ProfileStore is
+    // app-scoped so it safely outlives this screen.
+    if (!profileStore.profile.hasSelfie) {
+      _adoptProfileSelfie(profileStore, _picked!);
+    }
     if (!mounted) return;
     // Defer one frame so a simultaneous iOS edge-swipe on TryOn can
     // finish before we replace the route. Otherwise pushReplacement
