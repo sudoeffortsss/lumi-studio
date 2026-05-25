@@ -50,7 +50,7 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
           letterSpacing: fontSize * 0.04,
         ),
         children: [
-          TextSpan(text: 'Lumi', style: TextStyle(color: brand.accentHi)),
+          TextSpan(text: 'Lumi', style: TextStyle(color: brand.accent)),
           TextSpan(text: ' Studio', style: TextStyle(color: brand.ink)),
         ],
       ),
