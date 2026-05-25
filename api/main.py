@@ -783,11 +783,6 @@ def update_display_name(
 # ==================================================================
 # Creator handle..
 # ==================================================================
-# Platforms offered in the client's creator-handle picker. Server-side
-# validation only (no DB CHECK) — adding one here is the whole change.
-_CREATOR_PLATFORMS = {"instagram", "tiktok", "youtube"}
-
-
 def _norm_handle(value: Optional[str]) -> Optional[str]:
     """Normalize a self-reported social handle: trim whitespace, drop a
     leading '@', and collapse an empty result to None (so a cleared
@@ -795,6 +790,17 @@ def _norm_handle(value: Optional[str]) -> Optional[str]:
     if value is None:
         return None
     cleaned = value.strip().lstrip("@").strip()
+    return cleaned or None
+
+
+def _norm_platform(value: Optional[str]) -> Optional[str]:
+    """Normalize a platform name to a lowercase slug. The client's
+    picker sends 'tiktok' / 'instagram' / 'youtube' for the first-class
+    options and a free-text name for "Other", so this is intentionally
+    NOT whitelisted — any non-empty platform is accepted."""
+    if value is None:
+        return None
+    cleaned = value.strip().lower()
     return cleaned or None
 
 
@@ -828,15 +834,14 @@ def update_creator_handles(
     together. The app does not show it.
 
     The handle is normalized (trimmed, leading '@' stripped) and the
-    platform validated against _CREATOR_PLATFORMS. A cleared handle
-    clears the platform too — a platform with no handle is meaningless.
+    platform lowercased (it may be a free-text "Other" platform). A
+    cleared handle clears the platform too — a platform with no handle
+    is meaningless.
     """
     handle = _norm_handle(payload.social_handle)
-    platform = (payload.social_platform or "").strip().lower()
-    if handle is None or platform not in _CREATOR_PLATFORMS:
+    platform = _norm_platform(payload.social_platform)
+    if handle is None:
         platform = None
-    if platform is None:
-        handle = None
     db = supabase_admin or supabase
     db.table("users").update({
         "social_platform": platform,

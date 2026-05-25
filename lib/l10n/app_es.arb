@@ -197,6 +197,8 @@
   "creatorSheetEyebrow": "PARA CREADORAS",
   "creatorSheetBody": "Lumi colabora con creadoras de belleza en colaboraciones pagadas y reparto de ingresos. Añade tu cuenta y nuestro equipo te contactará.",
   "creatorSheetHandleHint": "usuario",
+  "creatorPlatformOther": "Otra",
+  "creatorPlatformHint": "Plataforma",
   "creatorHandlesSaved": "Gracias, guardado",
   "creatorHandlesSaveFailed": "No se pudo guardar. Inténtalo de nuevo."
 }

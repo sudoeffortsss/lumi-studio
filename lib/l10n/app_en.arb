@@ -916,7 +916,17 @@
 
   "creatorSheetHandleHint": "username",
   "@creatorSheetHandleHint": {
-    "description": "Placeholder text inside each handle TextField. Shown after a permanent '@' prefix, so the field reads '@ username'. Shared by both the Instagram and TikTok fields."
+    "description": "Placeholder text inside the handle TextField on the creator sheet. Shown after a permanent '@' prefix, so the field reads '@ username'."
+  },
+
+  "creatorPlatformOther": "Other",
+  "@creatorPlatformOther": {
+    "description": "Label for the last chip in the creator-sheet platform picker (TikTok / Instagram / YouTube / Other). Picking it reveals a free-text field for any other platform. Keep very short — it is a chip."
+  },
+
+  "creatorPlatformHint": "Platform",
+  "@creatorPlatformHint": {
+    "description": "Placeholder for the free-text field shown after the user picks the 'Other' platform chip. They type the platform name (e.g. Pinterest, Threads)."
   },
 
   "creatorHandlesSaved": "Thanks, saved",

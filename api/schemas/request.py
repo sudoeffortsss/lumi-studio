@@ -91,7 +91,9 @@ class CreatorHandlesRequest(BaseModel):
     user as a content creator (see POST /api/creator-handles).
 
     Both fields optional; a null/empty handle clears the pair. The
-    platform is validated server-side against _CREATOR_PLATFORMS and
-    the handle is normalized (trims whitespace, strips a leading '@')."""
-    social_platform: str | None = Field(None, max_length=20)
+    platform is a free-text slug ('tiktok' / 'instagram' / 'youtube'
+    from the picker, or an "Other" platform the user typed) — the
+    server lowercases it; the handle is normalized (trimmed, leading
+    '@' stripped)."""
+    social_platform: str | None = Field(None, max_length=30)
     social_handle: str | None = Field(None, max_length=60)

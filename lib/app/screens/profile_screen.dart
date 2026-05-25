@@ -1189,10 +1189,15 @@ class _SettingsDivider extends StatelessWidget {
   }
 }
 
-/// Bottom sheet for capturing the user's creator identity — the
-/// platform they create on (picker) plus one handle. Opened from the
-/// Settings "Are you a creator?" row. Pre-fills from the server on
-/// open; the primary CTA saves the platform + handle pair.
+/// Bottom sheet for capturing the user's creator identity — which
+/// platform they create on plus their handle. Opened from the Settings
+/// "Are you a creator?" row. Pre-fills from the server on open; the
+/// primary CTA saves the (platform, handle) pair.
+///
+/// Platform selection is a row of animated chips (TikTok / Instagram /
+/// YouTube / Other). Picking "Other" reveals a free-text field so the
+/// user can name any platform. The Save CTA stays disabled until the
+/// entry is valid.
 ///
 /// Fail-soft: if the pre-fill GET fails (offline, or the backend
 /// endpoint not yet deployed) the sheet still opens with defaults, so
@@ -1205,24 +1210,37 @@ class _CreatorHandlesSheet extends StatefulWidget {
 }
 
 class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
-  /// Platform key -> display name. Keys must match the backend's
-  /// _CREATOR_PLATFORMS set. Display names are brand names — not
-  /// localized.
-  static const Map<String, String> _platforms = {
+  /// The three first-class platforms. Keys are what gets stored in
+  /// users.social_platform; display names are brand names (not
+  /// localized). "Other" is handled separately via [_otherKey].
+  static const Map<String, String> _knownPlatforms = {
     'tiktok': 'TikTok',
     'instagram': 'Instagram',
     'youtube': 'YouTube',
   };
+  static const String _otherKey = 'other';
 
   final _handle = TextEditingController();
+  final _customPlatform = TextEditingController();
 
-  // Default to TikTok — most LATAM beauty creators are TikTok-first,
-  // so the picker is usually already correct and there is never a
-  // "you forgot to choose a platform" state.
-  String _platform = 'tiktok';
+  /// The selected chip: a key from [_knownPlatforms], or [_otherKey].
+  /// Defaults to TikTok — most LATAM beauty creators are TikTok-first.
+  String _selected = 'tiktok';
   bool _loading = true;
   bool _saving = false;
   bool _didLoad = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Rebuild on every keystroke so the Save CTA enables/disables live.
+    _handle.addListener(_onFieldChanged);
+    _customPlatform.addListener(_onFieldChanged);
+  }
+
+  void _onFieldChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void didChangeDependencies() {
@@ -1241,11 +1259,13 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
       if (!mounted) return;
       setState(() {
         if (saved.handle != null) _handle.text = saved.handle!;
-        // Guard the dropdown: a stored platform outside the known set
-        // would make DropdownButton throw, so fall back to the default.
-        if (saved.platform != null &&
-            _platforms.containsKey(saved.platform)) {
-          _platform = saved.platform!;
+        final p = saved.platform;
+        if (p != null && _knownPlatforms.containsKey(p)) {
+          _selected = p;
+        } else if (p != null && p.isNotEmpty) {
+          // A custom platform from a previous save → reopen on "Other".
+          _selected = _otherKey;
+          _customPlatform.text = p;
         }
         _loading = false;
       });
@@ -1256,16 +1276,29 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
     }
   }
 
+  /// The platform string to persist: the chip key, or the typed custom
+  /// platform when "Other" is selected.
+  String get _resolvedPlatform =>
+      _selected == _otherKey ? _customPlatform.text.trim() : _selected;
+
+  /// Save is allowed only once the entry is complete: a handle, and —
+  /// when "Other" is picked — a platform name to go with it.
+  bool get _canSave {
+    if (_loading || _saving) return false;
+    if (_handle.text.trim().isEmpty) return false;
+    if (_selected == _otherKey && _customPlatform.text.trim().isEmpty) {
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
     setState(() => _saving = true);
     try {
-      final handle = _handle.text.trim();
-      // An empty handle clears the pair — a platform with no handle is
-      // meaningless.
       await ProfileScope.of(context).saveCreatorHandle(
-        platform: handle.isEmpty ? null : _platform,
-        handle: handle.isEmpty ? null : handle,
+        platform: _resolvedPlatform,
+        handle: _handle.text.trim(),
       );
       if (!mounted) return;
       // Show the toast before popping — it lives in the app-level
@@ -1289,13 +1322,17 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
 
   @override
   void dispose() {
+    _handle.removeListener(_onFieldChanged);
+    _customPlatform.removeListener(_onFieldChanged);
     _handle.dispose();
+    _customPlatform.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final isOther = _selected == _otherKey;
     return SafeArea(
       top: false,
       child: Padding(
@@ -1324,23 +1361,56 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
                 ),
               ),
               const SizedBox(height: AppSpace.lg),
-              // Platform picker + one handle field.
-              _PlatformDropdown(
-                value: _platform,
-                items: _platforms,
-                enabled: !_loading,
-                onChanged: (v) => setState(() => _platform = v),
+              // Platform picker — animated chips, all options visible
+              // at once. No menu, no overlay.
+              Wrap(
+                spacing: AppSpace.sm,
+                runSpacing: AppSpace.sm,
+                children: [
+                  for (final entry in _knownPlatforms.entries)
+                    _PlatformChip(
+                      label: entry.value,
+                      selected: _selected == entry.key,
+                      enabled: !_loading,
+                      onTap: () => setState(() => _selected = entry.key),
+                    ),
+                  _PlatformChip(
+                    label: l10n.creatorPlatformOther,
+                    selected: isOther,
+                    enabled: !_loading,
+                    onTap: () => setState(() => _selected = _otherKey),
+                  ),
+                ],
               ),
               const SizedBox(height: AppSpace.md),
-              _HandleField(
+              // "Other" reveals a free-text platform field. AnimatedSize
+              // makes the reveal smooth instead of a hard pop.
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child: isOther
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpace.md),
+                        child: _SheetTextField(
+                          controller: _customPlatform,
+                          hint: l10n.creatorPlatformHint,
+                          enabled: !_loading,
+                          maxLength: 30,
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+              _SheetTextField(
                 controller: _handle,
                 hint: l10n.creatorSheetHandleHint,
                 enabled: !_loading,
+                prefixText: '@',
               ),
               const SizedBox(height: AppSpace.lg),
               PillButton(
                 label: l10n.commonSave,
-                onPressed: (_loading || _saving) ? null : _save,
+                onPressed: _canSave ? _save : null,
               ),
             ],
           ),
@@ -1350,85 +1420,94 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
   }
 }
 
-/// The platform picker for [_CreatorHandlesSheet] — a filled, rounded
-/// surface (matching [_HandleField]) wrapping a borderless dropdown.
-class _PlatformDropdown extends StatelessWidget {
-  final String value;
-  final Map<String, String> items;
+/// A single platform option in [_CreatorHandlesSheet]'s picker — a pill
+/// that animates its fill + text colour on selection, so switching
+/// platforms feels immediate instead of opening a menu.
+class _PlatformChip extends StatelessWidget {
+  final String label;
+  final bool selected;
   final bool enabled;
-  final ValueChanged<String> onChanged;
+  final VoidCallback onTap;
 
-  const _PlatformDropdown({
-    required this.value,
-    required this.items,
+  const _PlatformChip({
+    required this.label,
+    required this.selected,
     required this.enabled,
-    required this.onChanged,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-      decoration: BoxDecoration(
-        color: brand.ink.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          dropdownColor: brand.card,
-          icon: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: brand.inkSoft,
+    return GestureDetector(
+      onTap: enabled ? onTap : null,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? brand.accentHi
+              : brand.ink.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          // Border is always present; only its colour animates, so the
+          // chip never changes size between states.
+          border: Border.all(
+            color: selected
+                ? Colors.transparent
+                : brand.ink.withValues(alpha: 0.08),
           ),
-          style: appText(15, FontWeight.w600, color: brand.ink),
-          onChanged: enabled
-              ? (v) {
-                  if (v != null) onChanged(v);
-                }
-              : null,
-          items: [
-            for (final entry in items.entries)
-              DropdownMenuItem<String>(
-                value: entry.key,
-                child: Text(entry.value),
-              ),
-          ],
+        ),
+        child: AnimatedDefaultTextStyle(
+          duration: const Duration(milliseconds: 160),
+          style: appText(
+            13,
+            FontWeight.w600,
+            color: selected ? Colors.white : brand.inkSoft,
+          ),
+          child: Text(label),
         ),
       ),
     );
   }
 }
 
-/// The single handle input for [_CreatorHandlesSheet]: a filled,
-/// rounded TextField with a permanent "@" prefix.
-class _HandleField extends StatelessWidget {
-  final String hint;
+/// A filled, rounded text field for [_CreatorHandlesSheet]. Used for
+/// both the handle (with an "@" prefix) and the "Other" platform name
+/// (no prefix).
+class _SheetTextField extends StatelessWidget {
   final TextEditingController controller;
+  final String hint;
   final bool enabled;
+  final String? prefixText;
+  final int maxLength;
 
-  const _HandleField({
-    required this.hint,
+  const _SheetTextField({
     required this.controller,
+    required this.hint,
     required this.enabled,
+    this.prefixText,
+    this.maxLength = 50,
   });
 
   @override
   Widget build(BuildContext context) {
+    OutlineInputBorder borderless() => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderSide: BorderSide.none,
+        );
     return TextField(
       controller: controller,
       enabled: enabled,
       autocorrect: false,
       enableSuggestions: false,
-      maxLength: 50,
+      maxLength: maxLength,
       cursorColor: brand.accentHi,
       style: appText(15, FontWeight.w600, color: brand.ink),
       decoration: InputDecoration(
         counterText: '',
         isDense: true,
-        prefixText: '@',
+        prefixText: prefixText,
         prefixStyle: appText(15, FontWeight.w600, color: brand.inkSoft),
         hintText: hint,
         hintStyle: appText(
@@ -1442,20 +1521,11 @@ class _HandleField extends StatelessWidget {
         ),
         filled: true,
         fillColor: brand.ink.withValues(alpha: 0.04),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
-        ),
+        border: borderless(),
+        enabledBorder: borderless(),
         // Match enabled so the brief pre-fill loading state is
         // visually identical to the idle field (no border flash).
-        disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: BorderSide.none,
-        ),
+        disabledBorder: borderless(),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
           borderSide: BorderSide(
