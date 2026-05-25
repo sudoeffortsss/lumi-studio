@@ -899,9 +899,9 @@
     "description": "Reusable 'Save' label for primary CTAs in forms / editing sheets across the app."
   },
 
-  "profileCreatorRowLabel": "Are you a creator?",
+  "profileCreatorRowLabel": "For creators",
   "@profileCreatorRowLabel": {
-    "description": "Settings sheet row that opens the creator-handles capture sheet. Phrased as an inviting question so it self-selects — regular users ignore it, creators tap it."
+    "description": "Settings sheet row that opens the creator-handles capture sheet."
   },
 
   "creatorSheetEyebrow": "FOR CREATORS",

@@ -317,6 +317,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 _SettingsRow(
                   icon: Icons.alternate_email,
                   label: AppLocalizations.of(context)!.profileCreatorRowLabel,
+                  fontSize: 13,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _showCreatorHandlesSheet(context);
@@ -324,14 +325,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
                 _SettingsDivider(),
                 // Apple Guideline 5.1.1(v): account deletion must be
-                // reachable from within the app. Destructive styling
-                // (red icon + label) sets it apart from the neutral
-                // rows above; the confirm dialog carries the credits +
-                // subscription warnings before anything is wiped.
+                // reachable from within the app. Styled as a neutral
+                // row — the destructive warning lives in
+                // the confirm dialog, not the row.
                 _SettingsRow(
                   icon: Icons.delete_outline_rounded,
                   label: AppLocalizations.of(context)!.profileDeleteAccountLabel,
-                  destructive: true,
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     _confirmAndDeleteAccount(context);
@@ -1079,23 +1078,19 @@ class _SettingsRow extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  /// Destructive rows (e.g. Delete account) tint the icon + label with
-  /// `brand.error` so the action reads as dangerous before it is even
-  /// tapped. The trailing chevron stays neutral — it is pure
-  /// affordance, not part of the warning.
-  final bool destructive;
+  /// Label font size — defaults to 14; the "For creators" row uses a
+  /// slightly smaller size.
+  final double fontSize;
 
   const _SettingsRow({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.destructive = false,
+    this.fontSize = 14,
   });
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = destructive ? brand.error : brand.inkSoft;
-    final labelColor = destructive ? brand.error : brand.ink;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1108,15 +1103,15 @@ class _SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: iconColor),
+              Icon(icon, size: 20, color: brand.inkSoft),
               const SizedBox(width: AppSpace.md),
               Expanded(
                 child: Text(
                   label,
                   style: appText(
-                    14,
+                    fontSize,
                     FontWeight.w500,
-                    color: labelColor,
+                    color: brand.ink,
                   ),
                 ),
               ),
