@@ -32,7 +32,14 @@ class ApiClient {
     final locale = localeProvider?.call();
     return {
       if (_token != null) 'Authorization': 'Bearer $_token',
-      if (json) 'Content-Type': 'application/json',
+      // `charset=utf-8` is REQUIRED, not cosmetic. When a String body
+      // is sent with a Content-Type that carries no charset, the http
+      // package encodes it with latin1 — which only covers code points
+      // 0-255. Latin accents (á, ñ) survive; any CJK glyph or emoji is
+      // > 255, so the encode throws and the request never goes out
+      // (e.g. an "Other" creator platform typed as 小红书). Declaring
+      // the charset makes the body encode as utf-8.
+      if (json) 'Content-Type': 'application/json; charset=utf-8',
       if (locale != null && locale.isNotEmpty) 'Accept-Language': locale,
     };
   }
