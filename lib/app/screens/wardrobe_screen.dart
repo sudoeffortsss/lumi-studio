@@ -151,10 +151,11 @@ class _CreationCellState extends State<_CreationCell> {
   /// Bounded retry counter — same negative-cache fix as
   /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
   /// [CachedNetworkImage] never auto-retries; a failed load sticks the
-  /// failure forever. Calling `loadHistory()` re-mints the signed
-  /// URL, so the next paint hits a different key and forces a fresh
-  /// download. Capped at 1 retry to avoid API spamming when the URL
-  /// is genuinely broken.
+  /// failure forever. On failure, `loadHistory()` re-fetches the row
+  /// with a freshly-signed `imageUrl` so the next attempt has a valid
+  /// source. (The cacheKey, [item.id], is stable — once the bytes
+  /// download successfully they stay cached.) Capped at 1 retry per
+  /// URL to avoid API spamming when the object is genuinely broken.
   int _retryCount = 0;
   static const int _maxRetries = 1;
 
@@ -168,7 +169,7 @@ class _CreationCellState extends State<_CreationCell> {
   @override
   void initState() {
     super.initState();
-    _imagePin.pin(widget.item.imageUrl);
+    _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
   }
 
   @override
@@ -182,7 +183,7 @@ class _CreationCellState extends State<_CreationCell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.imageUrl == widget.item.imageUrl) return;
     _retryCount = 0;
-    _imagePin.pin(widget.item.imageUrl);
+    _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
     _precacheThumb();
   }
 
@@ -194,8 +195,14 @@ class _CreationCellState extends State<_CreationCell> {
 
   void _precacheThumb() {
     if (widget.item.imageUrl.isEmpty) return;
+    // Precache through CachedNetworkImageProvider with the SAME stable
+    // cacheKey the display widget uses. Precaching a plain NetworkImage
+    // (URL-keyed) warmed a different cache entry than the one rendered.
     precacheImage(
-      NetworkImage(widget.item.imageUrl),
+      CachedNetworkImageProvider(
+        widget.item.imageUrl,
+        cacheKey: widget.item.id,
+      ),
       context,
       onError: (_, _) {},
     );
@@ -364,6 +371,17 @@ class _CreationCellState extends State<_CreationCell> {
                         (tileW * media.devicePixelRatio).round();
                     return CachedNetworkImage(
                       imageUrl: widget.item.imageUrl,
+                      // Cache by the immutable generation id, NOT the
+                      // signed URL. Every /api/generations GET re-mints
+                      // a fresh ?token=..., so the URL string changes on
+                      // every loadHistory() — keying on the id means a
+                      // re-signed URL reuses the cached bitmap instead
+                      // of re-downloading and flashing the placeholder.
+                      cacheKey: widget.item.id,
+                      // Keep the current frame on screen while a changed
+                      // URL re-resolves, so the grid never blinks when
+                      // loadHistory() swaps URLs after a generation.
+                      useOldImageOnUrlChange: true,
                       memCacheWidth: memCacheWidth,
                       fit: BoxFit.cover,
                       alignment: const Alignment(0, -0.4),

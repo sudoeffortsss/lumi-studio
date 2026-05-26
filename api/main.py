@@ -1026,8 +1026,20 @@ def get_generations(user: UserPayload = Depends(verify_token)):
             )
         return items
     except Exception as e:
-        print(f"Error fetching generations: {e}")
-        return []
+        # Do NOT swallow the failure into an empty list. A transient
+        # backend hiccup (Supabase HTTP/2 stale-connection, network
+        # blip, signed-URL minting failure) used to land here and
+        # `return []` — and the Flutter client treated 200 + [] as
+        # "you have no generations", wiping the user's Wardrobe
+        # display. Surface the error honestly instead: the client's
+        # `loadHistory()` catches non-2xx and PRESERVES its cached
+        # history, so the user sees stale-but-real thumbnails rather
+        # than a phantom-empty grid.
+        print(f"Error fetching generations: {type(e).__name__}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to fetch generations.",
+        )
 
 
 @app.post("/api/generations/{generation_id}/favorite", tags=["Portfolio"])

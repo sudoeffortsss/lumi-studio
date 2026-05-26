@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -754,16 +755,15 @@ class _CreationThumb extends StatefulWidget {
 }
 
 class _CreationThumbState extends State<_CreationThumb> {
-  /// Bounded retry counter for `Image.network` failures — guards
+  /// Bounded retry counter for [CachedNetworkImage] failures — guards
   /// against a re-sign loop when the storage object is genuinely
-  /// missing or the user is offline. Mirrors the
-  /// [_IdentityBlockState] pattern in profile_screen.dart that fixed
-  /// the same negative-cache failure mode for avatars: if the first
-  /// load fails (cold-launch network blip), Image.network's URL-keyed
-  /// cache sticks the failure and never retries on its own. Calling
-  /// `loadHistory()` re-mints the signed URL → new key → cache miss
-  /// → fresh download. Capped at 1 retry to avoid spamming the API
-  /// when the URL is genuinely broken.
+  /// missing or the user is offline. Mirrors the [_IdentityBlockState]
+  /// pattern in profile_screen.dart: a failed load sticks the failure
+  /// and never retries on its own. On failure, `loadHistory()` re-
+  /// fetches the row with a freshly-signed `imageUrl` so the next
+  /// attempt has a valid source (the cacheKey, [item.id], is stable).
+  /// Capped at 1 retry per URL to avoid spamming the API when the
+  /// object is genuinely broken.
   int _retryCount = 0;
   static const int _maxRetries = 1;
 
@@ -801,14 +801,21 @@ class _CreationThumbState extends State<_CreationThumb> {
             fit: StackFit.expand,
             children: [
               const ColoredBox(color: Color(0xFFEFE9E0)),
-              Image.network(
-                widget.item.imageUrl,
+              CachedNetworkImage(
+                imageUrl: widget.item.imageUrl,
+                // Stable cache key = the immutable generation id, not
+                // the token-bearing signed URL — same fix as the
+                // Wardrobe grid. Survives signed-URL re-minting (no
+                // re-download / flash when loadHistory swaps URLs) and
+                // gives this strip a real on-disk cache, which the old
+                // Image.network had none of.
+                cacheKey: widget.item.id,
+                useOldImageOnUrlChange: true,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.4),
-                gaplessPlayback: true,
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : const SizedBox.expand(),
-                errorBuilder: (_, err, _) {
+                fadeInDuration: Duration.zero,
+                placeholder: (_, _) => const SizedBox.expand(),
+                errorWidget: (_, _, err) {
                   debugPrint(
                     '[_CreationThumb] image load failed for '
                     '${widget.item.id}: $err — refreshing history',

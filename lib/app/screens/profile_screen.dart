@@ -1064,6 +1064,12 @@ class _Avatar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: CachedNetworkImage(
         imageUrl: signedUrl!,
+        // Cache by the URL path (token stripped), not the full signed
+        // URL — the avatar's signed URL is re-minted on every profile
+        // refresh, and a token-keyed cache would re-download + flash
+        // each time. Same stable-key fix as the Wardrobe / Home grids.
+        cacheKey: signedUrl!.split('?').first,
+        useOldImageOnUrlChange: true,
         fit: BoxFit.cover,
         fadeInDuration: Duration.zero,
         placeholder: (_, _) => const SizedBox.expand(),
