@@ -48,15 +48,23 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with AutomaticKeepAliveClientMixin {
-  /// Picked once per app cold-start; held for the lifetime of the
-  /// HomeScreen state so rebuilds don't reshuffle the card. Lazy
-  /// init in [build] because randomBundle() needs the inherited
+  /// ID of the look picked once per app cold-start; held for the
+  /// lifetime of the HomeScreen state so rebuilds don't reshuffle the
+  /// card. We cache the **id**, not the LookBundle object: when
+  /// `LookBundleRepository.refresh()` overlays the remote `/api/templates`
+  /// rows onto the seed (replacing the entry in `_byId` with a new
+  /// object), a cached LookBundle reference would still point at the
+  /// stale seed-only bundle — Home would keep showing seed palette /
+  /// imageAsset while FullLook (which re-resolves via `bundle(id)`)
+  /// shows the merged remote data. Caching just the id keeps the same
+  /// look pinned but lets fresh data flow through every rebuild. Lazy
+  /// init in [build] because `randomBundle()` needs the inherited
   /// LookBundleScope, which isn't available in initState.
-  LookBundle? _today;
+  String? _todayId;
 
   /// Keeps this State alive across PageView swipes — without it
   /// the StatefulWidget gets disposed when 2+ tabs away and the
-  /// random `_today` reshuffles each time the user swipes back.
+  /// random `_todayId` reshuffles each time the user swipes back.
   @override
   bool get wantKeepAlive => true;
 
@@ -66,8 +74,15 @@ class _HomeScreenState extends State<HomeScreen>
     final results = ResultsScope.of(context);
     final latest = results.latest;
     final profile = ProfileScope.of(context).profile;
-    _today ??= LookBundleScope.of(context).randomBundle();
-    final today = _today;
+    final lookBundles = LookBundleScope.of(context);
+    _todayId ??= lookBundles.randomBundle()?.id;
+    // Re-resolve from the repository every build so post-refresh
+    // palette / imageAsset / tagline overlays from /api/templates
+    // flow into the rendered card. HomeScreen is subscribed to
+    // LookBundleScope via `of(context)` above, so the repository's
+    // notify after refresh triggers a rebuild here automatically.
+    final today =
+        _todayId == null ? null : lookBundles.bundle(_todayId!);
 
     final gutter = Responsive.gutter(context);
     return Scaffold(
@@ -538,10 +553,16 @@ class _TodaysLookCard extends StatelessWidget {
               // scales up on larger iPhones — keeping `spaceBetween`
               // means the gaps scale by the same ratio rather than
               // ballooning while the dots stay small.
+              //
+              // Order: `paletteOrderedByAnatomy` (Brows → Eyes →
+              // Cheeks → Lips) so this row's left-to-right colors
+              // match the corresponding FullLook palette row position
+              // for position, regardless of how the remote palette
+              // happened to be serialised.
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  for (final s in look.palette)
+                  for (final s in paletteOrderedByAnatomy(look.palette))
                     PaletteDot(
                       color: s.color,
                       size: Responsive.size(context, 56),

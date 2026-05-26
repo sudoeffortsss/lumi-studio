@@ -1744,30 +1744,14 @@ class _PaletteSection extends StatelessWidget {
 
   const _PaletteSection({required this.palette, this.onAnatomyTap});
 
-  // Match _FocusSection's anatomy ordering so palette row (left→right)
-  // and How to Wear It (top→bottom) read in the same Brows → Eyes →
-  // Cheeks → Lips order. Swatches with labels outside the vocabulary
-  // keep their document position.
-  static int _anatomyRank(String label) {
-    switch (label.trim().toLowerCase()) {
-      case 'brows':
-        return 0;
-      case 'eyes':
-        return 1;
-      case 'cheeks':
-        return 2;
-      case 'lips':
-        return 3;
-      default:
-        return 99;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (palette.isEmpty) return const SizedBox.shrink();
-    final ordered = [...palette]
-      ..sort((a, b) => _anatomyRank(a.name).compareTo(_anatomyRank(b.name)));
+    // Canonical Brows → Eyes → Cheeks → Lips order shared with Home's
+    // Today's Edit row (`paletteOrderedByAnatomy` in palette_dot.dart),
+    // so both surfaces show identical left-to-right swatch positions
+    // regardless of how the remote palette was serialised.
+    final ordered = paletteOrderedByAnatomy(palette);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1812,33 +1796,21 @@ class _FocusSection extends StatelessWidget {
   final List<ApplicationStep> applicationSteps;
   const _FocusSection({required this.applicationSteps});
 
-  // Top-down anatomy: brows frame the face, then eyes, cheeks, lips.
-  // Any label outside this vocabulary keeps its original index so curated
-  // outliers (e.g. "Finish") still render in document order.
-  static int _anatomyRank(String label) {
-    switch (label.trim().toLowerCase()) {
-      case 'brows':
-        return 0;
-      case 'eyes':
-        return 1;
-      case 'cheeks':
-        return 2;
-      case 'lips':
-        return 3;
-      default:
-        return 99;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (applicationSteps.isEmpty) {
       return const SizedBox.shrink();
     }
+    // Top-down anatomy: brows frame the face, then eyes, cheeks, lips.
+    // Uses the shared `anatomyRank` so this section, the palette row
+    // above, and Home's Today's Edit swatch row all agree on order.
+    // Any label outside the vocabulary returns 99 → keeps its original
+    // index so curated outliers (e.g. "Finish") still render in
+    // document order at the tail.
     final indices = List.generate(applicationSteps.length, (i) => i)
       ..sort((a, b) {
-        final ra = _anatomyRank(applicationSteps[a].label);
-        final rb = _anatomyRank(applicationSteps[b].label);
+        final ra = anatomyRank(applicationSteps[a].label);
+        final rb = anatomyRank(applicationSteps[b].label);
         if (ra != rb) return ra.compareTo(rb);
         return a.compareTo(b);
       });
@@ -1991,10 +1963,11 @@ const List<String> _kAnatomyOrder = ['Brows', 'Eyes', 'Cheeks', 'Lips'];
 /// 'Eyes' / 'Cheeks' / 'Lips') to the active locale's display label.
 ///
 /// **Why this exists:** the English strings double as code-side anchor
-/// keys (`_anatomyAnchors`, `_anatomyRank`, `_anatomyIcon` lookups all
-/// match against the lowercased English form). Renaming them in DB or
-/// the const list would orphan those lookups. The right fix is to keep
-/// the keys English everywhere internal and translate only at render.
+/// keys (`_anatomyAnchors`, `anatomyRank` in palette_dot.dart,
+/// `_anatomyIcon` lookups all match against the lowercased English
+/// form). Renaming them in DB or the const list would orphan those
+/// lookups. The right fix is to keep the keys English everywhere
+/// internal and translate only at render.
 ///
 /// Used by `_PaletteSection`, `_FocusRow`, and `_AnatomyAlternativesGroup`.
 /// Anything outside the 4-anatomy vocabulary passes through unchanged

@@ -21,7 +21,7 @@ import 'wardrobe_screen.dart';
 /// page body. PageView replaces the earlier IndexedStack so the
 /// gesture works; `onPageChanged` keeps the nav-bar's active dot in
 /// sync with whichever page the user has settled on. PageView keeps
-/// off-screen pages mounted, so screen state (Home's `_today`,
+/// off-screen pages mounted, so screen state (Home's `_todayId`,
 /// scroll positions, etc.) survives the swipe.
 class MainShell extends StatefulWidget {
   final int initialTab;

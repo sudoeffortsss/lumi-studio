@@ -1,6 +1,44 @@
 import 'package:flutter/material.dart';
 
+import '../models/look_bundle.dart' show PaletteSwatch;
 import 'tokens.dart';
+
+/// Canonical anatomy ordering shared by every surface that renders a
+/// palette row or anatomy-keyed list (Home Today's Edit, FullLook
+/// palette row + How-to-Wear-It steps, future Wardrobe historical
+/// view). Swatches / steps whose label is outside the standard
+/// vocabulary return [99] so curated outliers keep their document
+/// position at the end of the list rather than being reshuffled.
+///
+/// Centralised here so the two surfaces can never drift: prior to
+/// 2026-05-26 the rank was duplicated as `_anatomyRank` inside both
+/// `_PaletteSection` and `_FocusSection` in `full_look_screen.dart`,
+/// and Home didn't sort at all — so a remote palette returned in a
+/// non-canonical order rendered with mismatched left-to-right colors
+/// between Home and FullLook.
+int anatomyRank(String label) {
+  switch (label.trim().toLowerCase()) {
+    case 'brows':
+      return 0;
+    case 'eyes':
+      return 1;
+    case 'cheeks':
+      return 2;
+    case 'lips':
+      return 3;
+    default:
+      return 99;
+  }
+}
+
+/// Returns a new list of [swatches] in canonical Brows → Eyes →
+/// Cheeks → Lips order. Stable: any swatch whose `name` is outside
+/// the vocabulary keeps its relative position (Dart's sort is stable
+/// when the comparator returns equal).
+List<PaletteSwatch> paletteOrderedByAnatomy(List<PaletteSwatch> swatches) {
+  return [...swatches]
+    ..sort((a, b) => anatomyRank(a.name).compareTo(anatomyRank(b.name)));
+}
 
 /// Single shared palette swatch — colored circle with a thin gold rim
 /// and a soft drop shadow. Optional [name] label sits below in a
