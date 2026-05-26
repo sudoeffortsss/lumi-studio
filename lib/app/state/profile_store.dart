@@ -25,6 +25,19 @@ class ProfileStore extends ChangeNotifier {
   /// or materially expand what data is sent.
   static const String _kAIConsentKey = 'ai_consent_given_v1';
 
+  /// SharedPreferences keys for the last-signed avatar URL + the storage
+  /// path it was signed for. Persisted so the next cold start can render
+  /// the avatar from `CachedNetworkImage`'s stable cacheKey lookup on
+  /// the first build, instead of showing the Lumi mascot fallback for
+  /// the few hundred ms it takes to re-sign. The path is kept alongside
+  /// the URL so we can verify the cached value still matches the user's
+  /// current profile.selfiePath — guarding against the edge case where
+  /// the user changed avatars but a follow-up sign failed and left
+  /// stale (URL-for-old-path) data in prefs. See [cachedAvatarUrlFor]
+  /// / [setCachedAvatarUrl].
+  static const String _kCachedAvatarUrlKey = 'cached_avatar_signed_url';
+  static const String _kCachedAvatarPathKey = 'cached_avatar_signed_path';
+
   final ApiClient _api;
   UserProfile _profile = UserProfile.empty();
   bool _loaded = false;
@@ -48,6 +61,21 @@ class ProfileStore extends ChangeNotifier {
   /// dialog on next first-selfie attempt.
   bool _aiConsentGiven = false;
 
+  /// In-memory mirror of the last avatar signed URL we successfully
+  /// minted (and the storage path it was signed for), populated from
+  /// SharedPreferences during [load]. Read by `_IdentityBlockState`
+  /// via [cachedAvatarUrlFor] on first build so the avatar can render
+  /// from the disk image cache (matched by stable cacheKey) without
+  /// the mascot-flash gap while a fresh sign is in flight.
+  ///
+  /// The URL itself may be expired by the time we use it — that's fine.
+  /// `CachedNetworkImage` checks the disk cache (keyed by `cacheKey`)
+  /// before touching the network; on a cache hit the URL is never
+  /// fetched. We always kick off a fresh sign in parallel to refresh
+  /// the URL for this session.
+  String? _cachedAvatarSignedUrl;
+  String? _cachedAvatarPath;
+
   UserProfile get profile => _profile;
   bool get isLoaded => _loaded;
   bool get isOnboarded => _profile.isOnboarded;
@@ -57,6 +85,26 @@ class ProfileStore extends ChangeNotifier {
   /// this AND show [AIConsentDialog] when false, BEFORE any photo
   /// is transmitted off-device.
   bool get aiConsentGiven => _aiConsentGiven;
+
+  /// Last avatar signed URL we minted for [forSelfiePath], persisted
+  /// across cold starts via SharedPreferences. Returns null when:
+  ///   - no URL was ever cached (first-ever launch, or post
+  ///     `deleteAccount` / `resetLocal` wipe)
+  ///   - the cached URL was signed for a different storage path than
+  ///     the one being asked about — meaning the user changed their
+  ///     avatar and a follow-up sign hasn't refreshed the cache yet.
+  ///     Returning null here forces the call site to wait for the
+  ///     fresh sign rather than render the wrong avatar.
+  ///
+  /// See the field doc on [_cachedAvatarSignedUrl] for why an expired
+  /// URL is still useful when the path matches (disk image cache is
+  /// keyed by URL path, which is stable across signs of the same
+  /// storage object).
+  String? cachedAvatarUrlFor(String forSelfiePath) {
+    if (_cachedAvatarSignedUrl == null) return null;
+    if (_cachedAvatarPath != forSelfiePath) return null;
+    return _cachedAvatarSignedUrl;
+  }
 
   /// Mark consent as granted and persist to disk. Called by the
   /// consent dialog when the user taps "I Agree, Continue". Survives
@@ -77,18 +125,53 @@ class ProfileStore extends ChangeNotifier {
     }
   }
 
+  /// Persist the latest avatar signed URL (and the storage path it was
+  /// signed for) so the next cold start can hydrate via [cachedAvatarUrlFor]
+  /// and skip the mascot flash on the Profile tab. Called by
+  /// `_IdentityBlockState` after every successful fresh sign — including
+  /// post-avatar-change, so the new photo's cacheKey wins next launch and
+  /// the path-match check in [cachedAvatarUrlFor] keeps a stale-URL-for-
+  /// old-path from being served if a future sign ever fails.
+  ///
+  /// Intentionally does NOT call `notifyListeners()`: the in-memory
+  /// mirror is updated only for symmetry. The current session already
+  /// has the URL in `_IdentityBlockState._signedUrl`; this method's
+  /// only job is to seed the *next* session. Skipping notify avoids
+  /// rebuilding every `ProfileScope` dependent every time we re-sign.
+  ///
+  /// Best-effort: disk write failures only mean the next cold start
+  /// will show the mascot flash once. Not fatal.
+  Future<void> setCachedAvatarUrl(String url, {required String forPath}) async {
+    _cachedAvatarSignedUrl = url;
+    _cachedAvatarPath = forPath;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kCachedAvatarUrlKey, url);
+      await prefs.setString(_kCachedAvatarPathKey, forPath);
+    } catch (e) {
+      debugPrint('cached_avatar_url SharedPreferences write failed: $e');
+    }
+  }
+
   Future<void> load() async {
-    // Load persisted AI consent flag FIRST so callers see consistent
-    // state before any /api/generate gating decision is made. The
-    // backend profile load below is independent — failures there
-    // don't affect consent state.
+    // Load persisted AI consent flag + the previously-signed avatar URL.
+    // Both happen FIRST so callers see consistent state before any
+    // /api/generate gating decision is made and before the Profile tab
+    // can render with a null signedUrl (which would surface the mascot
+    // flash this method is meant to prevent). One prefs handle, two
+    // reads. The backend profile load below is independent — failures
+    // there don't affect either cached value.
     try {
       final prefs = await SharedPreferences.getInstance();
       _aiConsentGiven = prefs.getBool(_kAIConsentKey) ?? false;
+      _cachedAvatarSignedUrl = prefs.getString(_kCachedAvatarUrlKey);
+      _cachedAvatarPath = prefs.getString(_kCachedAvatarPathKey);
     } catch (e) {
-      debugPrint('ai_consent SharedPreferences read failed: $e — '
-          'treating as not-yet-consented');
+      debugPrint('profile prefs read failed: $e — '
+          'treating as not-yet-consented, no cached avatar URL');
       _aiConsentGiven = false;
+      _cachedAvatarSignedUrl = null;
+      _cachedAvatarPath = null;
     }
 
     try {

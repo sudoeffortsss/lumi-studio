@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+// TEMP (2026-05-26): kReleaseMode only needed by the dev-replay gate
+// below, which is commented out. Restore both this import and the gate
+// together when re-enabling.
+// import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import '../state/profile_store.dart';
 import '../ui/tokens.dart';
@@ -59,7 +62,14 @@ class _SplashScreenState extends State<SplashScreen> {
     // fresh users start onboarding. In dev builds always replay
     // onboarding so hot restart exercises it without clearing data.
     final profile = ProfileScope.of(context).profile;
-    final next = profile.isOnboarded && kReleaseMode
+    // TEMP (2026-05-26): dev-only "always replay onboarding" gate
+    // commented out. Splash now honors `isOnboarded` in dev
+    // builds too, so hot restart skips onboarding for returning users.
+    // Restore the `&& kReleaseMode` clause to re-enable the dev replay.
+    // final next = profile.isOnboarded && kReleaseMode
+    //     ? const MainShell()
+    //     : const OnboardingNameScreen();
+    final next = profile.isOnboarded
         ? const MainShell()
         : const OnboardingNameScreen();
     Navigator.of(context).pushReplacement(

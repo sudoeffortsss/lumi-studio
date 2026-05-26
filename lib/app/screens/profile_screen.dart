@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -765,6 +766,19 @@ class _IdentityBlockState extends State<_IdentityBlock> {
     if (path == _signedForPath && _signedUrl != null) return;
     _signedForPath = path;
     _retryCount = 0;
+    // Cold-start fast path: if ProfileStore has a signed URL from the
+    // previous session that matches this exact path, seed `_signedUrl`
+    // so the first build paints from the disk image cache (CachedNetwork-
+    // Image's cacheKey is the URL's path segment, stable across signs)
+    // instead of falling through to the mascot fallback while the fresh
+    // sign is in flight. The URL itself may be expired — that's fine,
+    // the cache hit short-circuits the network fetch. The fresh sign
+    // below still runs to refresh the URL for this session and re-pin
+    // the bitmap against the new token.
+    final cached = ProfileScope.of(context).cachedAvatarUrlFor(path);
+    if (cached != null && cached.isNotEmpty) {
+      _signedUrl = cached;
+    }
     _fetchSignedUrl(path);
   }
 
@@ -806,6 +820,15 @@ class _IdentityBlockState extends State<_IdentityBlock> {
       // imageCache keys by URL, so a re-signed token is a new entry
       // — the previous pin auto-detaches inside `pin()`.
       _avatarPin.pin(url);
+      // Persist the fresh URL + path so the next cold start hydrates
+      // `_signedUrl` via `cachedAvatarUrlFor` on first frame, skipping
+      // the mascot-flash gap. Fire-and-forget — failure here only
+      // means next cold start shows the flash once.
+      if (context.mounted) {
+        unawaited(
+          ProfileScope.of(context).setCachedAvatarUrl(url, forPath: path),
+        );
+      }
     } catch (e) {
       debugPrint('Profile selfie sign failed for $path: $e');
     } finally {
