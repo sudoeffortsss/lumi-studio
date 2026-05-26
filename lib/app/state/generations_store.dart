@@ -46,6 +46,34 @@ class GenerationsStore extends ChangeNotifier {
   GenerationJob? get current => _current;
   bool get isBusy => _current?.isInFlight ?? false;
 
+  /// Wardrobe's view of `_current` — surfaces an in-flight job as a
+  /// placeholder tile in the grid so the user sees "your new look is
+  /// coming" while Gemini bakes, instead of staring at the same N
+  /// thumbnails until the success capsule fires.
+  ///
+  /// Lifecycle covered:
+  ///   - uploading / generating → return the job (placeholder visible)
+  ///   - complete BUT not yet in `_history` → return the job
+  ///     (loadHistory races the status flip; this prevents a
+  ///     one-frame gap where the placeholder vanishes before the real
+  ///     thumbnail appears)
+  ///   - complete AND in `_history` → return null (real cell takes
+  ///     over)
+  ///   - failed / null → return null (banner already tells the user)
+  GenerationJob? get pendingJob {
+    final j = _current;
+    if (j == null) return null;
+    if (j.status == GenerationStatus.uploading ||
+        j.status == GenerationStatus.generating) {
+      return j;
+    }
+    if (j.status == GenerationStatus.complete && j.generationId != null) {
+      final inHistory = _history.any((g) => g.id == j.generationId);
+      if (!inHistory) return j;
+    }
+    return null;
+  }
+
   /// Local-file cache of the most recently completed generation's
   /// product picks. Persisted across app launches so Home's "RECENT
   /// PRODUCTS" strip survives cold-start until the next try-on

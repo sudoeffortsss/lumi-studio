@@ -328,23 +328,57 @@ class GlobalAppBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final banner = _resolveBanner(context);
-
+    // IMPORTANT: this build deliberately does NOT subscribe to
+    // GenerationsScope / EntitlementScope / AppLocalizations. The store
+    // subscription is pushed down into [_BannerSlot] so that store
+    // notifies only dirty that leaf — not this Stack, and not the
+    // Navigator subtree at child index 0.
+    //
+    // Why: GlobalAppBanner sits in MaterialApp.builder, directly above
+    // the MaterialApp's Navigator. If GlobalAppBanner is dirty at the
+    // same frame the Navigator is mid-transaction (e.g. a modal bottom
+    // sheet's transition + keyboard animation + Hero controller all
+    // active, while a background generation finishes and notifies),
+    // the Stack rebuild can land Navigator.build while its own
+    // `_debugLocked` is still true, tripping the assertion
+    // `'!_debugLocked': is not true` in NavigatorState.build.
+    //
+    // Keeping this widget store-agnostic + a stable 2-child Stack means
+    // notify-driven rebuilds never touch the Navigator's parent chain —
+    // the race window closes.
     return Stack(
       children: [
         child,
-        if (banner != null)
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            left: 12,
-            right: 12,
-            child: SafeArea(
-              bottom: false,
-              child: Center(child: banner),
-            ),
+        Positioned(
+          top: MediaQuery.of(context).padding.top + 8,
+          left: 12,
+          right: 12,
+          child: const SafeArea(
+            bottom: false,
+            child: Center(child: _BannerSlot()),
           ),
+        ),
       ],
     );
+  }
+}
+
+/// Leaf widget that resolves and renders the current persistent banner.
+///
+/// All store subscriptions (GenerationsScope, EntitlementScope,
+/// AppLocalizations) live here. When any of those notify, only this
+/// leaf rebuilds — its sibling at the Stack's index 0 (the Navigator
+/// subtree) is not touched, avoiding the Navigator transaction race
+/// documented on [GlobalAppBanner.build].
+///
+/// Returns `SizedBox.shrink()` when no banner applies, so the Stack's
+/// children count stays constant across all states.
+class _BannerSlot extends StatelessWidget {
+  const _BannerSlot();
+
+  @override
+  Widget build(BuildContext context) {
+    return _resolveBanner(context) ?? const SizedBox.shrink();
   }
 
   /// Returns the LumiCapsule to render, or null if no banner applies.

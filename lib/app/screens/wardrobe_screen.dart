@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
+import '../models/generation_job.dart';
 import '../state/generations_store.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glow_backdrop.dart';
@@ -44,6 +45,9 @@ class _WardrobeScreenState extends State<WardrobeScreen>
     super.build(context);
     final store = GenerationsScope.of(context);
     final items = store.history;
+    // Surface an in-flight job as a leading placeholder tile. See
+    // `GenerationsStore.pendingJob` for the exact lifecycle window.
+    final pending = store.pendingJob;
 
     return Scaffold(
       body: Stack(
@@ -92,9 +96,14 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                   ),
                   const SizedBox(height: AppSpace.lg),
                   Expanded(
-                    child: items.isEmpty
+                    // Empty state suppressed while a generation is in
+                    // flight — the placeholder tile is itself the
+                    // "something is happening" signal, and showing the
+                    // empty hint card alongside a baking thumbnail is
+                    // visually contradictory.
+                    child: items.isEmpty && pending == null
                         ? const _EmptyWardrobe()
-                        : _CreationGrid(items: items),
+                        : _CreationGrid(items: items, pending: pending),
                   ),
                 ],
               ),
@@ -109,12 +118,19 @@ class _WardrobeScreenState extends State<WardrobeScreen>
 /// 2-column scrollable grid. Bottom padding = 112pt clears the
 /// persistent GlassNavBar so the last row scrolls past the nav
 /// chrome without being clipped.
+///
+/// When [pending] is non-null, a `_PendingCell` is rendered at index
+/// 0 (newest-first ordering means an in-flight generation belongs at
+/// the top), and the regular history items shift down by one slot.
 class _CreationGrid extends StatelessWidget {
   final List<GenerationItem> items;
-  const _CreationGrid({required this.items});
+  final GenerationJob? pending;
+  const _CreationGrid({required this.items, this.pending});
 
   @override
   Widget build(BuildContext context) {
+    final hasPending = pending != null;
+    final offset = hasPending ? 1 : 0;
     return GridView.builder(
       padding: const EdgeInsets.only(bottom: 112),
       physics: const BouncingScrollPhysics(),
@@ -126,13 +142,16 @@ class _CreationGrid extends StatelessWidget {
         // tabs read as visually unified card languages.
         childAspectRatio: 0.78,
       ),
-      itemCount: items.length,
+      itemCount: items.length + offset,
       // Cascade entrance animation killed entirely 2026-05-14. See
       // the comment at the bottom of _CreationCell.build for why.
       // Cells render instantly without fade or slide; avoids the
       // off-screen-recycle-replays-animation jank that's visible
       // on a long history (user has many generations).
-      itemBuilder: (context, i) => _CreationCell(item: items[i]),
+      itemBuilder: (context, i) {
+        if (hasPending && i == 0) return const _PendingCell();
+        return _CreationCell(item: items[i - offset]);
+      },
     );
   }
 }
@@ -482,6 +501,44 @@ class _CreationIconButton extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Placeholder tile rendered at the head of the grid while a
+/// generation is in flight. Visually matches `_CreationCell` chrome
+/// (same AppRadius.md corner, same cream `0xFFEFE9E0` backdrop the
+/// real cell uses while its network image loads) so the moment the
+/// generation completes and the real thumbnail slots in, the
+/// transition reads as the same tile resolving — not as the
+/// placeholder vanishing and a new cell appearing somewhere else.
+///
+/// Non-interactive by design: the success/failure capsule at the
+/// top of the app is already the canonical "tap to view" affordance
+/// for an in-flight job; another tap target here would compete.
+class _PendingCell extends StatelessWidget {
+  const _PendingCell();
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Color(0xFFEFE9E0)),
+          Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.4,
+                valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

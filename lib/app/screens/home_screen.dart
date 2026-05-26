@@ -297,7 +297,7 @@ class _ForCreatorsCardState extends State<_ForCreatorsCard> {
                         text: l10n.creatorCardTitle,
                         style: appText(
                           15,
-                          FontWeight.w300,
+                          FontWeight.w500,
                           color: brand.ink,
                         ),
                       ),
@@ -308,7 +308,7 @@ class _ForCreatorsCardState extends State<_ForCreatorsCard> {
                         text: l10n.creatorCardBody,
                         style: appText(
                           12.5,
-                          FontWeight.w300,
+                          FontWeight.w400,
                           color: brand.ink,
                           height: 1.35,
                         ),
