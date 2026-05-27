@@ -133,7 +133,8 @@ class BeautyPersonaApp extends StatefulWidget {
   State<BeautyPersonaApp> createState() => _BeautyPersonaAppState();
 }
 
-class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
+class _BeautyPersonaAppState extends State<BeautyPersonaApp>
+    with WidgetsBindingObserver {
   late final ApiClient _api;
   late final ArchetypeRepository _archetypes;
   late final LookBundleRepository _lookBundles;
@@ -145,9 +146,20 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
   late final LocaleNotifier _locale;
   late final Future<void> _bootstrap;
 
+  /// Foreground-refresh cooldown. When the app comes back from
+  /// background we re-pull templates / archetypes / entitlement so
+  /// users who keep Lumi alive across days still see new content +
+  /// updated subscription state. The 30-second floor coalesces rapid
+  /// resume events (system focus loss / FaceID prompt / share-sheet
+  /// dismiss all trigger `resumed` back-to-back) so we don't fire
+  /// three identical refreshes inside half a second.
+  static const Duration _foregroundRefreshCooldown = Duration(seconds: 30);
+  DateTime? _lastForegroundRefresh;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // LocaleNotifier first — ApiClient injects its localeCode into the
     // Accept-Language header on every request, so it must exist before
     // the ApiClient is constructed. .load() runs in _boot() — until
@@ -273,6 +285,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _entitlement.dispose();
     _subscription.dispose();
     _profile.dispose();
@@ -282,6 +295,33 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp> {
     _archetypes.dispose();
     _locale.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final now = DateTime.now();
+    if (_lastForegroundRefresh != null &&
+        now.difference(_lastForegroundRefresh!) < _foregroundRefreshCooldown) {
+      return;
+    }
+    _lastForegroundRefresh = now;
+    // Fire-and-forget — must not block the UI thread on resume. Each
+    // call is wrapped in _safeBoot so a network failure on one path
+    // (e.g. flaky entitlement) doesn't stop the others. The repos +
+    // store don't internally coalesce concurrent refresh() calls; the
+    // cooldown above is the only guard against rapid resume events
+    // double-firing this.
+    unawaited(
+      _safeBoot('foreground refresh: lookBundles', () async {
+        await _lookBundles.refresh();
+        unawaited(_lookBundles.prefetchImages());
+      }),
+    );
+    unawaited(_safeBoot('foreground refresh: archetypes', _archetypes.refresh));
+    unawaited(
+      _safeBoot('foreground refresh: entitlement', _entitlement.refresh),
+    );
   }
 
   @override

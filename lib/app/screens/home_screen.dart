@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
@@ -48,23 +49,11 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with AutomaticKeepAliveClientMixin {
-  /// ID of the look picked once per app cold-start; held for the
-  /// lifetime of the HomeScreen state so rebuilds don't reshuffle the
-  /// card. We cache the **id**, not the LookBundle object: when
-  /// `LookBundleRepository.refresh()` overlays the remote `/api/templates`
-  /// rows onto the seed (replacing the entry in `_byId` with a new
-  /// object), a cached LookBundle reference would still point at the
-  /// stale seed-only bundle — Home would keep showing seed palette /
-  /// imageAsset while FullLook (which re-resolves via `bundle(id)`)
-  /// shows the merged remote data. Caching just the id keeps the same
-  /// look pinned but lets fresh data flow through every rebuild. Lazy
-  /// init in [build] because `randomBundle()` needs the inherited
-  /// LookBundleScope, which isn't available in initState.
-  String? _todayId;
-
-  /// Keeps this State alive across PageView swipes — without it
-  /// the StatefulWidget gets disposed when 2+ tabs away and the
-  /// random `_todayId` reshuffles each time the user swipes back.
+  /// Keeps this State alive across PageView swipes — without it the
+  /// StatefulWidget gets disposed when 2+ tabs away. Today's Edit pick
+  /// is now deterministic via [LookBundleRepository.bundleForToday]
+  /// (date+user keyed), so it would survive a dispose anyway, but the
+  /// mixin still saves rebuilds of the rest of this screen's tree.
   @override
   bool get wantKeepAlive => true;
 
@@ -75,14 +64,16 @@ class _HomeScreenState extends State<HomeScreen>
     final latest = results.latest;
     final profile = ProfileScope.of(context).profile;
     final lookBundles = LookBundleScope.of(context);
-    _todayId ??= lookBundles.randomBundle()?.id;
-    // Re-resolve from the repository every build so post-refresh
-    // palette / imageAsset / tagline overlays from /api/templates
-    // flow into the rendered card. HomeScreen is subscribed to
-    // LookBundleScope via `of(context)` above, so the repository's
-    // notify after refresh triggers a rebuild here automatically.
-    final today =
-        _todayId == null ? null : lookBundles.bundle(_todayId!);
+    // Deterministic per UTC-date + Supabase user — same look all day
+    // on this device, rotates at UTC midnight, and a new template
+    // INSERTed mid-day can surface here on the next foreground refresh
+    // (catalog length changes → modulo index can land on the new row)
+    // without any app rebuild. HomeScreen is subscribed to
+    // LookBundleScope via `of(context)` above, so a `refresh()` notify
+    // triggers a rebuild and this re-derives.
+    final today = lookBundles.bundleForToday(
+      userId: Supabase.instance.client.auth.currentSession?.user.id,
+    );
 
     final gutter = Responsive.gutter(context);
     return Scaffold(

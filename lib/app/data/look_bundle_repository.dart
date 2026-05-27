@@ -39,11 +39,40 @@ class LookBundleRepository extends ChangeNotifier {
 
   LookBundle? bundle(String id) => _byId[id];
 
-  /// Random pick — used by HomeScreen's Today's Edit. Stable for the
-  /// duration of a session if the caller caches the result.
+  /// Random pick — used by tooling / tests. HomeScreen's Today's Edit
+  /// went through this once but rotates daily now via [bundleForToday].
   LookBundle? randomBundle() {
     if (_all.isEmpty) return null;
     return _all[_rng.nextInt(_all.length)];
+  }
+
+  /// Deterministic Today's-Edit pick keyed on UTC calendar date +
+  /// optional [userId]. Same `(date_utc, userId)` always yields the
+  /// same bundle, so:
+  ///   - Cold restart on the same day → user sees the same look.
+  ///   - UTC midnight → naturally rotates to a new look.
+  ///   - Different users on the same day → typically different picks
+  ///     (the salt spreads them out across the catalog).
+  ///
+  /// Pure function: no internal cache, no rng, no side effect — safe
+  /// to call from `build()` every frame. The order key is the sorted
+  /// id list (not insertion order) so a `refresh()` reshuffle of
+  /// `_all` doesn't accidentally swap the pick mid-day. Mid-day adds
+  /// of brand-new templates CAN change the index (catalog length
+  /// changed) — that's the wanted "newly DB-published template can
+  /// surface as Today's Edit without an app update" behaviour.
+  LookBundle? bundleForToday({String? userId}) {
+    if (_all.isEmpty) return null;
+    final now = DateTime.now().toUtc();
+    final dateKey =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final seed = '$dateKey:${userId ?? ''}';
+    // Sort ids for a stable index ordering across `refresh()` calls.
+    final ids = _byId.keys.toList()..sort();
+    // Mask the sign bit so the result is always non-negative — `.abs()`
+    // would overflow back to negative on Int.min.
+    final index = (seed.hashCode & 0x7fffffff) % ids.length;
+    return _byId[ids[index]];
   }
 
   /// All bundles owned by the given archetype (γ cardinality: 1 or 2
