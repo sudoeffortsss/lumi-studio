@@ -153,7 +153,8 @@ class _CreationGrid extends StatelessWidget {
       // on a long history (user has many generations).
       itemBuilder: (context, i) {
         if (hasPending && i == 0) return const _PendingCell();
-        return _CreationCell(item: items[i - offset]);
+        final item = items[i - offset];
+        return _CreationCell(key: ValueKey(item.id), item: item);
       },
     );
   }
@@ -161,7 +162,7 @@ class _CreationGrid extends StatelessWidget {
 
 class _CreationCell extends StatefulWidget {
   final GenerationItem item;
-  const _CreationCell({required this.item});
+  const _CreationCell({super.key, required this.item});
 
   @override
   State<_CreationCell> createState() => _CreationCellState();
