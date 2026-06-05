@@ -668,6 +668,18 @@ abstract class AppLocalizations {
   /// **'Resets tomorrow, or unlock more now'**
   String get creditPackSubtitleDailyCap;
 
+  /// Credit-pack window title when opened from the Profile store entry (not a cap hit).
+  ///
+  /// In en, this message translates to:
+  /// **'Buy generation credits'**
+  String get creditPackStoreTitle;
+
+  /// Credit-pack window subtitle when opened from the Profile store entry.
+  ///
+  /// In en, this message translates to:
+  /// **'Add more looks anytime. No subscription required.'**
+  String get creditPackStoreSubtitle;
+
   /// V1.0.1 PAYG floating window subtitle when period cap hit. Two paths: PAYG packs or tier upgrade via Adjust plan link.
   ///
   /// In en, this message translates to:
@@ -1105,6 +1117,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'For creators'**
   String get profileCreatorRowLabel;
+
+  /// Settings sheet row (shown to non-subscribers) that opens the subscription paywall.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade to Lumi Queen'**
+  String get profileUpgradeRowLabel;
+
+  /// Settings sheet row that opens the credit-pack purchase window directly.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy generation credits'**
+  String get profileBuyCreditsRowLabel;
 
   /// All-caps eyebrow at the top of the creator-handles sheet.
   ///

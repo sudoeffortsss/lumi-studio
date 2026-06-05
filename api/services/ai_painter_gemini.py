@@ -1,4 +1,5 @@
 # api/services/ai_painter_gemini.py
+import base64
 import uuid
 from io import BytesIO
 from PIL import Image
@@ -11,6 +12,29 @@ from api.core.config import settings
 
 # 初始化 Google AI Client
 client = genai.Client(api_key=settings.GOOGLE_API_KEY)
+
+
+def _thumb_preview_b64(image_bytes: bytes) -> str | None:
+    """Tiny base64-encoded WebP (~100 bytes) for the client's instant
+    LQIP placeholder behind each Wardrobe thumbnail.
+
+    Why: iOS clears Flutter's decoded-image cache whenever the app is
+    backgrounded under memory pressure (e.g. opening the in-app Sephora
+    browser). On return every Wardrobe thumbnail re-decodes from disk and
+    briefly shows a cream placeholder (the "white flash"). A ~32px preview
+    stored inline lets the client paint a blurred-up stand-in instantly
+    instead of cream. Best-effort: any failure returns None and the client
+    falls back to the cream placeholder, so this never blocks a generation.
+    """
+    try:
+        im = Image.open(BytesIO(image_bytes)).convert("RGB")
+        im.thumbnail((32, 48))  # fit within 32x48, preserves portrait aspect
+        buf = BytesIO()
+        im.save(buf, "WEBP", quality=60, method=6)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+    except Exception as e:
+        print(f"⚠️ thumb_preview compute failed (non-fatal): {e}")
+        return None
 
 
 class AIPainter:
@@ -131,6 +155,7 @@ class AIPainter:
                 "template_id": template_id,
                 "original_image_path": user_image_path,
                 "result_image_path": result_path,
+                "thumb_preview": _thumb_preview_b64(ai_result_bytes),
             }).execute()
             generation_id = insert_result.data[0]["id"] if insert_result.data else None
         except Exception as e:

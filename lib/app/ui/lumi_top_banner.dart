@@ -37,7 +37,7 @@ import 'tokens.dart';
 ///      Priority resolver picks the most-relevant banner from:
 ///         (a) in-flight / failed generation
 ///         (b) cap-hit gate state (daily / period)
-///         (c) trial countdown (≤2 remaining)
+///         (c) trial countdown (≤2 remaining), shown ~3s then dismissed
 ///      Returns null when none of the above apply (no banner shown).
 ///
 /// Layering:
@@ -313,7 +313,9 @@ class LumiNotifications {
 ///      taps aren't working.
 ///
 ///   3. **Trial countdown (≤2 remaining)** — soft urgency cue for
-///      users approaching trial exhaustion.
+///      users approaching trial exhaustion. Auto-dismisses after 3s
+///      (see [_AutoDismissCapsule]) and re-shows briefly when the count
+///      drops; not held open like Priority 1.
 ///
 /// Returns null (no banner) when none of the above apply. The host
 /// uses a `Stack` so the underlying route's content is never
@@ -401,14 +403,33 @@ class _BannerSlot extends StatelessWidget {
     }
 
     // Priority 2: trial countdown for last 2 generations.
+    //
+    // Unlike Priority 1 (generation state — genuinely persistent while
+    // the job is in flight), this is a soft reminder that must NOT
+    // linger. It self-dismisses after 3s via [_AutoDismissCapsule].
+    // Keyed by `remaining` so the 3s window restarts when the count
+    // drops (2 -> 1): the key change builds a fresh State that re-shows
+    // the pill briefly. A rebuild at the SAME remaining (e.g. an
+    // unrelated entitlement notify) reuses the same State, so a pill the
+    // user already saw stays dismissed instead of flashing back.
+    //
+    // History: this was `_TrialCreditBanner`, a StatelessWidget scoped
+    // to TryOnSelfieScreen, so it vanished on navigation. 3ff81f5
+    // promoted it to this global host and it became always-on (272b42c
+    // made cap-hit transient but left this one persistent — that's the
+    // "胶囊一直停留" regression). Auto-dismiss restores the "doesn't stay
+    // forever" feel without reverting to a per-screen banner.
     final entitlement = EntitlementScope.of(context);
     if (entitlement.isInTrial) {
       final remaining = entitlement.trialGensRemaining;
       if (remaining != null && remaining > 0 && remaining <= 2) {
-        return LumiCapsule(
-          icon: Icons.auto_awesome_rounded,
-          message: l10n.tryOnFreeTriesLeft(remaining),
-          tone: LumiCapsuleTone.primary,
+        return _AutoDismissCapsule(
+          key: ValueKey('trial-free-tries-$remaining'),
+          child: LumiCapsule(
+            icon: Icons.auto_awesome_rounded,
+            message: l10n.tryOnFreeTriesLeft(remaining),
+            tone: LumiCapsuleTone.primary,
+          ),
         );
       }
     }
@@ -494,5 +515,68 @@ class _BannerSlot extends StatelessWidget {
     navigator.push(MaterialPageRoute(
       builder: (_) => FullLookScreen(lookBundleId: job.templateId),
     ));
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────
+// _AutoDismissCapsule — show a banner child, then hide it after a delay
+// ────────────────────────────────────────────────────────────────────
+
+/// Renders [child] for [duration], then collapses to `SizedBox.shrink`.
+///
+/// Used by [_BannerSlot] for the trial-countdown pill so the reminder
+/// shows briefly and gets out of the way, instead of pinning to the top
+/// of every screen for as long as the trial-low state holds.
+///
+/// Re-show semantics are driven by the WIDGET KEY supplied at the call
+/// site, not by this widget. Give it a key derived from whatever should
+/// retrigger the timer (e.g. `ValueKey('...-$remaining')`):
+///   - same key across rebuilds → same State preserved → stays hidden
+///     after the first dismiss (no flicker on unrelated store notifies).
+///   - key changes              → fresh State → timer restarts and the
+///     child re-appears for [duration].
+///
+/// Isolation note: this lives BELOW [_BannerSlot], itself a leaf sibling
+/// of the Navigator inside [GlobalAppBanner]'s Stack. The timer's
+/// setState dirties only this widget's own subtree — never the Stack or
+/// the Navigator's parent chain — so it cannot trip the `!_debugLocked`
+/// Navigator assertion that motivated pushing store subscriptions down
+/// into [_BannerSlot] (see [GlobalAppBanner.build]).
+class _AutoDismissCapsule extends StatefulWidget {
+  final Widget child;
+  final Duration duration;
+
+  const _AutoDismissCapsule({
+    super.key,
+    required this.child,
+    this.duration = const Duration(seconds: 3),
+  });
+
+  @override
+  State<_AutoDismissCapsule> createState() => _AutoDismissCapsuleState();
+}
+
+class _AutoDismissCapsuleState extends State<_AutoDismissCapsule> {
+  Timer? _timer;
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(widget.duration, () {
+      if (!mounted) return;
+      setState(() => _visible = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _visible ? widget.child : const SizedBox.shrink();
   }
 }

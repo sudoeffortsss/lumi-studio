@@ -194,23 +194,34 @@ class _PaywallScreenState extends State<PaywallScreen> {
       _loadingOfferings = true;
       _errorMessage = null;
     });
-    // 6s timeout — healthy RC fetches return in < 1s. Anything past
-    // ~6s is almost always a config issue (missing API key, products
-    // not attached to an offering in RC dashboard, ASC product still
-    // in review). Surface that as a retryable error state instead of
-    // hanging forever or silently dropping to mock prices that the
-    // user can't actually buy.
-    Offerings? offerings;
-    try {
-      offerings = await manager
-          .loadOfferings()
-          .timeout(const Duration(seconds: 6), onTimeout: () {
-            debugPrint('[Paywall] _loadOfferings TIMED OUT after 6s');
+
+    // 20s timeout + one silent retry. Apple's sandbox StoreKit (and a
+    // cold first fetch in production) routinely takes several seconds
+    // to return products — well past the old 6s ceiling, which made
+    // App Review see the "couldn't load" error state instead of the
+    // tiers and report "cannot locate the In-App Purchases" (Guideline
+    // 2.1(b), 2026-06-05). A healthy fetch still returns in < 1s; the
+    // generous ceiling + retry only cost time in the rare slow case,
+    // and the loader keeps spinning rather than flashing a false error.
+    Future<Offerings?> fetchOnce() async {
+      try {
+        return await manager.loadOfferings().timeout(
+          const Duration(seconds: 20),
+          onTimeout: () {
+            debugPrint('[Paywall] _loadOfferings TIMED OUT after 20s');
             return null;
-          });
-    } catch (e) {
-      debugPrint('[Paywall] _loadOfferings threw: $e');
-      offerings = null;
+          },
+        );
+      } catch (e) {
+        debugPrint('[Paywall] _loadOfferings threw: $e');
+        return null;
+      }
+    }
+
+    var offerings = await fetchOnce();
+    if (offerings == null) {
+      debugPrint('[Paywall] first offerings fetch failed — retrying once');
+      offerings = await fetchOnce();
     }
     debugPrint(
       '[Paywall] _loadOfferings done · '

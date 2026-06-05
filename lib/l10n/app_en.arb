@@ -524,6 +524,16 @@
     "description": "V1.0.1 PAYG floating window subtitle when daily cap hit. Two paths offered: wait or buy."
   },
 
+  "creditPackStoreTitle": "Buy generation credits",
+  "@creditPackStoreTitle": {
+    "description": "Credit-pack window title when opened from the Profile store entry (not a cap hit)."
+  },
+
+  "creditPackStoreSubtitle": "Add more looks anytime. No subscription required.",
+  "@creditPackStoreSubtitle": {
+    "description": "Credit-pack window subtitle when opened from the Profile store entry."
+  },
+
   "creditPackSubtitlePeriodCap": "Unlock more now, or adjust your plan",
   "@creditPackSubtitlePeriodCap": {
     "description": "V1.0.1 PAYG floating window subtitle when period cap hit. Two paths: PAYG packs or tier upgrade via Adjust plan link."
@@ -912,6 +922,16 @@
   "profileCreatorRowLabel": "For creators",
   "@profileCreatorRowLabel": {
     "description": "Settings sheet row that opens the creator-handles capture sheet."
+  },
+
+  "profileUpgradeRowLabel": "Upgrade to Lumi Queen",
+  "@profileUpgradeRowLabel": {
+    "description": "Settings sheet row (shown to non-subscribers) that opens the subscription paywall."
+  },
+
+  "profileBuyCreditsRowLabel": "Buy generation credits",
+  "@profileBuyCreditsRowLabel": {
+    "description": "Settings sheet row that opens the credit-pack purchase window directly."
   },
 
   "creatorSheetEyebrow": "FOR CREATORS",

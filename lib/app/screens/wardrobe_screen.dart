@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -167,6 +170,14 @@ class _CreationCell extends StatefulWidget {
 class _CreationCellState extends State<_CreationCell> {
   final PinnedImage _imagePin = PinnedImage();
 
+  /// Decoded bytes of the LQIP preview (`item.thumbPreview`, a ~32px
+  /// WebP). Painted as an always-present layer beneath the full
+  /// thumbnail so a re-decode after an iOS image-cache clear (e.g. on
+  /// return from the in-app Sephora browser) shows a blurred stand-in
+  /// instead of the cream box. Null when the row has no preview yet
+  /// (legacy rows, pre-backfill) — the cream box shows through.
+  Uint8List? _previewBytes;
+
   /// Bounded retry counter — same negative-cache fix as
   /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
   /// [CachedNetworkImage] never auto-retries; a failed load sticks the
@@ -189,6 +200,7 @@ class _CreationCellState extends State<_CreationCell> {
   void initState() {
     super.initState();
     _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
+    _previewBytes = _decodePreview();
   }
 
   @override
@@ -203,6 +215,7 @@ class _CreationCellState extends State<_CreationCell> {
     if (oldWidget.item.imageUrl == widget.item.imageUrl) return;
     _retryCount = 0;
     _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
+    _previewBytes = _decodePreview();
     _precacheThumb();
   }
 
@@ -210,6 +223,22 @@ class _CreationCellState extends State<_CreationCell> {
   void dispose() {
     _imagePin.unpin();
     super.dispose();
+  }
+
+  /// Base64-decode `item.thumbPreview` into raw WebP bytes for
+  /// [Image.memory]. Synchronous + cheap (~100 bytes). Returns null on
+  /// missing/invalid data so the cream box shows through instead.
+  Uint8List? _decodePreview() {
+    final b64 = widget.item.thumbPreview;
+    if (b64 == null || b64.isEmpty) return null;
+    try {
+      return base64Decode(b64);
+    } catch (e) {
+      debugPrint(
+        '[_CreationCell] thumbPreview decode failed for ${widget.item.id}: $e',
+      );
+      return null;
+    }
   }
 
   void _precacheThumb() {
@@ -376,6 +405,23 @@ class _CreationCellState extends State<_CreationCell> {
                   // Cream placeholder — same colour as Before fallback so
                   // a slow / failed network fetch doesn't read as broken.
                   const ColoredBox(color: Color(0xFFEFE9E0)),
+                  // LQIP: the ~32px WebP preview, painted beneath the full
+                  // thumbnail and ALWAYS present (not just while loading).
+                  // When iOS clears the decoded-image cache on a background
+                  // trip and the full image must re-decode, this stand-in
+                  // shows through CachedNetworkImage's transparent
+                  // placeholder instead of the cream box — no "white flash".
+                  // It stays decoded/live while mounted, so the cache clear
+                  // can't evict it. Null preview falls through to cream.
+                  if (_previewBytes != null)
+                    Positioned.fill(
+                      child: Image.memory(
+                        _previewBytes!,
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, -0.4),
+                        gaplessPlayback: true,
+                      ),
+                    ),
                   Builder(builder: (context) {
                     // Decode at tile size — same rationale as the
                     // gallery grid: a 1024×1536 source sits in memory

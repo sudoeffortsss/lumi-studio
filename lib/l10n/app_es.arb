@@ -117,6 +117,8 @@
   "creditPackTitleDailyCap": "Looks de hoy agotados",
   "creditPackTitlePeriodCap": "Límite del período alcanzado",
   "creditPackSubtitleDailyCap": "Se reinicia mañana, o desbloquea más ahora",
+  "creditPackStoreTitle": "Comprar créditos",
+  "creditPackStoreSubtitle": "Añade más looks cuando quieras. Sin suscripción.",
   "creditPackSubtitlePeriodCap": "Desbloquea más ahora, o ajusta tu plan",
   "creditPackUnit": "{count} más",
   "creditPackUnitLabel": "looks",
@@ -196,6 +198,8 @@
 
   "commonSave": "Guardar",
   "profileCreatorRowLabel": "Para creadoras",
+  "profileUpgradeRowLabel": "Hazte Lumi Queen",
+  "profileBuyCreditsRowLabel": "Comprar créditos",
   "creatorSheetEyebrow": "PARA CREADORAS",
   "creatorCardTitle": "¿Eres creadora?",
   "creatorCardBody": "Trabajamos con creadoras en colaboraciones pagadas. Toca para presentarte.",

@@ -690,6 +690,7 @@ class GenerationsStore extends ChangeNotifier {
       createdAt: original.createdAt,
       templateId: original.templateId,
       archetypeId: original.archetypeId,
+      thumbPreview: original.thumbPreview,
       isFavorite: !original.isFavorite,
     );
     // Mirror onto the live `_current` job if it points at this row.
@@ -713,6 +714,7 @@ class GenerationsStore extends ChangeNotifier {
           createdAt: original.createdAt,
           templateId: original.templateId,
           archetypeId: original.archetypeId,
+          thumbPreview: original.thumbPreview,
           isFavorite: actual,
         );
         if (_current?.generationId == generationId) {
@@ -767,6 +769,7 @@ class GenerationsStore extends ChangeNotifier {
       createdAt: h.createdAt,
       templateId: h.templateId,
       archetypeId: h.archetypeId,
+      thumbPreview: h.thumbPreview,
       isFavorite: value,
     );
     unawaited(_persistHistoryCache());

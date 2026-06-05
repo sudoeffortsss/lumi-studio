@@ -983,7 +983,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
         response = (
             db.table("generations")
             .select(
-                "id, result_image_path, original_image_path, is_favorite, created_at, template_id, archetype_id"
+                "id, result_image_path, original_image_path, is_favorite, created_at, template_id, archetype_id, thumb_preview"
             )
             .eq("user_id", user.id)
             .order("created_at", desc=True)
@@ -1022,6 +1022,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
                     created_at=row["created_at"],
                     template_id=row.get("template_id"),
                     archetype_id=row.get("archetype_id"),
+                    thumb_preview=row.get("thumb_preview"),
                 )
             )
         return items

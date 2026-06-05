@@ -335,6 +335,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Resets tomorrow, or unlock more now';
 
   @override
+  String get creditPackStoreTitle => 'Buy generation credits';
+
+  @override
+  String get creditPackStoreSubtitle =>
+      'Add more looks anytime. No subscription required.';
+
+  @override
   String get creditPackSubtitlePeriodCap =>
       'Unlock more now, or adjust your plan';
 
@@ -590,6 +597,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileCreatorRowLabel => 'For creators';
+
+  @override
+  String get profileUpgradeRowLabel => 'Upgrade to Lumi Queen';
+
+  @override
+  String get profileBuyCreditsRowLabel => 'Buy generation credits';
 
   @override
   String get creatorSheetEyebrow => 'FOR CREATORS';

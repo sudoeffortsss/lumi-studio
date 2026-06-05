@@ -17,11 +17,12 @@ import '../models/persona_result.dart';
 import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
-// Commented out 2026-05-24 with the DevOnly settings block (see
-// _openSettingsSheet). Restore these alongside that block.
+// panel_showcase / screenshot_showcase stay DevOnly (commented 2026-05-24).
 // import '../dev/panel_showcase.dart';
 // import '../dev/screenshot_showcase.dart';
-// import '../ui/credit_pack_floating_window.dart';
+// Re-activated 2026-06-05: always-on "Buy Credits" settings entry opens this
+// window (App Review 2.1(b): consumable IAPs were otherwise unreachable).
+import '../ui/credit_pack_floating_window.dart';
 import '../ui/creator_handles_sheet.dart';
 import '../ui/crown_icon.dart';
 import '../ui/dimension_rings.dart';
@@ -39,8 +40,9 @@ import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import '../services/app_review.dart';
 import '../services/legal_launcher.dart';
-// Commented out 2026-05-24 with the DevOnly settings block.
-// import 'paywall_screen.dart';
+// Re-activated 2026-06-05: always-on "Upgrade" settings entry opens the real
+// paywall (App Review 2.1(b): subscription IAPs were otherwise unreachable).
+import 'paywall_screen.dart';
 import 'onboarding_selfie_screen.dart';
 import 'try_on_selfie_screen.dart';
 
@@ -336,6 +338,40 @@ class _ProfileScreenState extends State<ProfileScreen>
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
                     showCreatorHandlesSheet(context);
+                  },
+                ),
+                // Always-on IAP entry points (added 2026-06-05 for App
+                // Review Guideline 2.1(b)). The subscription paywall and
+                // the PAYG credit window are otherwise only reachable
+                // after exhausting the free-generation trial, so App
+                // Review could not locate the In-App Purchases. Upgrade
+                // is hidden for active subscribers; Buy Credits is always
+                // available (consumables work without a subscription).
+                if (!EntitlementScope.of(context).isPro) ...[
+                  _SettingsDivider(),
+                  _SettingsRow(
+                    icon: Icons.workspace_premium_outlined,
+                    label: AppLocalizations.of(context)!.profileUpgradeRowLabel,
+                    onTap: () {
+                      Navigator.of(sheetCtx).pop();
+                      PaywallScreen.show(context);
+                    },
+                  ),
+                ],
+                _SettingsDivider(),
+                _SettingsRow(
+                  icon: Icons.add_shopping_cart_outlined,
+                  label: AppLocalizations.of(context)!.profileBuyCreditsRowLabel,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    CreditPackFloatingWindow.show(
+                      context,
+                      reason: EntitlementReason.dailyCapHit,
+                      titleOverride:
+                          AppLocalizations.of(context)!.creditPackStoreTitle,
+                      subtitleOverride: AppLocalizations.of(context)!
+                          .creditPackStoreSubtitle,
+                    );
                   },
                 ),
                 _SettingsDivider(),

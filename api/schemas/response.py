@@ -133,6 +133,10 @@ class GenerationItem(BaseModel):
     # graceful fallback when template_id is missing on legacy rows.
     template_id: Optional[str] = None
     archetype_id: Optional[str] = None
+    # thumb_preview is a tiny base64 WebP (~100 bytes) the client paints
+    # as an instant LQIP placeholder behind the thumbnail, so a re-decode
+    # after an iOS image-cache clear shows a blurred stand-in, not cream.
+    thumb_preview: Optional[str] = None
 
 
 # --- 7a. User profile (onboarding state) ---

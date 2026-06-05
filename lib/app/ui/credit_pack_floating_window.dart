@@ -119,6 +119,8 @@ class CreditPackFloatingWindow {
   static Future<CreditPackPurchaseOutcome?> show(
     BuildContext context, {
     required EntitlementReason reason,
+    String? titleOverride,
+    String? subtitleOverride,
   }) async {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
@@ -254,6 +256,8 @@ class CreditPackFloatingWindow {
       builder: (ctx) => _CreditPackDialog(
         reason: reason,
         tiles: tiles,
+        titleOverride: titleOverride,
+        subtitleOverride: subtitleOverride,
       ),
     );
     return outcome;
@@ -356,9 +360,17 @@ class _CreditPackDialog extends StatefulWidget {
   final EntitlementReason reason;
   final List<_TileSpec> tiles;
 
+  /// Optional copy overrides for non-cap-hit entry points (e.g. the
+  /// Profile "Buy generation credits" store row). When null, the
+  /// cap-hit title/subtitle resolved from [reason] are used.
+  final String? titleOverride;
+  final String? subtitleOverride;
+
   const _CreditPackDialog({
     required this.reason,
     required this.tiles,
+    this.titleOverride,
+    this.subtitleOverride,
   });
 
   @override
@@ -500,6 +512,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
   }
 
   String _resolveTitle(AppLocalizations l10n) {
+    if (widget.titleOverride != null) return widget.titleOverride!;
     if (widget.reason == EntitlementReason.periodCapHit) {
       return l10n.creditPackTitlePeriodCap;
     }
@@ -507,6 +520,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
   }
 
   String _resolveSubtitle(AppLocalizations l10n) {
+    if (widget.subtitleOverride != null) return widget.subtitleOverride!;
     if (widget.reason == EntitlementReason.periodCapHit) {
       return l10n.creditPackSubtitlePeriodCap;
     }

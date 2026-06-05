@@ -342,6 +342,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Se reinicia mañana, o desbloquea más ahora';
 
   @override
+  String get creditPackStoreTitle => 'Comprar créditos';
+
+  @override
+  String get creditPackStoreSubtitle =>
+      'Añade más looks cuando quieras. Sin suscripción.';
+
+  @override
   String get creditPackSubtitlePeriodCap =>
       'Desbloquea más ahora, o ajusta tu plan';
 
@@ -597,6 +604,12 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get profileCreatorRowLabel => 'Para creadoras';
+
+  @override
+  String get profileUpgradeRowLabel => 'Hazte Lumi Queen';
+
+  @override
+  String get profileBuyCreditsRowLabel => 'Comprar créditos';
 
   @override
   String get creatorSheetEyebrow => 'PARA CREADORAS';

@@ -34,6 +34,13 @@ class GenerationItem {
   /// the archetype's primary look).
   final String? archetypeId;
 
+  /// Tiny base64-encoded WebP (~100 bytes) painted as an instant LQIP
+  /// placeholder behind the thumbnail. Lets a re-decode after an iOS
+  /// image-cache clear (e.g. on return from the in-app Sephora browser)
+  /// show a blurred stand-in instead of the cream placeholder. Null on
+  /// legacy rows not yet backfilled.
+  final String? thumbPreview;
+
   const GenerationItem({
     required this.id,
     required this.imageUrl,
@@ -42,6 +49,7 @@ class GenerationItem {
     this.isFavorite = false,
     this.templateId,
     this.archetypeId,
+    this.thumbPreview,
   });
 
   factory GenerationItem.fromJson(Map<String, dynamic> json) => GenerationItem(
@@ -52,6 +60,7 @@ class GenerationItem {
     createdAt: DateTime.parse(json['created_at'] as String),
     templateId: json['template_id'] as String?,
     archetypeId: json['archetype_id'] as String?,
+    thumbPreview: json['thumb_preview'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -62,5 +71,6 @@ class GenerationItem {
     'created_at': createdAt.toUtc().toIso8601String(),
     'template_id': templateId,
     'archetype_id': archetypeId,
+    'thumb_preview': thumbPreview,
   };
 }
