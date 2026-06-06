@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../styles/style_spec.dart';
 import '../../styles/specs.dart';
+import 'snapshot_page_transitions.dart';
 
 /// The single active visual spec. Everything in lib/app/ resolves tokens
 /// through this — swap here if a new APRICOT GLOW variant supersedes F2.
@@ -285,5 +286,16 @@ ThemeData buildBrandTheme() {
     )),
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
+    // Snapshot every page during its slide so the per-frame blur/gradient cost
+    // collapses to a bitmap blit — app-wide swipe-back jank fix. See
+    // [SnapshotPageTransitionsBuilder]. iPhone-only target, so iOS is the live
+    // path; the others keep the same builder for parity in tooling/tests.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.iOS: SnapshotPageTransitionsBuilder(),
+        TargetPlatform.macOS: SnapshotPageTransitionsBuilder(),
+        TargetPlatform.android: SnapshotPageTransitionsBuilder(),
+      },
+    ),
   );
 }
