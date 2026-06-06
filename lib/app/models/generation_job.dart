@@ -17,6 +17,7 @@ class GenerationJob {
     this.archetypeId,
     required this.startedAt,
     this.status = GenerationStatus.uploading,
+    this.localImagePath,
     this.storagePath,
     this.signedUrl,
     this.generationId,
@@ -42,6 +43,19 @@ class GenerationJob {
   final DateTime startedAt;
 
   GenerationStatus status;
+
+  /// On-device path of the captured/picked selfie for the fresh-capture
+  /// flow ([GenerationsStore.startGeneration]). Set at job creation —
+  /// before the Supabase upload even starts — so the Compare "BEFORE"
+  /// photo can render the *exact* selfie being generated instantly,
+  /// without waiting on [storagePath] + a signed-URL round-trip. Null
+  /// for the reuse-path flow ([startGenerationFromPath]: onboarding,
+  /// retry), where the file was already uploaded and only [storagePath]
+  /// is known. The file lives in a temp dir and is valid for the
+  /// session; historical re-viewing uses the signed `originalImageUrl`
+  /// instead.
+  String? localImagePath;
+
   String? storagePath;   // the selfie path in user_uploads, filled after upload
   String? signedUrl;     // the after-image signed URL, filled on complete
   String? generationId;  // DB row id, filled on complete

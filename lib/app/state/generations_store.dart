@@ -505,6 +505,12 @@ class GenerationsStore extends ChangeNotifier {
       templateId: templateId,
       archetypeId: archetypeId,
       startedAt: DateTime.now(),
+      // The on-device file is known immediately — bind it so the
+      // Compare "BEFORE" photo shows the selfie being generated right
+      // now, even before the upload fills storagePath. Without this the
+      // BEFORE falls back to the onboarding selfie during the upload
+      // window (the 2026-06-06 "before shows look-one's selfie" bug).
+      localImagePath: selfie.path,
     );
     _current = job;
     notifyListeners();

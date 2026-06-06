@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -237,19 +238,33 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       return;
     }
 
-    // Live / fresh path — resolve the user's selfie path: prefer the
-    // in-flight job's storagePath (most recent upload), fall back to
-    // the persistent onboarding selfie path on the profile (history /
-    // no live job).
+    // Live / fresh path — resolve the BEFORE-photo selfie source.
     final job = GenerationsScope.of(context).current;
     // Match the live job to this screen by template id — that's the
     // 1:1 stable key post-2026-04-27 (archetype binding is now γ
     // many-to-one, so multiple looks under one archetype would have
     // collided on the old archetypeId comparison).
     final isThisLook = job != null && job.templateId == widget.look.id;
-    final selfiePath =
-        (isThisLook ? job.storagePath : null) ??
-        ProfileScope.of(context).profile.onboardingSelfiePath;
+
+    // BEFORE-photo selfie path. Two cases, never crossed:
+    //   - Live job for THIS look → the job's OWN selfie, full stop.
+    //     We must NOT fall back to the onboarding selfie here: during a
+    //     fresh-capture upload `storagePath` is null for a few seconds,
+    //     and a returning user's `onboardingSelfiePath` is their FIRST
+    //     look's selfie — so the fallback surfaced look-one's face under
+    //     Compare while look-two was still generating (2026-06-06 bug).
+    //     When the job carries an on-device file (fresh-capture path),
+    //     `_BeforePhoto` renders it directly and we skip the signed-URL
+    //     round-trip entirely — so `selfiePath` is left null here.
+    //   - No live job (browse mode: Today's Edit / Gallery preview) →
+    //     the onboarding selfie is the only sensible BEFORE reference
+    //     for a look the user is previewing but hasn't tried.
+    final String? selfiePath;
+    if (isThisLook) {
+      selfiePath = job.localImagePath != null ? null : job.storagePath;
+    } else {
+      selfiePath = ProfileScope.of(context).profile.onboardingSelfiePath;
+    }
 
     // Re-pin AFTER (live job's signedUrl, when complete) regardless
     // of whether the selfie path is new — the job can complete after
@@ -722,6 +737,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 maintainAnimation: true,
                 maintainSize: true,
                 child: _BeforePhoto(
+                  // Prefer the live job's on-device selfie (fresh-capture
+                  // flow) so Compare is correct the instant it's tapped —
+                  // even mid-upload before storagePath/_beforeUrl resolve.
+                  // Only for a live job on THIS look, never when viewing a
+                  // historical entry (that selfie comes from the signed
+                  // originalImageUrl below).
+                  localPath: (liveHist == null && isThisLook)
+                      ? job.localImagePath
+                      : null,
                   signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
                   onLoadFailed: _onBeforeLoadFailed,
                   retryEpoch: _beforeRetryCount,
@@ -901,6 +925,14 @@ String _stableImageCacheKey(String url, int retryEpoch) {
 }
 
 class _BeforePhoto extends StatelessWidget {
+  /// On-device selfie file for a live fresh-capture job. When present
+  /// it's painted directly via [Image.file] — instant, never stale, no
+  /// signed-URL round-trip — and [signedUrl] is ignored. This is what
+  /// makes Compare show the *current* generation's selfie the moment
+  /// it's tapped, even before the upload finishes. Null for historical
+  /// viewing and reuse-path jobs, which fall through to [signedUrl].
+  final String? localPath;
+
   final String? signedUrl;
 
   /// Called via post-frame from `errorBuilder` so the parent state
@@ -914,6 +946,7 @@ class _BeforePhoto extends StatelessWidget {
   /// rationale.
   final int retryEpoch;
   const _BeforePhoto({
+    this.localPath,
     this.signedUrl,
     this.onLoadFailed,
     this.retryEpoch = 0,
@@ -921,6 +954,21 @@ class _BeforePhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final local = localPath;
+    if (local != null && local.isNotEmpty) {
+      return SizedBox.expand(
+        child: Image.file(
+          File(local),
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.4),
+          // File missing/unreadable (rare temp-dir cleanup mid-session)
+          // → fall back to the neutral cream backdrop, same as a null
+          // signed URL. Never the wrong face.
+          errorBuilder: (_, _, _) =>
+              const ColoredBox(color: Color(0xFFEFE9E0)),
+        ),
+      );
+    }
     final url = signedUrl;
     if (url == null) {
       return const SizedBox.expand(child: ColoredBox(color: Color(0xFFEFE9E0)));
