@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -20,7 +22,6 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/glass_chip.dart';
-import '../ui/lumi_top_banner.dart';
 import '../ui/image_pin_pool.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
@@ -221,6 +222,28 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// jobs don't carry a stable id field.
   DateTime? _paywallPushedForJobAt;
 
+  /// The live generation job **iff it belongs to the look on screen** —
+  /// the one guarded handle every reader on this screen should use.
+  ///
+  /// `GenerationsStore.current` is a deliberately-persistent singleton: it
+  /// survives navigation and is NOT nulled on dismiss (see
+  /// [GenerationsStore.dismiss]). So after the user generates + favorites
+  /// look A, `current` keeps pointing at A's job even while they browse
+  /// look B. Every read of the live job must therefore be gated by
+  /// `templateId == widget.look.id` (the 1:1 stable key post-2026-04-27 —
+  /// archetype binding is now γ many-to-one, so multiple looks under one
+  /// archetype would have collided on the old archetypeId comparison), or
+  /// A's state leaks onto B's chrome (e.g. the 2026-06-06 favorite-heart
+  /// contamination, where the one ungated read painted A's "saved" heart
+  /// on B). Baking the guard into this single accessor means callers
+  /// literally cannot read a foreign job's fields — the only handle they
+  /// get back is this-look-or-null. Returns null when the current job is
+  /// for a different look, when there's no job, or during the boot frame.
+  GenerationJob? get _jobForThisLook {
+    final job = GenerationsScope.of(context).current;
+    return (job != null && job.templateId == widget.look.id) ? job : null;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -239,12 +262,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
 
     // Live / fresh path — resolve the BEFORE-photo selfie source.
-    final job = GenerationsScope.of(context).current;
-    // Match the live job to this screen by template id — that's the
-    // 1:1 stable key post-2026-04-27 (archetype binding is now γ
-    // many-to-one, so multiple looks under one archetype would have
-    // collided on the old archetypeId comparison).
-    final isThisLook = job != null && job.templateId == widget.look.id;
+    // `_jobForThisLook` is null unless there's a live job for THIS look.
+    final job = _jobForThisLook;
 
     // BEFORE-photo selfie path. Two cases, never crossed:
     //   - Live job for THIS look → the job's OWN selfie, full stop.
@@ -260,7 +279,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     //     the onboarding selfie is the only sensible BEFORE reference
     //     for a look the user is previewing but hasn't tried.
     final String? selfiePath;
-    if (isThisLook) {
+    if (job != null) {
       selfiePath = job.localImagePath != null ? null : job.storagePath;
     } else {
       selfiePath = ProfileScope.of(context).profile.onboardingSelfiePath;
@@ -279,8 +298,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // subscription period (upgrade ladder). Guard with
     // `_paywallPushedForJobAt` so every InheritedNotifier rebuild
     // doesn't re-stack paywalls.
-    if (isThisLook &&
-        job!.isFailed &&
+    if (job != null &&
+        job.isFailed &&
         job.paywallReason != null &&
         _paywallPushedForJobAt != job.startedAt) {
       _paywallPushedForJobAt = job.startedAt;
@@ -321,8 +340,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           // when there's a divergence; if backend then agrees user
           // is pro, retry the generation rather than paywalling a
           // paying customer.
-          final stillPaywall =
-              await entitlement.confirmShouldShowPaywall();
+          final stillPaywall = await entitlement.confirmShouldShowPaywall();
           if (!mounted) return;
           if (!stillPaywall) {
             // Sync revealed the user is actually pro. Retry the
@@ -396,23 +414,39 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// transient retry rotations.
   void _refreshPins() {
     final histItem = widget.historicalItem;
-    final job = GenerationsScope.of(context).current;
-    final isThisLook = job != null && job.templateId == widget.look.id;
+    final job = _jobForThisLook;
     final String? afterUrl = histItem != null
         ? histItem.imageUrl
-        : ((isThisLook && job!.isComplete) ? job.signedUrl : null);
+        : ((job != null && job.isComplete) ? job.signedUrl : null);
     final String? beforeUrl = histItem?.originalImageUrl ?? _beforeUrl;
-    final String? afterKey =
-        afterUrl == null ? null : _stableImageCacheKey(afterUrl, 0);
-    final String? beforeKey =
-        beforeUrl == null ? null : _stableImageCacheKey(beforeUrl, 0);
-    _afterPin.pin(afterUrl, cacheKey: afterKey);
-    _beforePin.pin(beforeUrl, cacheKey: beforeKey);
+    final String? afterKey = afterUrl == null
+        ? null
+        : _stableImageCacheKey(afterUrl, 0);
+    final String? beforeKey = beforeUrl == null
+        ? null
+        : _stableImageCacheKey(beforeUrl, 0);
+    // Pin the EXACT resized entry these surfaces paint. The hero / BEFORE
+    // CachedNetworkImages decode at `memCacheHeight: _fullBleedDecodeCap`,
+    // so the pin must too — otherwise it holds the full-size entry while
+    // the painted (resized) one stays unpinned and gets evicted under
+    // memory pressure (the heavy in-app Sephora browser), flashing on the
+    // next Compare toggle / return.
+    final int cap = _fullBleedDecodeCap(context);
+    _afterPin.pin(afterUrl, cacheKey: afterKey, memCacheHeight: cap);
+    _beforePin.pin(beforeUrl, cacheKey: beforeKey, memCacheHeight: cap);
     if (afterUrl != null) {
-      ImagePinPool.instance.pin(afterUrl, cacheKey: afterKey);
+      ImagePinPool.instance.pin(
+        afterUrl,
+        cacheKey: afterKey,
+        memCacheHeight: cap,
+      );
     }
     if (beforeUrl != null) {
-      ImagePinPool.instance.pin(beforeUrl, cacheKey: beforeKey);
+      ImagePinPool.instance.pin(
+        beforeUrl,
+        cacheKey: beforeKey,
+        memCacheHeight: cap,
+      );
     }
   }
 
@@ -521,7 +555,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   void _retryGeneration() {
     if (!mounted) return;
     final store = GenerationsScope.of(context);
-    final failedJob = store.current;
+    // Guarded handle: if `current` flipped to a *different* look between
+    // the _HeroPhoto build and this tap, this is null and we abort rather
+    // than retry a foreign look's job.
+    final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
     if (failedJob.paywallReason != null) return;
     final selfiePath = failedJob.storagePath;
@@ -558,9 +595,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.fullLookSaveFailed,
-          ),
+          content: Text(AppLocalizations.of(context)!.fullLookSaveFailed),
         ),
       );
     } finally {
@@ -599,9 +634,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.fullLookShareFailed,
-          ),
+          content: Text(AppLocalizations.of(context)!.fullLookShareFailed),
         ),
       );
     } finally {
@@ -662,12 +695,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // Subscribe through ArchetypeScope-style InheritedNotifier so this
     // rebuilds whenever GenerationsStore.notifyListeners fires.
     final store = GenerationsScope.of(context);
-    final job = store.current;
-    // Match the live job to this screen by template id — the
-    // 1:1 stable key post-2026-04-27. Two looks under the same
-    // archetype (γ doubles) used to collide on the old archetypeId
-    // comparison; templateId disambiguates them cleanly.
-    final isThisLook = job != null && job.templateId == widget.look.id;
+    // `_jobForThisLook` is the guarded handle: non-null only when the live
+    // GenerationsStore.current job is for the look on screen. Reading it
+    // (instead of raw `store.current`) is what keeps a foreign look's job
+    // from leaking onto this screen's chrome — see the accessor's doc.
+    final job = _jobForThisLook;
 
     // Historical entry — re-resolve from the live `store.history` so
     // a favorite toggle elsewhere (or the toggleHistoryFavorite call
@@ -691,7 +723,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     //   - live job      → only when the job has completed and has a
     //                     signed URL (uploading/generating/failed all
     //                     read as "nothing to save yet")
-    final bool canAct = liveHist != null || (isThisLook && job!.isComplete);
+    final bool canAct = liveHist != null || (job?.isComplete ?? false);
+    // `job` is already this-look-or-null (see `_jobForThisLook`), so reading
+    // its favorite flag can't paint a foreign look's "saved" heart here —
+    // the 2026-06-06 contamination is structurally unrepresentable now.
     final bool isFavorite = liveHist?.isFavorite ?? job?.isFavorite ?? false;
 
     return Stack(
@@ -715,13 +750,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
               if (liveHist != null)
                 _HistoricalHeroPhoto(
                   imageUrl: liveHist.imageUrl,
+                  lqip: liveHist.thumbPreview,
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHistLoadFailed,
                   retryEpoch: _histRetryCount,
                 )
               else
                 _HeroPhoto(
-                  job: isThisLook ? job : null,
+                  job: job,
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHeroLoadFailed,
                   onRetry: _retryGeneration,
@@ -740,12 +776,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   // Prefer the live job's on-device selfie (fresh-capture
                   // flow) so Compare is correct the instant it's tapped —
                   // even mid-upload before storagePath/_beforeUrl resolve.
-                  // Only for a live job on THIS look, never when viewing a
-                  // historical entry (that selfie comes from the signed
-                  // originalImageUrl below).
-                  localPath: (liveHist == null && isThisLook)
-                      ? job.localImagePath
-                      : null,
+                  // `job` is already this-look-or-null; only suppress it
+                  // when viewing a historical entry (that selfie comes from
+                  // the signed originalImageUrl below).
+                  localPath: liveHist == null ? job?.localImagePath : null,
                   signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
                   onLoadFailed: _onBeforeLoadFailed,
                   retryEpoch: _beforeRetryCount,
@@ -815,7 +849,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             // liveHist != null); otherwise fall back to the live job.
             final url =
                 liveHist?.imageUrl ??
-                ((isThisLook && job!.isComplete) ? job.signedUrl : null);
+                ((job != null && job.isComplete) ? job.signedUrl : null);
             if (url == null) return;
             _share(url, widget.look.title);
           },
@@ -924,6 +958,24 @@ String _stableImageCacheKey(String url, int retryEpoch) {
   return retryEpoch == 0 ? path : '$path#retry$retryEpoch';
 }
 
+/// Physical-pixel decode cap for the full-bleed photos on this screen
+/// (hero AFTER, Compare BEFORE). Decodes to roughly the displayed size —
+/// the device's longer screen edge — so an oversized source doesn't sit
+/// in memory as a multi-tens-of-MB bitmap. The Compare BEFORE selfie is
+/// the worst offender: a raw camera capture can be ~48 MP (~48 MB once
+/// decoded) and it stays resident the whole time (Visibility
+/// maintainState). Decoding at display size instead keeps the resident
+/// footprint small, which is what lets FullLook survive the memory spike
+/// from the heavy in-app Sephora browser without the OS purging GPU
+/// textures — the all-frames jank on the FullLook↔Wardrobe swipe after
+/// returning from it. ResizeImage never upscales, so smaller sources
+/// (the ~1.5k-tall Gemini render) are left untouched. WWDC18 "Image and
+/// Graphics Best Practices": decode at display size, not source size.
+int _fullBleedDecodeCap(BuildContext context) {
+  final mq = MediaQuery.of(context);
+  return (mq.size.longestSide * mq.devicePixelRatio).round();
+}
+
 class _BeforePhoto extends StatelessWidget {
   /// On-device selfie file for a live fresh-capture job. When present
   /// it's painted directly via [Image.file] — instant, never stale, no
@@ -961,11 +1013,14 @@ class _BeforePhoto extends StatelessWidget {
           File(local),
           fit: BoxFit.cover,
           alignment: const Alignment(0, -0.4),
+          // Downsample the raw camera/gallery selfie to display size —
+          // a full-res capture is huge and stays resident. See
+          // [_fullBleedDecodeCap].
+          cacheHeight: _fullBleedDecodeCap(context),
           // File missing/unreadable (rare temp-dir cleanup mid-session)
           // → fall back to the neutral cream backdrop, same as a null
           // signed URL. Never the wrong face.
-          errorBuilder: (_, _, _) =>
-              const ColoredBox(color: Color(0xFFEFE9E0)),
+          errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
         ),
       );
     }
@@ -979,6 +1034,9 @@ class _BeforePhoto extends StatelessWidget {
         cacheKey: _stableImageCacheKey(url, retryEpoch),
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.4),
+        // Downsample the stored full-res selfie to display size — see
+        // [_fullBleedDecodeCap].
+        memCacheHeight: _fullBleedDecodeCap(context),
         fadeInDuration: Duration.zero,
         placeholder: (_, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
         errorWidget: (_, _, _) {
@@ -1039,6 +1097,13 @@ class _BeforeBadge extends StatelessWidget {
 class _HistoricalHeroPhoto extends StatelessWidget {
   final String imageUrl;
 
+  /// Base64 LQIP (`GenerationItem.thumbPreview`, ~32px WebP) — the SAME
+  /// stand-in the Wardrobe tile paints. Shown as an always-present base
+  /// layer so tapping a creation never flashes white while the full image
+  /// decodes from disk (it was already downloaded for the tile); the blur
+  /// just sharpens in place. Null → cream backdrop, as before.
+  final String? lqip;
+
   /// Kept on the API for symmetry with [_HeroPhoto] and so the call
   /// site doesn't have to branch the prop list, even though we no
   /// longer paint it. Useful if a future variant wants to opt back
@@ -1059,6 +1124,7 @@ class _HistoricalHeroPhoto extends StatelessWidget {
   final int retryEpoch;
   const _HistoricalHeroPhoto({
     required this.imageUrl,
+    this.lqip,
     required this.fallbackAsset,
     this.onLoadFailed,
     this.retryEpoch = 0,
@@ -1066,27 +1132,56 @@ class _HistoricalHeroPhoto extends StatelessWidget {
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
 
+  Uint8List? _decodeLqip() {
+    final b64 = lqip;
+    if (b64 == null || b64.isEmpty) return null;
+    try {
+      return base64Decode(b64);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Uint8List? preview = _decodeLqip();
     return SizedBox.expand(
-      child: CachedNetworkImage(
-        imageUrl: imageUrl,
-        cacheKey: _stableImageCacheKey(imageUrl, retryEpoch),
-        fit: BoxFit.cover,
-        alignment: const Alignment(0, -0.75),
-        fadeInDuration: Duration.zero,
-        // While the signed URL streams in for the very first time
-        // (before the pin lands), hold the surface in cream — never
-        // the V1 model PNG. Avoids the "rollback to someone else's
-        // face" flash on first paint.
-        placeholder: (_, _) => _creamFallback,
-        errorWidget: (_, _, _) {
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return _creamFallback;
-        },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Base layers: cream, then the LQIP blur on top of it. Always
+          // present beneath the full image, so the surface is never white
+          // — on first tap (full still decoding from disk) or after a
+          // memory-pressure re-decode, the blurred preview shows through
+          // the transparent placeholder below instead of a flash.
+          _creamFallback,
+          if (preview != null)
+            Image.memory(
+              preview,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.75),
+              gaplessPlayback: true,
+            ),
+          CachedNetworkImage(
+            imageUrl: imageUrl,
+            cacheKey: _stableImageCacheKey(imageUrl, retryEpoch),
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.75),
+            // Decode at display size, not source size — see [_fullBleedDecodeCap].
+            memCacheHeight: _fullBleedDecodeCap(context),
+            fadeInDuration: Duration.zero,
+            // Transparent while decoding so the LQIP/cream beneath shows —
+            // never the V1 model PNG ("someone else's face") and never white.
+            placeholder: (_, _) => const SizedBox.expand(),
+            errorWidget: (_, _, _) {
+              final cb = onLoadFailed;
+              if (cb != null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) => cb());
+              }
+              return const SizedBox.expand();
+            },
+          ),
+        ],
       ),
     );
   }
@@ -1171,6 +1266,8 @@ class _HeroPhoto extends StatelessWidget {
         cacheKey: _stableImageCacheKey(job!.signedUrl!, retryEpoch),
         fit: BoxFit.cover,
         alignment: const Alignment(0, -0.75),
+        // Decode at display size, not source size — see [_fullBleedDecodeCap].
+        memCacheHeight: _fullBleedDecodeCap(context),
         fadeInDuration: Duration.zero,
         // Cream during the very first decode + on error. Once pinned,
         // this branch is rarely seen; when it is, it reads as
@@ -1209,8 +1306,7 @@ class _HeroPhoto extends StatelessWidget {
       content = _ShimmerPlaceholder(
         tone: _PlaceholderTone.error,
         message: l10n.fullLookGenerationFailed,
-        secondaryMessage:
-            canRetry ? l10n.fullLookGenerationFailedRetry : null,
+        secondaryMessage: canRetry ? l10n.fullLookGenerationFailedRetry : null,
         onTap: canRetry ? onRetry : null,
       );
     } else {
@@ -1300,11 +1396,13 @@ class _ShimmerPlaceholder extends StatelessWidget {
                 Text(
                   secondaryMessage!,
                   textAlign: TextAlign.center,
-                  style: AppText.bodySoft().copyWith(
-                    color: brand.accent,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ).vf,
+                  style: AppText.bodySoft()
+                      .copyWith(
+                        color: brand.accent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      )
+                      .vf,
                 ),
               ],
             ],
@@ -1803,9 +1901,7 @@ class _PaletteSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionLabel(
-          AppLocalizations.of(context)!.fullLookSignaturePalette,
-        ),
+        _SectionLabel(AppLocalizations.of(context)!.fullLookSignaturePalette),
         const SizedBox(height: AppSpace.md),
         // Palette row (2026-05-21). Was a hard `size: 64` — on a
         // wider screen the dots stayed 64 px while the `spaceBetween`
@@ -1878,9 +1974,7 @@ class _FocusSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionLabel(
-          AppLocalizations.of(context)!.fullLookHowToWearIt,
-        ),
+        _SectionLabel(AppLocalizations.of(context)!.fullLookHowToWearIt),
         const SizedBox(height: AppSpace.md),
         ...rows,
       ],
@@ -2068,11 +2162,13 @@ class _ShopSection extends StatelessWidget {
       if (groups.isNotEmpty) {
         groups.add(const SizedBox(height: AppSpace.lg));
       }
-      groups.add(_AnatomyAlternativesGroup(
-        anatomy: anatomy,
-        anchorKey: anatomyAnchors?[anatomy],
-        alternatives: alts.take(2).toList(),
-      ));
+      groups.add(
+        _AnatomyAlternativesGroup(
+          anatomy: anatomy,
+          anchorKey: anatomyAnchors?[anatomy],
+          alternatives: alts.take(2).toList(),
+        ),
+      );
     }
 
     if (groups.isEmpty) return const SizedBox.shrink();
@@ -2080,9 +2176,7 @@ class _ShopSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionLabel(
-          AppLocalizations.of(context)!.fullLookShopTheVibe,
-        ),
+        _SectionLabel(AppLocalizations.of(context)!.fullLookShopTheVibe),
         const SizedBox(height: AppSpace.md),
         ...groups,
       ],
@@ -2240,6 +2334,16 @@ class _AlternativeCardState extends State<_AlternativeCard> {
                         widget.item.imageUrl!,
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
+                        // Product thumbnails render in a small square card —
+                        // decode them small, not at the Sephora source size,
+                        // so 4 picks don't pile full-res bitmaps onto the
+                        // FullLook footprint. Half screen-width px is a safe
+                        // upper bound for the card (never under-resolves).
+                        cacheWidth:
+                            (MediaQuery.of(context).size.width *
+                                    MediaQuery.of(context).devicePixelRatio /
+                                    2)
+                                .round(),
                         frameBuilder: _fadeInProductFrame,
                         errorBuilder: (_, _, _) => const SizedBox.expand(),
                       ),
