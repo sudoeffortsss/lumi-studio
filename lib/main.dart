@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -300,28 +301,47 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // Warm the frame pipeline the instant we resume (e.g. dismissing the
+    // in-app Sephora browser) — BEFORE the cooldown early-return below, so
+    // it runs on every resume. Otherwise the first frame after resume is
+    // pumped by the user's own back-swipe pointer-down; on a cold/heavy
+    // resume frame that first edge-swipe gets dropped (you must swipe
+    // twice, more so the faster you swipe). Scheduling here lets the
+    // resync + raster happen during the browser-dismiss animation instead.
+    WidgetsBinding.instance.scheduleFrame();
     final now = DateTime.now();
     if (_lastForegroundRefresh != null &&
         now.difference(_lastForegroundRefresh!) < _foregroundRefreshCooldown) {
       return;
     }
     _lastForegroundRefresh = now;
-    // Fire-and-forget — must not block the UI thread on resume. Each
-    // call is wrapped in _safeBoot so a network failure on one path
-    // (e.g. flaky entitlement) doesn't stop the others. The repos +
-    // store don't internally coalesce concurrent refresh() calls; the
-    // cooldown above is the only guard against rapid resume events
-    // double-firing this.
-    unawaited(
-      _safeBoot('foreground refresh: lookBundles', () async {
-        await _lookBundles.refresh();
-        unawaited(_lookBundles.prefetchImages());
-      }),
-    );
-    unawaited(_safeBoot('foreground refresh: archetypes', _archetypes.refresh));
-    unawaited(
-      _safeBoot('foreground refresh: entitlement', _entitlement.refresh),
-    );
+    // Defer the background-refresh burst to scheduler-IDLE so it never
+    // competes with an immediate post-resume interaction. The exact
+    // residual hitch (2026-06-09): dismiss the in-app Sephora browser →
+    // land on FullLook (this fires) → right away swipe FullLook → Wardrobe.
+    // Running network refresh + prefetchImages (file downloads) during that
+    // transition is the "something loading" jank. Priority.idle yields to
+    // the transition's frames + the back-gesture and runs once the UI
+    // settles — content still refreshes, just off the interaction path.
+    //
+    // Fire-and-forget inside the task — must not block the UI thread. Each
+    // call is wrapped in _safeBoot so a network failure on one path doesn't
+    // stop the others. The cooldown above guards rapid resume double-firing.
+    SchedulerBinding.instance.scheduleTask(() {
+      if (!mounted) return;
+      unawaited(
+        _safeBoot('foreground refresh: lookBundles', () async {
+          await _lookBundles.refresh();
+          unawaited(_lookBundles.prefetchImages());
+        }),
+      );
+      unawaited(
+        _safeBoot('foreground refresh: archetypes', _archetypes.refresh),
+      );
+      unawaited(
+        _safeBoot('foreground refresh: entitlement', _entitlement.refresh),
+      );
+    }, Priority.idle);
   }
 
   @override
