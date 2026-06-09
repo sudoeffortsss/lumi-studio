@@ -1102,10 +1102,9 @@ class _ContinueButton extends StatelessWidget {
 
 // ────────────────────────────────────────────────────────────────────
 // Billing disclaimer — tiny single line below the Continue button.
-// Apple 3.1.2: subscription terms must be visible on the paywall.
-// We keep this minimal (price + cadence + cancel reminder); full
-// auto-renew language lives in the Terms of Use linked in the top
-// bar.
+// Apple 3.1.2: subscription terms must be visible on the paywall. We keep
+// this minimal (price + cadence + cancel reminder); the full auto-renew
+// language lives in the Terms of Use (EULA, §5.6) linked in the top bar.
 // ────────────────────────────────────────────────────────────────────
 
 class _BillingDisclaimer extends StatelessWidget {

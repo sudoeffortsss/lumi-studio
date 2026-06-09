@@ -30,6 +30,7 @@ Your use of the App is also subject to our Privacy Policy, which is incorporated
 5.3. VIP subscriptions are offered through applicable app stores (e.g., Apple App Store) and managed by RevenueCat. All subscription purchases are subject to the respective app store's terms and conditions. The Company does not directly process any payment information.
 5.4. Subscription pricing, features, and availability may change at any time. Current pricing is displayed within the App at the time of purchase.
 5.5. Refunds for subscriptions are handled exclusively by the respective app store in accordance with their refund policies.
+5.6. VIP subscriptions are auto-renewable. Payment is charged to your Apple Account at confirmation of purchase. Your subscription automatically renews for the same period at the then-current price unless you cancel at least 24 hours before the end of the current period; your account is charged for renewal within 24 hours prior to the end of the current period. You can manage or cancel your subscription at any time in your App Store account settings. Deleting the App does not cancel your subscription.
 
 6. REFERRAL PROGRAM
 6.1. Users may receive a unique referral code to share with others. Both the code owner and the redeemer may receive bonus credits as described in the App.
