@@ -200,13 +200,20 @@ class _CreationCellState extends State<_CreationCell> {
   @override
   void initState() {
     super.initState();
-    _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
     _previewBytes = _decodePreview();
+    // The pin lives in didChangeDependencies, not here: it must use the
+    // tile's memCacheWidth so it pins the exact resized entry the grid
+    // paints, and that needs MediaQuery (unavailable in initState).
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _imagePin.pin(
+      widget.item.imageUrl,
+      cacheKey: widget.item.id,
+      memCacheWidth: _tileMemCacheWidth(context),
+    );
     _precacheThumb();
   }
 
@@ -215,7 +222,11 @@ class _CreationCellState extends State<_CreationCell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.imageUrl == widget.item.imageUrl) return;
     _retryCount = 0;
-    _imagePin.pin(widget.item.imageUrl, cacheKey: widget.item.id);
+    _imagePin.pin(
+      widget.item.imageUrl,
+      cacheKey: widget.item.id,
+      memCacheWidth: _tileMemCacheWidth(context),
+    );
     _previewBytes = _decodePreview();
     _precacheThumb();
   }
@@ -242,15 +253,34 @@ class _CreationCellState extends State<_CreationCell> {
     }
   }
 
+  /// Decode width for this tile — MUST equal the value fed to the
+  /// rendering [CachedNetworkImage] below, so the pin + precache warm the
+  /// exact *resized* cache entry painted (cached_network_image renders via
+  /// octo_image, which wraps the provider in `ResizeImage.resizeIfNeeded`),
+  /// not the full-size one. Mismatch = the on-screen bitmap is unprotected
+  /// → evicted under memory pressure (e.g. the heavy in-app Sephora
+  /// browser) → re-decodes and flashes on return.
+  int _tileMemCacheWidth(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final tileW = (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
+    return (tileW * media.devicePixelRatio).round();
+  }
+
   void _precacheThumb() {
     if (widget.item.imageUrl.isEmpty) return;
-    // Precache through CachedNetworkImageProvider with the SAME stable
-    // cacheKey the display widget uses. Precaching a plain NetworkImage
-    // (URL-keyed) warmed a different cache entry than the one rendered.
+    // Precache the EXACT entry the grid paints — same cacheKey AND same
+    // memCacheWidth (wrapped through ResizeImage the way octo_image does) —
+    // so returning from FullLook / the Sephora browser finds every visible
+    // tile already decoded, with no load flash. A bare provider warmed a
+    // different (full-size) entry than the one actually rendered.
     precacheImage(
-      CachedNetworkImageProvider(
-        widget.item.imageUrl,
-        cacheKey: widget.item.id,
+      ResizeImage.resizeIfNeeded(
+        _tileMemCacheWidth(context),
+        null,
+        CachedNetworkImageProvider(
+          widget.item.imageUrl,
+          cacheKey: widget.item.id,
+        ),
       ),
       context,
       onError: (_, _) {},
@@ -298,9 +328,7 @@ class _CreationCellState extends State<_CreationCell> {
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.wardrobeOpenError,
-          ),
+          content: Text(AppLocalizations.of(context)!.wardrobeOpenError),
         ),
       );
       return;
@@ -349,12 +377,8 @@ class _CreationCellState extends State<_CreationCell> {
           // (the orange brand.accent) — see the delete-account dialog.
           backgroundColor: brand.card,
           surfaceTintColor: Colors.transparent,
-          title: Text(
-            AppLocalizations.of(context)!.wardrobeDeleteDialogTitle,
-          ),
-          content: Text(
-            AppLocalizations.of(context)!.wardrobeDeleteDialogBody,
-          ),
+          title: Text(AppLocalizations.of(context)!.wardrobeDeleteDialogTitle),
+          content: Text(AppLocalizations.of(context)!.wardrobeDeleteDialogBody),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -380,9 +404,7 @@ class _CreationCellState extends State<_CreationCell> {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              AppLocalizations.of(context)!.wardrobeDeleteFailed,
-            ),
+            content: Text(AppLocalizations.of(context)!.wardrobeDeleteFailed),
           ),
         );
       }
@@ -394,115 +416,112 @@ class _CreationCellState extends State<_CreationCell> {
   @override
   Widget build(BuildContext context) {
     return Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => _open(context),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Cream placeholder — same colour as Before fallback so
-                  // a slow / failed network fetch doesn't read as broken.
-                  const ColoredBox(color: Color(0xFFEFE9E0)),
-                  // LQIP: the ~32px WebP preview, painted beneath the full
-                  // thumbnail and ALWAYS present (not just while loading).
-                  // When iOS clears the decoded-image cache on a background
-                  // trip and the full image must re-decode, this stand-in
-                  // shows through CachedNetworkImage's transparent
-                  // placeholder instead of the cream box — no "white flash".
-                  // It stays decoded/live while mounted, so the cache clear
-                  // can't evict it. Null preview falls through to cream.
-                  if (_previewBytes != null)
-                    Positioned.fill(
-                      child: Image.memory(
-                        _previewBytes!,
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0, -0.4),
-                        gaplessPlayback: true,
-                      ),
-                    ),
-                  Builder(builder: (context) {
-                    // Decode at tile size — same rationale as the
-                    // gallery grid: a 1024×1536 source sits in memory
-                    // as ~6 MB per tile by default, dwarfing the
-                    // imageCache budget after a few scrolls. Tile
-                    // width here ≈ (screenW − 2·md − md) / 2 (matches
-                    // the SliverGridDelegate config above).
-                    final media = MediaQuery.of(context);
-                    final tileW =
-                        (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
-                    final memCacheWidth =
-                        (tileW * media.devicePixelRatio).round();
-                    return CachedNetworkImage(
-                      imageUrl: widget.item.imageUrl,
-                      // Cache by the immutable generation id, NOT the
-                      // signed URL. Every /api/generations GET re-mints
-                      // a fresh ?token=..., so the URL string changes on
-                      // every loadHistory() — keying on the id means a
-                      // re-signed URL reuses the cached bitmap instead
-                      // of re-downloading and flashing the placeholder.
-                      cacheKey: widget.item.id,
-                      // Keep the current frame on screen while a changed
-                      // URL re-resolves, so the grid never blinks when
-                      // loadHistory() swaps URLs after a generation.
-                      useOldImageOnUrlChange: true,
-                      memCacheWidth: memCacheWidth,
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, -0.4),
-                      fadeInDuration: Duration.zero,
-                      placeholder: (_, _) => const SizedBox.expand(),
-                      errorWidget: (_, url, err) {
-                        debugPrint(
-                          '[_CreationCell] image load failed for '
-                          '${widget.item.id}: $err — refreshing history',
-                        );
-                        _onLoadFailed();
-                        return const SizedBox.expand();
-                      },
-                    );
-                  }),
-                  // Bottom vignette for the bookmark icon legibility +
-                  // future caption affordance.
-                  const Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [0.55, 1.0],
-                            colors: [Color(0x00000000), Color(0x55000000)],
-                          ),
-                        ),
-                      ),
-                    ),
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => _open(context),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Cream placeholder — same colour as Before fallback so
+              // a slow / failed network fetch doesn't read as broken.
+              const ColoredBox(color: Color(0xFFEFE9E0)),
+              // LQIP: the ~32px WebP preview, painted beneath the full
+              // thumbnail and ALWAYS present (not just while loading).
+              // When iOS clears the decoded-image cache on a background
+              // trip and the full image must re-decode, this stand-in
+              // shows through CachedNetworkImage's transparent
+              // placeholder instead of the cream box — no "white flash".
+              // It stays decoded/live while mounted, so the cache clear
+              // can't evict it. Null preview falls through to cream.
+              if (_previewBytes != null)
+                Positioned.fill(
+                  child: Image.memory(
+                    _previewBytes!,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.4),
+                    gaplessPlayback: true,
                   ),
-                  if (widget.item.isFavorite)
-                    Positioned(
-                      left: 2,
-                      bottom: 2,
-                      child: _CreationIconButton(
-                        icon: Icons.favorite_rounded,
-                        iconSize: 18,
-                        onTap: () => _toggleFavorite(context),
-                      ),
-                    ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: _CreationIconButton(
-                      icon: Icons.close_rounded,
-                      iconSize: 20,
-                      onTap: () => _confirmDelete(context),
-                    ),
-                  ),
-                ],
+                ),
+              Builder(
+                builder: (context) {
+                  // Decode at tile size — shared with the pin + precache
+                  // via _tileMemCacheWidth so all three key the SAME
+                  // resized cache entry (a 1024×1536 source would
+                  // otherwise sit in memory as ~6 MB per tile, dwarfing
+                  // the imageCache budget after a few scrolls).
+                  final memCacheWidth = _tileMemCacheWidth(context);
+                  return CachedNetworkImage(
+                    imageUrl: widget.item.imageUrl,
+                    // Cache by the immutable generation id, NOT the
+                    // signed URL. Every /api/generations GET re-mints
+                    // a fresh ?token=..., so the URL string changes on
+                    // every loadHistory() — keying on the id means a
+                    // re-signed URL reuses the cached bitmap instead
+                    // of re-downloading and flashing the placeholder.
+                    cacheKey: widget.item.id,
+                    // Keep the current frame on screen while a changed
+                    // URL re-resolves, so the grid never blinks when
+                    // loadHistory() swaps URLs after a generation.
+                    useOldImageOnUrlChange: true,
+                    memCacheWidth: memCacheWidth,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.4),
+                    fadeInDuration: Duration.zero,
+                    placeholder: (_, _) => const SizedBox.expand(),
+                    errorWidget: (_, url, err) {
+                      debugPrint(
+                        '[_CreationCell] image load failed for '
+                        '${widget.item.id}: $err — refreshing history',
+                      );
+                      _onLoadFailed();
+                      return const SizedBox.expand();
+                    },
+                  );
+                },
               ),
-            ),
+              // Bottom vignette for the bookmark icon legibility +
+              // future caption affordance.
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.55, 1.0],
+                        colors: [Color(0x00000000), Color(0x55000000)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.item.isFavorite)
+                Positioned(
+                  left: 2,
+                  bottom: 2,
+                  child: _CreationIconButton(
+                    icon: Icons.favorite_rounded,
+                    iconSize: 18,
+                    onTap: () => _toggleFavorite(context),
+                  ),
+                ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: _CreationIconButton(
+                  icon: Icons.close_rounded,
+                  iconSize: 20,
+                  onTap: () => _confirmDelete(context),
+                ),
+              ),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     // The .animate().fadeIn(320ms).slideY() chain was removed 2026-
     // 05-14 (round 2 of the cascade-jank fix). animationDelay was
     // zeroed in round 1 but the 320ms uniform fadeIn still played
