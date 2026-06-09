@@ -33,6 +33,8 @@ import 'package:flutter/painting.dart';
 class PinnedImage {
   String? _url;
   String? _cacheKey;
+  int? _memCacheWidth;
+  int? _memCacheHeight;
   ImageStream? _stream;
   ImageStreamListener? _listener;
 
@@ -51,19 +53,42 @@ class PinnedImage {
   /// pinned bitmap and the painted bitmap are the same entry —
   /// otherwise the painted entry can still get LRU-evicted between
   /// screen visits and re-opens flash through cream.
-  void pin(String? url, {String? cacheKey}) {
-    if (url == _url && cacheKey == _cacheKey) return;
+  ///
+  /// [memCacheWidth]/[memCacheHeight] MUST also match what the rendering
+  /// [CachedNetworkImage] passes. cached_network_image renders through
+  /// octo_image, which wraps the provider in
+  /// `ResizeImage.resizeIfNeeded(memCacheWidth, memCacheHeight, …)` — so a
+  /// bare provider pins a DIFFERENT (full-size) cache entry than the
+  /// resized bitmap actually painted, leaving the painted entry unpinned
+  /// and evictable. Passing the same dimensions keys the pin to the exact
+  /// entry on screen so it survives memory pressure (e.g. the warning iOS
+  /// fires while the heavy in-app browser is open) without re-decoding.
+  void pin(
+    String? url, {
+    String? cacheKey,
+    int? memCacheWidth,
+    int? memCacheHeight,
+  }) {
+    if (url == _url &&
+        cacheKey == _cacheKey &&
+        memCacheWidth == _memCacheWidth &&
+        memCacheHeight == _memCacheHeight) {
+      return;
+    }
     _detach();
     if (url == null || url.isEmpty) return;
-    final provider = CachedNetworkImageProvider(url, cacheKey: cacheKey);
-    final stream = provider.resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener(
-      (_, _) {},
-      onError: (_, _) {},
+    final ImageProvider provider = ResizeImage.resizeIfNeeded(
+      memCacheWidth,
+      memCacheHeight,
+      CachedNetworkImageProvider(url, cacheKey: cacheKey),
     );
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener((_, _) {}, onError: (_, _) {});
     stream.addListener(listener);
     _url = url;
     _cacheKey = cacheKey;
+    _memCacheWidth = memCacheWidth;
+    _memCacheHeight = memCacheHeight;
     _stream = stream;
     _listener = listener;
   }
@@ -80,5 +105,7 @@ class PinnedImage {
     _listener = null;
     _url = null;
     _cacheKey = null;
+    _memCacheWidth = null;
+    _memCacheHeight = null;
   }
 }

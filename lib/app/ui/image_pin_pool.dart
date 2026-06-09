@@ -45,7 +45,18 @@ class ImagePinPool {
   /// Pin the bitmap for [url] in `PaintingBinding.imageCache` and
   /// register it with this pool. Idempotent — pinning an already-
   /// pooled key bumps it to most-recently-used without re-fetching.
-  void pin(String url, {String? cacheKey}) {
+  ///
+  /// [memCacheWidth]/[memCacheHeight] MUST match what the rendering
+  /// `CachedNetworkImage` passes — it renders through octo_image, which
+  /// wraps the provider in `ResizeImage.resizeIfNeeded(...)`, so a bare
+  /// provider pools a different (full-size) entry than the resized bitmap
+  /// painted and the pool does nothing for the on-screen bitmap.
+  void pin(
+    String url, {
+    String? cacheKey,
+    int? memCacheWidth,
+    int? memCacheHeight,
+  }) {
     if (url.isEmpty) return;
     final key = cacheKey ?? url;
 
@@ -55,12 +66,13 @@ class ImagePinPool {
       return;
     }
 
-    final provider = CachedNetworkImageProvider(url, cacheKey: cacheKey);
-    final stream = provider.resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener(
-      (_, _) {},
-      onError: (_, _) {},
+    final ImageProvider provider = ResizeImage.resizeIfNeeded(
+      memCacheWidth,
+      memCacheHeight,
+      CachedNetworkImageProvider(url, cacheKey: cacheKey),
     );
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener((_, _) {}, onError: (_, _) {});
     stream.addListener(listener);
     _entries[key] = _PoolEntry(stream: stream, listener: listener);
 
