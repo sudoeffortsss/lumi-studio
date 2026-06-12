@@ -366,6 +366,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                     Navigator.of(sheetCtx).pop();
                     CreditPackFloatingWindow.show(
                       context,
+                      // Proactive store entry — the user chose to buy, they
+                      // didn't hit a cap. If the offering fails to load this
+                      // routes to the network-error capsule, not "Daily limit
+                      // reached" (the `reason` below is only consulted by the
+                      // legacy cap-hit fallback, which proactive=true skips).
+                      proactive: true,
                       reason: EntitlementReason.dailyCapHit,
                       titleOverride:
                           AppLocalizations.of(context)!.creditPackStoreTitle,

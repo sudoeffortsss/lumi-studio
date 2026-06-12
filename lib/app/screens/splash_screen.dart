@@ -76,8 +76,35 @@ class _SplashScreenState extends State<SplashScreen> {
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 420),
         pageBuilder: (_, _, _) => next,
-        transitionsBuilder: (_, a, _, child) =>
-            FadeTransition(opacity: a, child: child),
+        // Primary (entrance over the static splash) = fade; a slide-in
+        // would read as content arriving rather than the splash
+        // dissolving. But this route must ALSO honour `secondary` — the
+        // underneath-page parallax every MaterialPageRoute applies for free
+        // when a screen is pushed over it and back-swiped. A bare
+        // PageRouteBuilder that reads only the primary `a` silently drops
+        // it, so on the returning-user launch (the one route MainShell
+        // arrives through) the back-swipe parallax went missing — while the
+        // fresh-onboarding launch, which reaches MainShell via a
+        // MaterialPageRoute, kept it. Re-apply Cupertino's exact secondary
+        // slide (0 → −1/3 width): linear while the finger drags (navigator
+        // gesture in progress), eased while it settles.
+        transitionsBuilder: (context, a, secondary, child) {
+          final bool dragging = Navigator.of(context).userGestureInProgress;
+          final Animation<Offset> parallax = secondary.drive(
+            Tween<Offset>(
+              begin: Offset.zero,
+              end: const Offset(-1.0 / 3.0, 0.0),
+            ).chain(
+              CurveTween(
+                curve: dragging ? Curves.linear : Curves.linearToEaseOut,
+              ),
+            ),
+          );
+          return SlideTransition(
+            position: parallax,
+            child: FadeTransition(opacity: a, child: child),
+          );
+        },
       ),
     );
   }

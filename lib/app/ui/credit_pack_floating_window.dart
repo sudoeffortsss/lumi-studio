@@ -121,6 +121,12 @@ class CreditPackFloatingWindow {
     required EntitlementReason reason,
     String? titleOverride,
     String? subtitleOverride,
+    // True when the user reached this window by proactively choosing to
+    // buy credits (Profile store entry), NOT because /api/generate
+    // returned a cap-hit. Routes the "offering failed to load" fallback
+    // to an honest network-error capsule instead of the cap-hit toast —
+    // a proactive shopper never hit a limit. See [_onPacksUnavailable].
+    bool proactive = false,
   }) async {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
@@ -140,7 +146,7 @@ class CreditPackFloatingWindow {
         '[PAYG] no credit_packs offering OR empty packages — '
         'falling back to legacy. offering=$offering',
       );
-      _showLegacyFallback(context, reason, entitlement);
+      _onPacksUnavailable(context, reason, entitlement, proactive);
       return null;
     }
 
@@ -226,7 +232,7 @@ class CreditPackFloatingWindow {
       }
     }
     if (tiles.isEmpty) {
-      _showLegacyFallback(context, reason, entitlement);
+      _onPacksUnavailable(context, reason, entitlement, proactive);
       return null;
     }
 
@@ -293,6 +299,33 @@ class CreditPackFloatingWindow {
         tiles: tiles,
       ),
     );
+  }
+
+  /// Routes the "credit packs couldn't load" case (offering null/empty,
+  /// or no package matched our product IDs). A PROACTIVE shopper hasn't
+  /// hit any cap, so showing the cap-hit toast would be a lie — give them
+  /// an honest network-error capsule instead. A real cap-hit caller
+  /// (proactive=false) still routes to the unchanged [_showLegacyFallback]
+  /// so its "Daily limit reached" / upgrade-ladder behavior is preserved.
+  static void _onPacksUnavailable(
+    BuildContext context,
+    EntitlementReason reason,
+    EntitlementStore entitlement,
+    bool proactive,
+  ) {
+    if (proactive) {
+      final l10n = AppLocalizations.of(context);
+      if (l10n == null) return;
+      LumiNotifications.show(
+        context,
+        l10n.creditPackLoadError,
+        icon: null,
+        tone: LumiCapsuleTone.error,
+        duration: const Duration(seconds: 4),
+      );
+      return;
+    }
+    _showLegacyFallback(context, reason, entitlement);
   }
 
   static void _showLegacyFallback(

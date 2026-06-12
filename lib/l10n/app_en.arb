@@ -21,6 +21,16 @@
     "description": "Top-bar text link, opens the Restore Purchases flow. Required by Apple 3.1.2."
   },
 
+  "paywallRedeemCodeLink": "Have a promo code?",
+  "@paywallRedeemCodeLink": {
+    "description": "Slim centered link under the paywall CTA. Opens the App Store offer-code redemption sheet (creator codes)."
+  },
+
+  "paywallCodeRedeemed": "Code redeemed. Welcome to Lumi Queen!",
+  "@paywallCodeRedeemed": {
+    "description": "Success capsule shown after an offer code is redeemed and the pro entitlement activates."
+  },
+
   "paywallTermsLink": "Terms",
   "@paywallTermsLink": {
     "description": "Top-bar text link, opens the Terms of Service screen. Required by Apple 3.1.2."
@@ -532,6 +542,11 @@
   "creditPackStoreSubtitle": "Add more looks anytime. No subscription required.",
   "@creditPackStoreSubtitle": {
     "description": "Credit-pack window subtitle when opened from the Profile store entry."
+  },
+
+  "creditPackLoadError": "Couldn't load credit packs. Check your connection and try again.",
+  "@creditPackLoadError": {
+    "description": "Top capsule shown when the user proactively taps the Profile 'Buy generation credits' store entry but the RevenueCat credit-pack offering returns no usable packages (transient network / IAP availability). Distinct from the cap-hit message — the user has NOT hit any limit; the packs just failed to load."
   },
 
   "creditPackSubtitlePeriodCap": "Unlock more now, or adjust your plan",

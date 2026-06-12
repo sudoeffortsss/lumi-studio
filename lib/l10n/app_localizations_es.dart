@@ -21,6 +21,13 @@ class AppLocalizationsEs extends AppLocalizations {
   String get paywallRestoreLink => 'Restaurar';
 
   @override
+  String get paywallRedeemCodeLink => '¿Tienes un código promocional?';
+
+  @override
+  String get paywallCodeRedeemed =>
+      'Código canjeado. ¡Bienvenida a Lumi Queen!';
+
+  @override
   String get paywallTermsLink => 'Términos';
 
   @override
@@ -347,6 +354,10 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get creditPackStoreSubtitle =>
       'Añade más looks cuando quieras. Sin suscripción.';
+
+  @override
+  String get creditPackLoadError =>
+      'No se pudieron cargar los paquetes de créditos. Revisa tu conexión e inténtalo de nuevo.';
 
   @override
   String get creditPackSubtitlePeriodCap =>

@@ -122,6 +122,18 @@ abstract class AppLocalizations {
   /// **'Restore'**
   String get paywallRestoreLink;
 
+  /// Slim centered link under the paywall CTA. Opens the App Store offer-code redemption sheet (creator codes).
+  ///
+  /// In en, this message translates to:
+  /// **'Have a promo code?'**
+  String get paywallRedeemCodeLink;
+
+  /// Success capsule shown after an offer code is redeemed and the pro entitlement activates.
+  ///
+  /// In en, this message translates to:
+  /// **'Code redeemed. Welcome to Lumi Queen!'**
+  String get paywallCodeRedeemed;
+
   /// Top-bar text link, opens the Terms of Service screen. Required by Apple 3.1.2.
   ///
   /// In en, this message translates to:
@@ -679,6 +691,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add more looks anytime. No subscription required.'**
   String get creditPackStoreSubtitle;
+
+  /// Top capsule shown when the user proactively taps the Profile 'Buy generation credits' store entry but the RevenueCat credit-pack offering returns no usable packages (transient network / IAP availability). Distinct from the cap-hit message — the user has NOT hit any limit; the packs just failed to load.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load credit packs. Check your connection and try again.'**
+  String get creditPackLoadError;
 
   /// V1.0.1 PAYG floating window subtitle when period cap hit. Two paths: PAYG packs or tier upgrade via Adjust plan link.
   ///

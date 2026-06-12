@@ -1,7 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import 'env.dart';
@@ -311,6 +311,46 @@ class SubscriptionManager extends ChangeNotifier {
       );
     } catch (e) {
       return ConsumablePurchaseResult._failure(e.toString());
+    }
+  }
+
+  /// Offer-code redemption channel — see ios/Runner/AppDelegate.swift.
+  static const MethodChannel _offerCodeChannel =
+      MethodChannel('lumi/offer_codes');
+
+  /// iOS offer-code redemption (V1.0.1) — opens the system StoreKit
+  /// redemption sheet (App Store offer codes, creator codes).
+  ///
+  /// NOT implemented via RC's `presentCodeRedemptionSheet()`: that
+  /// call routes through the SDK's StoreKit-1 wrapper, which is nil
+  /// in StoreKit-2 mode (purchases_flutter 8.x default on iOS 16+),
+  /// so it silently no-ops — confirmed on an iPhone 13 on
+  /// 2026-06-11. We present the system sheet natively instead
+  /// (SK2 `AppStore.presentOfferCodeRedeemSheet` on iOS 16+, SK1
+  /// queue API on iOS 15).
+  ///
+  /// Timing contract: on iOS 16+ the returned Future resolves when
+  /// the sheet is DISMISSED (not when presented), by which time a
+  /// successful redemption's customer-info update may already have
+  /// fired — callers must arm their listener BEFORE calling this
+  /// (see PaywallScreen._redeemCode). After the sheet closes we poke
+  /// `Purchases.syncPurchases()` so the redeemed transaction reaches
+  /// RC (and our customer-info listener) promptly; harmless when the
+  /// user simply cancelled.
+  Future<bool> presentCodeRedemptionSheet() async {
+    debugPrint('[RedeemCode] presenting sheet · configured=$_configured');
+    if (!_configured) return false;
+    try {
+      await _offerCodeChannel.invokeMethod<bool>('present');
+      try {
+        await Purchases.syncPurchases();
+      } catch (e) {
+        debugPrint('[RedeemCode] syncPurchases after sheet failed: $e');
+      }
+      return true;
+    } catch (e, st) {
+      debugPrint('[RedeemCode] THREW: $e\n$st');
+      return false;
     }
   }
 

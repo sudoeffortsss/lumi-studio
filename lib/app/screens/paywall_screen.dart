@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../data/subscription_manager.dart';
 import '../state/entitlement_store.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -364,6 +365,75 @@ class _PaywallScreenState extends State<PaywallScreen> {
     }
   }
 
+  // ── Offer-code redemption (V1.0.1) ────────────────────────────────
+  // Opens the App Store offer-code sheet (creator codes).
+  // StoreKit gives no completion callback, so we arm a one-shot
+  // listener on SubscriptionManager: when RC's customer-info update
+  // flips `pro` active, run the same success path as _restore
+  // (backend sync → pop → success capsule). The listener is disarmed
+  // on first fire, when a regular purchase flow takes over, and in
+  // dispose — a dismissed or failed redemption leaves no residue.
+  bool _redeemListenerArmed = false;
+  SubscriptionManager? _redeemManager;
+
+  Future<void> _redeemCode() async {
+    if (_purchasing) return;
+    final manager = SubscriptionScope.of(context);
+    // Arm BEFORE presenting: on iOS 16+ the native sheet call only
+    // resolves at DISMISSAL, by which time a successful redemption's
+    // customer-info update may already have fired. Arming first means
+    // we can't miss the flip; a cancelled sheet disarms below (and
+    // dispose covers the rest).
+    if (!_redeemListenerArmed) {
+      _redeemManager = manager;
+      _redeemListenerArmed = true;
+      manager.addListener(_onRedeemInfoUpdate);
+    }
+    final presented = await manager.presentCodeRedemptionSheet();
+    if (!presented) _disarmRedeemListener();
+  }
+
+  void _disarmRedeemListener() {
+    if (_redeemListenerArmed) {
+      _redeemManager?.removeListener(_onRedeemInfoUpdate);
+      _redeemListenerArmed = false;
+      _redeemManager = null;
+    }
+  }
+
+  Future<void> _onRedeemInfoUpdate() async {
+    // A concurrent purchase flow owns the success UX — stand down so
+    // the paywall can't pop twice.
+    if (_purchasing) {
+      _disarmRedeemListener();
+      return;
+    }
+    final manager = _redeemManager;
+    if (manager == null || !manager.isPro) return;
+    _disarmRedeemListener();
+    if (!mounted) return;
+    final entitlement = EntitlementScope.of(context);
+    // Same webhook-race close as _purchase/_restore: push the fresh
+    // RC state to the backend before the next /api/generate.
+    await entitlement.syncSubscriptionAndRefresh();
+    if (!mounted) return;
+    final redeemedMessage = AppLocalizations.of(context)!.paywallCodeRedeemed;
+    _safePopFromPaywall(context);
+    if (!mounted) return;
+    LumiNotifications.show(
+      context,
+      redeemedMessage,
+      icon: Icons.workspace_premium_rounded,
+      tone: LumiCapsuleTone.success,
+    );
+  }
+
+  @override
+  void dispose() {
+    _disarmRedeemListener();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final headline = widget.contextHeadline ??
@@ -439,7 +509,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
                           ),
                           textAlign: TextAlign.center,
                         ),
-                        const SizedBox(height: AppSpace.xxl),
+                        const SizedBox(height: AppSpace.md),
                         // Tier list — stacked rows, single-select.
                         // Tap anywhere on a row to select it; the
                         // Continue button below tracks the current
@@ -480,11 +550,24 @@ class _PaywallScreenState extends State<PaywallScreen> {
                         purchasing: _purchasing,
                         onPurchase: _purchase,
                       ),
-                      const SizedBox(height: AppSpace.sm),
-                      _BillingDisclaimer(
-                        selected: _selectedTier,
-                        cards: resolution,
-                      ),
+                      // Offer-code entry (V1.0.1): sits directly under the
+                      // CTA in the slot the centered billing disclaimer
+                      // used to occupy — that line just duplicated each
+                      // tier card's "Billed … · cancel anytime" copy, so
+                      // the 3.1.2 price/term disclosure still lives on the
+                      // cards + the Terms link. Reuses the exact _TopBarLink
+                      // style — no new tones or materials. Hidden in mock
+                      // mode / mid-purchase, same gating as Restore.
+                      if (restoreEnabled) ...[
+                        const SizedBox(height: AppSpace.sm),
+                        Center(
+                          child: _TopBarLink(
+                            label: AppLocalizations.of(context)!
+                                .paywallRedeemCodeLink,
+                            onTap: _redeemCode,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1100,46 +1183,6 @@ class _ContinueButton extends StatelessWidget {
   }
 }
 
-// ────────────────────────────────────────────────────────────────────
-// Billing disclaimer — tiny single line below the Continue button.
-// Apple 3.1.2: subscription terms must be visible on the paywall. We keep
-// this minimal (price + cadence + cancel reminder); the full auto-renew
-// language lives in the Terms of Use (EULA, §5.6) linked in the top bar.
-// ────────────────────────────────────────────────────────────────────
-
-class _BillingDisclaimer extends StatelessWidget {
-  final SubscriptionPeriod selected;
-  final Map<SubscriptionPeriod, _PlanCardData> cards;
-
-  const _BillingDisclaimer({required this.selected, required this.cards});
-
-  @override
-  Widget build(BuildContext context) {
-    final card = cards[selected];
-    if (card == null) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context)!;
-    // Cadence-specific full sentence selected by ARB key (rather than
-    // composing "billed $cadence"), so translators produce idiomatic
-    // phrasing per language ("facturado anualmente" / "mensualmente" /
-    // "semanalmente" in es) instead of us interpolating an
-    // unlocalized adverb.
-    final text = switch (selected) {
-      SubscriptionPeriod.yearly => l10n.paywallDisclaimerYearly(card.price),
-      SubscriptionPeriod.monthly => l10n.paywallDisclaimerMonthly(card.price),
-      SubscriptionPeriod.weekly => l10n.paywallDisclaimerWeekly(card.price),
-    };
-    return Text(
-      text,
-      textAlign: TextAlign.center,
-      style: appText(
-        11,
-        FontWeight.w500,
-        color: brand.inkSoft,
-        height: 1.3,
-      ),
-    );
-  }
-}
 
 // ────────────────────────────────────────────────────────────────────
 // Loading + error states — shown while RC offerings are being fetched

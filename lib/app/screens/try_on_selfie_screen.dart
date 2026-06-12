@@ -254,6 +254,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   bool _initializing = true;
   File? _picked;
   bool _busy = false;
+
+  /// True while the entry entitlement gate ([_bailIfBlocked]) is in
+  /// flight. Extends the PopScope guard across the gate's async
+  /// window — the gate ends in pop / pushReplacement(Paywall), and an
+  /// edge-swipe racing either corrupts the navigator into the
+  /// canPop=false half-state. See [_bailIfBlocked] doc (2026-06-11).
+  bool _gateBusy = false;
   bool _capturing = false;
   bool _picking = false;
   String? _errorMessage;
@@ -292,7 +299,29 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   /// Mirrors the in-flight check inside [_continue], lifted to screen
   /// entry so the user never reaches the selfie capture UX with a
   /// dead-end Continue button.
+  ///
+  /// PopScope guard (2026-06-11): this gate awaits a network refresh
+  /// and then fires pop / pushReplacement(Paywall) — navigations that
+  /// sat OUTSIDE the `_busy` PopScope window. An edge-swipe landing
+  /// inside that async window raced the route swap and corrupted the
+  /// navigator into the canPop=false half-state (dead back chip +
+  /// dead swipe parallax on the whole stack) — the same race class as
+  /// the TryOn→FullLook swap cured on 2026-05-18. Only NON-subscribed
+  /// users ever fire these entry navigations, which is why the
+  /// intermittent dead-swipe looked tied to the subscription.
+  /// `_gateBusy` extends the PopScope guard
+  /// across the gate window; the paywall swap below also defers one
+  /// frame as belt and braces.
   Future<bool> _bailIfBlocked() async {
+    if (mounted) setState(() => _gateBusy = true);
+    try {
+      return await _bailIfBlockedInner();
+    } finally {
+      if (mounted) setState(() => _gateBusy = false);
+    }
+  }
+
+  Future<bool> _bailIfBlockedInner() async {
     final entitlement = EntitlementScope.of(context);
     final navigator = Navigator.of(context);
     await entitlement.refresh();
@@ -342,13 +371,19 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       // fullscreenDialog dropped 2026-05-18 — keeps right-edge swipe-
       // back consistent with PaywallScreen.show paths. See paywall_screen.dart
       // for the full rationale.
-      navigator.pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => PaywallScreen(
-            restrictToTiers: entitlement.upgradeLadderTargets,
+      // Deferred one frame (same cure as the TryOn→FullLook swap):
+      // lets an in-flight edge-swipe settle before the route swap so
+      // the navigator can't land in the canPop=false half-state.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        navigator.pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => PaywallScreen(
+              restrictToTiers: entitlement.upgradeLadderTargets,
+            ),
           ),
-        ),
-      );
+        );
+      });
       return true;
     }
 
@@ -694,7 +729,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // half-state: FullLook visible and interactive but `canPop` false
     // (dead back chip / edge swipe on FullLook).
     return PopScope(
-      canPop: !_busy,
+      canPop: !_busy && !_gateBusy,
       child: Scaffold(
       body: EdgeFadeMask(
         child: Stack(
