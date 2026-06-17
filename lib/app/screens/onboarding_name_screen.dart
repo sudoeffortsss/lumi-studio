@@ -7,6 +7,7 @@ import '../ui/frosted_mascot.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glass_panel.dart';
 import '../ui/glow_backdrop.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 import 'quiz_screen.dart';
@@ -15,9 +16,11 @@ import 'quiz_screen.dart';
 /// the "conversational greeter" reference: a brand character sits above
 /// the fold, a two-line modern sans greeting anchors the page, and a
 /// glass-pebble pill input echoes the bottom nav bar's tuned material.
-/// CTA pins bottom. Anonymous Supabase session is already in place by
-/// the time this mounts (main.dart awaited signInAnonymously before
-/// runApp). Name persists to `users.display_name` via ProfileStore.save().
+/// CTA pins bottom. The anonymous Supabase session is normally in place
+/// by the time this mounts (main.dart establishes it before runApp), but a
+/// cold/offline launch can leave it pending — so ProfileStore.save()'s
+/// ApiClient ensures a session and retries once on a 401 instead of
+/// failing outright. Name persists to `users.display_name`.
 class OnboardingNameScreen extends StatefulWidget {
   const OnboardingNameScreen({super.key});
 
@@ -46,12 +49,11 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
       await ProfileScope.of(context).save(displayName: name);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.onboardingNameSaveError('$e'),
-          ),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.onboardingNameSaveError('$e'),
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
       setState(() => _saving = false);
       return;

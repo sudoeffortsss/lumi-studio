@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -28,6 +29,77 @@ class ApiClient {
   String? get _token =>
       Supabase.instance.client.auth.currentSession?.accessToken;
 
+  // Coalesced anonymous sign-in. Concurrent first-launch requests share
+  // ONE in-flight sign-in instead of each minting a separate anonymous
+  // user — that race is how the 2026-06-17 incident produced two
+  // users in the same session.
+  Future<void>? _signInInFlight;
+
+  Future<void> _ensureSignedIn() {
+    final auth = Supabase.instance.client.auth;
+    if (auth.currentSession != null) return Future<void>.value();
+    return _signInInFlight ??= () async {
+      try {
+        if (auth.currentSession == null) {
+          await auth.signInAnonymously();
+        }
+      } finally {
+        _signInInFlight = null;
+      }
+    }();
+  }
+
+  // Recover from a 401: refresh an expired/rotated token, or sign in if
+  // there's no session at all. Returns true if a live session now exists.
+  Future<bool> _recoverAuth() async {
+    final auth = Supabase.instance.client.auth;
+    try {
+      if (auth.currentSession == null) {
+        await _ensureSignedIn();
+      } else {
+        try {
+          await auth.refreshSession();
+        } catch (_) {
+          await auth.signInAnonymously();
+        }
+      }
+      return auth.currentSession != null;
+    } catch (e) {
+      debugPrint('[ApiClient] 401 auth recovery failed: $e');
+      return false;
+    }
+  }
+
+  // Sends a request with auth-readiness + one-shot 401 recovery. On a
+  // cold/offline launch signInAnonymously() in main.dart can fail or not
+  // yet have completed, leaving currentSession == null — every request
+  // then goes out tokenless and the backend returns 401 "Not
+  // authenticated". We ensure a session before the first attempt, and on
+  // a 401 we refresh/re-signin once and retry so the user never sees a
+  // raw apiException for a transient auth gap. Retrying a POST after a 401
+  // is safe: a 401 is raised before the handler runs, so the first
+  // attempt had no server-side effect. `send` rebuilds its headers each
+  // call, so the retry carries the fresh token.
+  Future<http.Response> _sendWithAuth(
+    Future<http.Response> Function() send,
+  ) async {
+    if (_token == null) {
+      try {
+        await _ensureSignedIn();
+      } catch (e) {
+        debugPrint('[ApiClient] pre-flight sign-in failed: $e');
+      }
+    }
+    var resp = await send();
+    if (resp.statusCode == 401) {
+      debugPrint('[ApiClient] 401 — recovering auth and retrying once');
+      if (await _recoverAuth()) {
+        resp = await send();
+      }
+    }
+    return resp;
+  }
+
   Map<String, String> _headers({bool json = false}) {
     final locale = localeProvider?.call();
     return {
@@ -47,25 +119,24 @@ class ApiClient {
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
   Future<Map<String, dynamic>> getJson(String path) async {
-    final resp = await http
-        .get(_uri(path), headers: _headers())
-        .timeout(_readTimeout);
+    final resp = await _sendWithAuth(
+      () => http.get(_uri(path), headers: _headers()).timeout(_readTimeout),
+    );
     return _decode(resp);
   }
 
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
-    final resp = await http.post(
-      _uri(path),
-      headers: _headers(json: true),
-      body: body == null ? null : json.encode(body),
+    final encoded = body == null ? null : json.encode(body);
+    final resp = await _sendWithAuth(
+      () => http.post(_uri(path), headers: _headers(json: true), body: encoded),
     );
     return _decode(resp);
   }
 
   Future<Map<String, dynamic>> deleteJson(String path) async {
-    final resp = await http
-        .delete(_uri(path), headers: _headers())
-        .timeout(_readTimeout);
+    final resp = await _sendWithAuth(
+      () => http.delete(_uri(path), headers: _headers()).timeout(_readTimeout),
+    );
     return _decode(resp);
   }
 

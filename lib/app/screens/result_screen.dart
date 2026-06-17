@@ -12,6 +12,7 @@ import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
@@ -118,13 +119,11 @@ class _ResultScreenState extends State<ResultScreen> {
     final repo = LookBundleScope.of(context);
     final primaryTemplateId = repo.primaryBundleFor(result.archetypeId)?.id;
     if (primaryTemplateId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.resultLibraryNotReady,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.resultLibraryNotReady,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
       return;
     }
@@ -182,13 +181,11 @@ class _ResultScreenState extends State<ResultScreen> {
         '${result.archetypeId} — repo loaded? '
         '${LookBundleScope.of(context).all.length} bundles in memory.',
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.resultLibraryNotReady,
-          ),
-          duration: const Duration(seconds: 3),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.resultLibraryNotReady,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
       return;
     }

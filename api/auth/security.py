@@ -33,7 +33,7 @@ class UserPayload(BaseModel):
     id: str
     email: str | None = None
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 # 1. 构造 JWKS 地址 (这是公钥的自动下载地址)
 # 格式通常是: https://<project>.supabase.co/auth/v1/.well-known/jwks.json
@@ -42,8 +42,24 @@ JWKS_URL = f"{settings.SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 # 2. 初始化客户端 (它会自动缓存公钥，不会每次都去下载，性能没问题)
 jwks_client = PyJWKClient(JWKS_URL)
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)) -> UserPayload:
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Security(security),
+) -> UserPayload:
+    # Explicit auth-failure logging (added 2026-06-17): every 401 prints a
+    # greppable `[Auth] 401 reason=…` line so the cause is visible in Cloud
+    # Run logs (PYTHONUNBUFFERED=1 in the Dockerfile flushes print). A
+    # MISSING Authorization header used to be rejected by
+    # HTTPBearer(auto_error=True) BEFORE this function ran — a silent 401
+    # with no reason. That was exactly the 2026-06-17 onboarding
+    # "apiException" storm: the client fired authenticated calls before
+    # signInAnonymously had established a session, so no bearer token was
+    # sent. auto_error=False lets us catch + log that case here too.
+    if credentials is None or not credentials.credentials:
+        print("[Auth] 401 reason=missing_token (no/empty Authorization header)")
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
     token = credentials.credentials
+    token_head = token[:10]
 
     try:
         # --- 核心变化：自动拿锁匙开锁 ---
@@ -62,11 +78,20 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
 
         user_id = payload.get("sub")
         if not user_id:
+            print(f"[Auth] 401 reason=missing_sub token={token_head}…")
             raise HTTPException(status_code=401, detail="Token missing sub")
 
         return UserPayload(id=user_id, email=payload.get("email"))
 
+    except jwt.ExpiredSignatureError as e:
+        print(f"[Auth] 401 reason=expired token={token_head}… err={e}")
+        raise HTTPException(status_code=401, detail="Invalid Authentication")
     except jwt.PyJWTError as e:
-        # 这里能捕获所有过期、签名错误、格式错误
-        print(f"Auth Error: {e}") # 方便调试
+        # Covers signature / format / audience errors AND a rotated or
+        # unknown `kid` (PyJWKClientError subclasses PyJWTError, so a
+        # JWKS-lookup miss lands here too). The type name disambiguates.
+        print(
+            f"[Auth] 401 reason=jwt_invalid token={token_head}… "
+            f"err={type(e).__name__}: {e}"
+        )
         raise HTTPException(status_code=401, detail="Invalid Authentication")

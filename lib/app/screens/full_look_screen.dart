@@ -20,6 +20,7 @@ import '../services/watermark.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/glass_chip.dart';
 import '../ui/image_pin_pool.dart';
@@ -593,10 +594,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       }
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.fullLookSaveFailed),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.fullLookSaveFailed,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
     } finally {
       _togglingFavorite = false;
@@ -615,7 +617,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // usable again after the sheet dismisses.
     if (_sharing) return;
     _sharing = true;
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final file = await DefaultCacheManager().getSingleFile(url);
       // Stamp the Lumi wordmark before the image leaves the app, so the
@@ -632,10 +633,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     } catch (e) {
       debugPrint('share failed: $e');
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.fullLookShareFailed),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.fullLookShareFailed,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
     } finally {
       _sharing = false;

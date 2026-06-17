@@ -14,6 +14,7 @@ import '../services/selfie_uploader.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
@@ -380,13 +381,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           '[onboarding-selfie] no primary bundle for '
           '${fresh.archetypeId} — bundles loaded: ${repo.all.length}',
         );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context)!.selfieErrorLibraryNotReady,
-            ),
-            duration: const Duration(seconds: 3),
-          ),
+        LumiNotifications.show(
+          context,
+          AppLocalizations.of(context)!.selfieErrorLibraryNotReady,
+          icon: Icons.error_outline_rounded,
+          tone: LumiCapsuleTone.error,
         );
         Navigator.of(context).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const MainShell()),

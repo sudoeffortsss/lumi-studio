@@ -11,6 +11,7 @@ import '../models/generation_job.dart';
 import '../state/generations_store.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glow_backdrop.dart';
+import '../ui/lumi_top_banner.dart';
 import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
@@ -326,10 +327,11 @@ class _CreationCellState extends State<_CreationCell> {
         '[Wardrobe] tap ignored: look bundles not ready '
         '(templateId=${widget.item.templateId}, archetypeId=${widget.item.archetypeId})',
       );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.wardrobeOpenError),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.wardrobeOpenError,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
       return;
     }
@@ -352,12 +354,11 @@ class _CreationCellState extends State<_CreationCell> {
       await store.toggleHistoryFavorite(widget.item.id);
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.wardrobeFavoriteSaveFailed,
-          ),
-        ),
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.wardrobeFavoriteSaveFailed,
+        icon: Icons.error_outline_rounded,
+        tone: LumiCapsuleTone.error,
       );
     } finally {
       _toggling = false;
@@ -402,10 +403,11 @@ class _CreationCellState extends State<_CreationCell> {
         await store.deleteGeneration(widget.item.id);
       } catch (_) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)!.wardrobeDeleteFailed),
-          ),
+        LumiNotifications.show(
+          context,
+          AppLocalizations.of(context)!.wardrobeDeleteFailed,
+          icon: Icons.error_outline_rounded,
+          tone: LumiCapsuleTone.error,
         );
       }
     } finally {
