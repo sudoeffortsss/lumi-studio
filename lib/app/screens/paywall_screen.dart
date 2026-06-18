@@ -295,10 +295,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
       } else if (result.isCancelled) {
         // Silent — Apple sheet was dismissed.
       } else {
+        // result.failureMessage is a dev detail (PlatformException text /
+        // "check RC dashboard") — log it, never show it. User gets the
+        // localized capsule.
+        debugPrint(
+          '[Paywall] purchase failed: reason=${result.failureReason} '
+          'detail=${result.failureMessage}',
+        );
         LumiNotifications.show(
           context,
-          result.failureMessage ??
-              AppLocalizations.of(context)!.paywallPurchaseFailed,
+          AppLocalizations.of(context)!.paywallPurchaseFailed,
           icon: Icons.error_outline_rounded,
           tone: LumiCapsuleTone.error,
         );
@@ -351,10 +357,11 @@ class _PaywallScreenState extends State<PaywallScreen> {
           icon: Icons.info_outline_rounded,
         );
       } else {
+        // result.errorMessage already logged above — show only the
+        // localized capsule, never the raw exception text.
         LumiNotifications.show(
           context,
-          result.errorMessage ??
-              AppLocalizations.of(context)!.paywallRestoreFailed,
+          AppLocalizations.of(context)!.paywallRestoreFailed,
           icon: Icons.error_outline_rounded,
           tone: LumiCapsuleTone.error,
           duration: const Duration(seconds: 4),

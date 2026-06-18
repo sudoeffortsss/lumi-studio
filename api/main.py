@@ -254,6 +254,51 @@ def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
+    # Idempotency: if this client_request_id already produced a generation
+    # for this user, return it WITHOUT re-generating or re-charging. Guards a
+    # replayed POST (network retry / proxy / re-tap) from double-charging —
+    # the client guards too; this is the server-side at-most-once guarantee.
+    if payload.client_request_id:
+        dup = (
+            db.table("generations")
+            .select("id, result_image_path, template_id, is_favorite")
+            .eq("user_id", user_id)
+            .eq("client_request_id", payload.client_request_id)
+            .maybe_single()
+            .execute()
+        )
+        dup_row = dup.data if dup else None
+        if dup_row and dup_row.get("result_image_path"):
+            print(
+                f"[Generate] idempotent replay user={user_id} "
+                f"client_request_id={payload.client_request_id} → "
+                f"returning existing generation {dup_row['id']} (no charge)"
+            )
+            signed = db.storage.from_("generations").create_signed_urls(
+                [dup_row["result_image_path"]], 60 * 60 * 24
+            )
+            recs = product_finder.get_products_for_template(
+                dup_row.get("template_id") or template_id
+            )
+            return res_models.GenerateResponse(
+                status="success",
+                signed_url=signed[0]["signedURL"] if signed else "",
+                storage_path=dup_row["result_image_path"],
+                generation_id=dup_row["id"],
+                is_favorite=dup_row.get("is_favorite", False),
+                recommendations=[
+                    res_models.ProductRecommendation(
+                        id=p.get("id") or "",
+                        name=p.get("name") or "",
+                        brand=p.get("brand"),
+                        image_url=p.get("image_url"),
+                        purchase_link=p.get("purchase_link"),
+                        category_tag=p.get("category_tag"),
+                    )
+                    for p in recs
+                ],
+            )
+
     # Entitlement gate: trial + subscribed + usage-cap + credit fallback.
     # BYPASS_CREDITS=true short-circuits ALL gating (dev/staging).
     # consumed_from captures which bucket will fund a successful gen;
@@ -336,10 +381,18 @@ def generate_image(
                     archetype_id_for_backfill = (
                         (tpl_arch_res.data or {}).get("archetype_id")
                     )
+                backfill: dict = {}
                 if archetype_id_for_backfill:
-                    db.table("generations").update({
-                        "archetype_id": archetype_id_for_backfill,
-                    }).eq("id", gen_id).execute()
+                    backfill["archetype_id"] = archetype_id_for_backfill
+                # Stamp the idempotency key on the row so a future replay of
+                # the same client_request_id is deduped (above) without a
+                # re-charge.
+                if payload.client_request_id:
+                    backfill["client_request_id"] = payload.client_request_id
+                if backfill:
+                    db.table("generations").update(backfill).eq(
+                        "id", gen_id
+                    ).execute()
                 row = (
                     db.table("generations")
                     .select("is_favorite")

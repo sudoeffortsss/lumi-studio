@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_localizations.dart';
 import '../models/generation_job.dart';
 import '../screens/full_look_screen.dart';
+import '../state/connectivity_notifier.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import 'tokens.dart';
@@ -326,7 +327,12 @@ class LumiNotifications {
 /// prior `GenerationBanner` semantics.
 class GlobalAppBanner extends StatelessWidget {
   final Widget child;
-  const GlobalAppBanner({super.key, required this.child});
+  final ConnectivityNotifier connectivity;
+  const GlobalAppBanner({
+    super.key,
+    required this.child,
+    required this.connectivity,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -355,9 +361,9 @@ class GlobalAppBanner extends StatelessWidget {
           top: MediaQuery.of(context).padding.top + 8,
           left: 12,
           right: 12,
-          child: const SafeArea(
+          child: SafeArea(
             bottom: false,
-            child: Center(child: _BannerSlot()),
+            child: Center(child: _BannerSlot(connectivity: connectivity)),
           ),
         ),
       ],
@@ -376,11 +382,20 @@ class GlobalAppBanner extends StatelessWidget {
 /// Returns `SizedBox.shrink()` when no banner applies, so the Stack's
 /// children count stays constant across all states.
 class _BannerSlot extends StatelessWidget {
-  const _BannerSlot();
+  const _BannerSlot({required this.connectivity});
+
+  final ConnectivityNotifier connectivity;
 
   @override
   Widget build(BuildContext context) {
-    return _resolveBanner(context) ?? const SizedBox.shrink();
+    // Rebuild this leaf (only) on connectivity changes too, so the offline
+    // banner appears/clears live. Stays in the leaf to preserve the
+    // Navigator-race avoidance documented on GlobalAppBanner.build.
+    return ListenableBuilder(
+      listenable: connectivity,
+      builder: (context, _) =>
+          _resolveBanner(context) ?? const SizedBox.shrink(),
+    );
   }
 
   /// Returns the LumiCapsule to render, or null if no banner applies.
@@ -394,6 +409,18 @@ class _BannerSlot extends StatelessWidget {
   Widget? _resolveBanner(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     if (l10n == null) return null;
+
+    // Priority 0: offline. Persistent (non-auto-dismiss) so the user knows
+    // writes (e.g. their quiz result) are deferred until reconnect — the
+    // same feedback the delete-account flow gives. Clears automatically on
+    // reconnect, when the outbox also flushes (ConnectivityNotifier).
+    if (!connectivity.isOnline) {
+      return LumiCapsule(
+        icon: Icons.cloud_off_rounded,
+        message: l10n.offlineBanner,
+        tone: LumiCapsuleTone.error,
+      );
+    }
 
     // Priority 1: generation in flight / recent result.
     final generationsStore = GenerationsScope.of(context);

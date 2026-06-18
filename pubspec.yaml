@@ -32,6 +32,7 @@ dependencies:
   path_provider: ^2.1.0
   gal: ^2.3.0
   material_symbols_icons: ^4.2928.1
+  connectivity_plus: ^6.1.0
   # RevenueCat — subscription + IAP management. iOS 13+, Android SDK 21+.
   # Wired 2026-05-03 for V1 paywall ($9.99/mo + $59.99/yr + 7d/10gen trial).
   # See lib/app/data/subscription_manager.dart for the wrapper, and

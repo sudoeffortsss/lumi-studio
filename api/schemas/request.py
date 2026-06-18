@@ -31,6 +31,13 @@ class GenerateRequest(BaseModel):
         description="Direct template id (e.g. 'editorial_burgundy_v1'). "
                     "Takes priority over archetype_id for prompt resolution.",
     )
+    client_request_id: str | None = Field(
+        None,
+        description="Client-generated idempotency key. If a generation for "
+                    "this (user, client_request_id) already exists, the "
+                    "backend returns it WITHOUT re-generating or re-charging "
+                    "— guards a replayed POST from double-charging.",
+    )
 
 
 # --- 2. Redeem referral code ---

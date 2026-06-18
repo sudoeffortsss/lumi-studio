@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/api_client.dart';
@@ -409,6 +410,29 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
+  /// Store-boundary backstop against a double charge: a re-tap or
+  /// cross-screen re-entry for the SAME template while a job is already
+  /// running would fire a second /api/generate = a second credit/trial
+  /// charge (the backend has no idempotency key). Per-screen UI booleans
+  /// are the first line; this makes the store self-protecting regardless.
+  bool _isDuplicateInFlight(String templateId) {
+    final job = _current;
+    if (job != null && job.isInFlight && job.templateId == templateId) {
+      debugPrint(
+        '[Generations] in-flight guard: $templateId already generating — '
+        'ignoring duplicate start',
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /// Per-attempt idempotency key for /api/generate. Stable for the lifetime
+  /// of one POST (so a transport re-send dedups server-side), unique across
+  /// distinct attempts. Scoped per user by the backend's unique index.
+  String _newClientRequestId(String templateId) =>
+      '$templateId-${DateTime.now().microsecondsSinceEpoch}';
+
   /// Reuse-existing-selfie path: the user's stored upload path is fed
   /// straight to `/api/generate`, no fresh upload step. Used by the
   /// "Use my saved selfie" affordance on the Gallery try-on screen
@@ -418,6 +442,7 @@ class GenerationsStore extends ChangeNotifier {
     String? archetypeId,
     required String userImagePath,
   }) async {
+    if (_isDuplicateInFlight(templateId)) return;
     prefetchProductsForTemplate(templateId);
     final job = GenerationJob(
       templateId: templateId,
@@ -436,6 +461,9 @@ class GenerationsStore extends ChangeNotifier {
           'user_image_path': userImagePath,
           'template_id': templateId,
           if (archetypeId != null) 'archetype_id': archetypeId,
+          // Idempotency key — backend returns the existing generation (no
+          // re-charge) if this request is ever replayed.
+          'client_request_id': _newClientRequestId(templateId),
         },
       );
       job.signedUrl = body['signed_url'] as String?;
@@ -465,6 +493,10 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('🔥 generation failed: $e');
       debugPrint('$st');
       job.status = GenerationStatus.failed;
+      // DEV-ONLY: raw exception text for diagnostics. NEVER bind this to a
+      // user-facing Text — it's an untranslated stack-y string. The UI
+      // shows generic failure copy; PaywallScreen routing keys off
+      // `paywallReason` set just below.
       job.errorMessage = e.toString();
       _annotatePaywallReason(job, e);
       notifyListeners();
@@ -500,6 +532,7 @@ class GenerationsStore extends ChangeNotifier {
     String? archetypeId,
     required File selfie,
   }) async {
+    if (_isDuplicateInFlight(templateId)) return;
     prefetchProductsForTemplate(templateId);
     final job = GenerationJob(
       templateId: templateId,
@@ -527,6 +560,8 @@ class GenerationsStore extends ChangeNotifier {
           'user_image_path': path,
           'template_id': templateId,
           if (archetypeId != null) 'archetype_id': archetypeId,
+          // Idempotency key — see startGenerationFromPath.
+          'client_request_id': _newClientRequestId(templateId),
         },
       );
       job.signedUrl = body['signed_url'] as String?;
@@ -556,6 +591,10 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('🔥 generation failed at status=${job.status.name}: $e');
       debugPrint('$st');
       job.status = GenerationStatus.failed;
+      // DEV-ONLY: raw exception text for diagnostics. NEVER bind this to a
+      // user-facing Text — it's an untranslated stack-y string. The UI
+      // shows generic failure copy; PaywallScreen routing keys off
+      // `paywallReason` set just below.
       job.errorMessage = e.toString();
       _annotatePaywallReason(job, e);
       notifyListeners();
@@ -636,10 +675,28 @@ class GenerationsStore extends ChangeNotifier {
   /// in the finally below.
   bool _historyLoading = false;
 
+  /// Set when [loadHistory] aborts on a transient network failure. Lets
+  /// the UI tell "genuinely no creations yet" (loaded + clear) apart from
+  /// "couldn't reach the server" (a retry can re-fetch). Cleared on the
+  /// next successful fetch. Without this, a network blip on a returning
+  /// user with a full wardrobe flips to the populated-but-empty state and
+  /// renders "no creations yet" over real history.
+  bool _historyLoadError = false;
+  bool get historyLoadError => _historyLoadError;
+
+  /// True only when a fetch genuinely succeeded with zero rows — i.e.
+  /// safe to present the empty state. A transient network failure does
+  /// NOT count, so callers don't paint "no creations yet" on a blip.
+  bool get historyIsEmpty =>
+      _historyLoaded && !_historyLoadError && _history.isEmpty;
+
   /// Pull the user's full generation history from the backend. Replaces
   /// any previous in-memory list. Idempotent; safe to call repeatedly
   /// (e.g. on Profile pull-to-refresh, or thumb errorBuilder retry).
-  /// Failures are logged + swallowed — UI just shows the empty state.
+  /// Transient network failures are logged + swallowed but flagged via
+  /// [_historyLoadError] so the UI keeps any prior data instead of
+  /// flipping to the loaded-empty state; a genuine empty success still
+  /// shows empty.
   Future<void> loadHistory() async {
     if (_historyLoading) return;
     _historyLoading = true;
@@ -652,11 +709,31 @@ class GenerationsStore extends ChangeNotifier {
         ..clear()
         ..addAll(list.map(GenerationItem.fromJson));
       _historyLoaded = true;
+      _historyLoadError = false;
       notifyListeners();
       unawaited(_persistHistoryCache());
+    } on TimeoutException catch (e) {
+      // Transient — keep prior data, don't present loaded-empty state.
+      debugPrint('history GET timed out: $e — keeping prior data');
+      _historyLoadError = true;
+      notifyListeners();
+    } on SocketException catch (e) {
+      // Transient — keep prior data, don't present loaded-empty state.
+      debugPrint('history GET socket error: $e — keeping prior data');
+      _historyLoadError = true;
+      notifyListeners();
+    } on http.ClientException catch (e) {
+      // Transient — keep prior data, don't present loaded-empty state.
+      debugPrint('history GET client error: $e — keeping prior data');
+      _historyLoadError = true;
+      notifyListeners();
     } catch (e) {
+      // Non-transient (auth/RLS/4xx/parse) — a definitive answer from
+      // the backend, so mark loaded; if `_history` is empty the empty
+      // state is correct here.
       debugPrint('history GET failed: $e');
-      _historyLoaded = true; // mark loaded even on failure → empty state
+      _historyLoaded = true;
+      _historyLoadError = false;
       notifyListeners();
     } finally {
       _historyLoading = false;

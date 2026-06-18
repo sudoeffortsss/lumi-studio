@@ -11,10 +11,20 @@ import 'package:flutter/material.dart';
 /// on every launch. The package keeps decoded bytes in a SQLite-backed
 /// on-disk cache that survives app kill and OS memory pressure.
 ///
+/// Bounded retry-epoch (2026-06-18): CachedNetworkImage's errorWidget does
+/// NOT re-attempt on its own, so a transient fetch failure (flaky network —
+/// e.g. a fresh `--profile` build re-downloading all 10 template images at
+/// once over a jittery connection) used to leave a PERMANENTLY blank cream
+/// tile. That surfaced as "gilda/petal/rouge disappeared from the gallery"
+/// — whichever images lost the fetch race, not anything special about them.
+/// We now recreate the widget (new ValueKey) after a short backoff to force
+/// a fresh fetch, up to [_maxRetries]. The disk cache stays keyed by URL,
+/// so successful fetches still persist across sessions.
+///
 /// The remaining `Image.asset` fallback is dead-defensive for any stray
 /// callers passing a non-URL string; will short-circuit to the cream
 /// fallback at runtime since `assets/looks/` is no longer registered.
-class SmartLookImage extends StatelessWidget {
+class SmartLookImage extends StatefulWidget {
   const SmartLookImage(
     this.path, {
     super.key,
@@ -47,34 +57,76 @@ class SmartLookImage extends StatelessWidget {
   final int? memCacheWidth;
   final int? memCacheHeight;
 
+  @override
+  State<SmartLookImage> createState() => _SmartLookImageState();
+}
+
+class _SmartLookImageState extends State<SmartLookImage> {
   static const Color _fallbackCream = Color(0xFFEFE9E0);
+  static const int _maxRetries = 2; // 3 fetch attempts total
+
+  int _epoch = 0;
+  int _retries = 0;
+  bool _retryScheduled = false;
 
   bool get _isRemote =>
-      path.startsWith('http://') || path.startsWith('https://');
+      widget.path.startsWith('http://') || widget.path.startsWith('https://');
+
+  @override
+  void didUpdateWidget(SmartLookImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Tile recycled for a different image (GridView.builder reuse) — reset
+    // the retry state so the new URL starts fresh.
+    if (oldWidget.path != widget.path) {
+      _epoch = 0;
+      _retries = 0;
+      _retryScheduled = false;
+    }
+  }
+
+  void _scheduleRetry() {
+    if (_retries >= _maxRetries || _retryScheduled) return;
+    _retryScheduled = true;
+    final attempt = _retries + 1;
+    Future<void>.delayed(Duration(milliseconds: 400 * attempt), () {
+      if (!mounted) return;
+      setState(() {
+        _retries = attempt;
+        _epoch++; // bumps the ValueKey → CachedNetworkImage re-fetches
+        _retryScheduled = false;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (path.isEmpty) {
+    if (widget.path.isEmpty) {
       return const ColoredBox(color: _fallbackCream);
     }
     if (_isRemote) {
       return CachedNetworkImage(
-        imageUrl: path,
-        fit: fit,
-        alignment: alignment,
-        fadeInDuration: fadeInDuration,
-        memCacheWidth: memCacheWidth,
-        memCacheHeight: memCacheHeight,
+        // New key per epoch forces a fresh fetch attempt on retry. The
+        // disk cacheKey defaults to imageUrl, so successes persist.
+        key: ValueKey('${widget.path}@$_epoch'),
+        imageUrl: widget.path,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        fadeInDuration: widget.fadeInDuration,
+        memCacheWidth: widget.memCacheWidth,
+        memCacheHeight: widget.memCacheHeight,
         placeholder: (_, _) => const ColoredBox(color: _fallbackCream),
-        errorWidget: (_, _, _) => const ColoredBox(color: _fallbackCream),
+        errorWidget: (_, _, _) {
+          _scheduleRetry();
+          return const ColoredBox(color: _fallbackCream);
+        },
       );
     }
     return Image.asset(
-      path,
-      fit: fit,
-      alignment: alignment,
-      cacheWidth: memCacheWidth,
-      cacheHeight: memCacheHeight,
+      widget.path,
+      fit: widget.fit,
+      alignment: widget.alignment,
+      cacheWidth: widget.memCacheWidth,
+      cacheHeight: widget.memCacheHeight,
       errorBuilder: (_, _, _) => const ColoredBox(color: _fallbackCream),
     );
   }

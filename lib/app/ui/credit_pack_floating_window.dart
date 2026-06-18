@@ -179,8 +179,10 @@ class CreditPackFloatingWindow {
     //     it; need to fix it on the ASC side (often: edit + re-save
     //     a localization to force Apple to re-process the product).
     try {
-      final directProducts =
-          await Purchases.getProducts(_orderedProductIds);
+      // Bounded so this debug-only probe can never extend the tap stall
+      // on a flaky network (it has no UI; pure diagnostics).
+      final directProducts = await Purchases.getProducts(_orderedProductIds)
+          .timeout(const Duration(seconds: 8), onTimeout: () => const []);
       debugPrint(
         '[PAYG][direct] requested=${_orderedProductIds.length} '
         'returned=${directProducts.length}',
@@ -529,11 +531,31 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
         case CreditPackPurchaseOutcomeKind.failure:
           // Stay in dialog with error message visible. Reset
           // _purchasing so back chip / retry are usable again.
+          // outcome.errorMessage is a dev detail (logged above) — show the
+          // localized copy, never the raw exception.
           setState(() {
             _purchasing = false;
-            _errorMessage = outcome.errorMessage ??
-                (l10n?.creditPackPurchaseError ?? 'Purchase failed');
+            _errorMessage = l10n?.creditPackPurchaseError ?? 'Purchase failed';
           });
+          return;
+        case CreditPackPurchaseOutcomeKind.serverProcessing:
+          // Apple charged but our backend hasn't confirmed yet — NOT a
+          // failure. Close the dialog and reassure via a primary capsule
+          // (error-red inline copy or the word "failed" would invite a
+          // double purchase). Credits land via webhook reconcile / refresh.
+          // Popping with the outcome is safe: the only kind== caller
+          // (TryOnSelfieScreen) treats non-success as a silent return, so
+          // it won't push the viewfinder on an unconfirmed credit.
+          navigator.pop(outcome);
+          if (l10n != null) {
+            LumiNotifications.show(
+              context,
+              l10n.creditPackServerProcessing,
+              tone: LumiCapsuleTone.primary,
+              icon: Icons.hourglass_top_rounded,
+              duration: const Duration(seconds: 4),
+            );
+          }
           return;
       }
     } finally {

@@ -20,6 +20,7 @@ import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pill_button.dart';
+import '../ui/smart_product_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 import 'onboarding_name_screen.dart';
@@ -1015,24 +1016,20 @@ class _ProductCardState extends State<_ProductCard> {
                     children: [
                       Container(color: Colors.white.withValues(alpha: 0.92)),
                       if (item.imageUrl != null && item.imageUrl!.isNotEmpty)
-                        Image.network(
-                          item.imageUrl!,
+                        SmartProductImage(
+                          item.imageUrl,
+                          // Stable cache key = the immutable product id, not
+                          // the (possibly token-bearing) URL. Shared retry
+                          // lives in SmartProductImage.
+                          cacheKey: item.id,
                           fit: BoxFit.contain,
-                          gaplessPlayback: true,
-                          frameBuilder: fadeInImageFrame,
-                          errorBuilder: (_, err, _) {
-                            debugPrint(
-                              'img ERROR ${item.id} '
-                              'url=${item.imageUrl} err=$err',
-                            );
-                            return Center(
-                              child: Icon(
-                                Icons.broken_image_outlined,
-                                size: 28,
-                                color: brand.inkSoft.withValues(alpha: 0.4),
-                              ),
-                            );
-                          },
+                          errorFallback: Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              size: 28,
+                              color: brand.inkSoft.withValues(alpha: 0.4),
+                            ),
+                          ),
                         ),
                     ],
                   ),

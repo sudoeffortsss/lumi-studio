@@ -302,11 +302,11 @@ abstract class AppLocalizations {
   /// **'Restore failed'**
   String get paywallRestoreFailed;
 
-  /// Snackbar shown when ProfileStore.save() throws while persisting the display name. The error string is the underlying exception message — UX nicety, not user-actionable.
+  /// Top capsule shown when saving the display name fails (usually a connection drop, e.g. airplane mode). Matches the deleteAccountFailed / *LoadError 'Check your connection and try again.' phrasing. No exception placeholder — the raw error is dev-only (debugPrint).
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t save your name: {error}'**
-  String onboardingNameSaveError(String error);
+  /// **'Couldn\'t save your name. Check your connection and try again.'**
+  String get onboardingNameSaveError;
 
   /// First part of the conversational greeting on the Name screen. Followed by the brand name 'Lumi' (rendered in accent color, NOT localized) and the suffix punctuation. Keep the trailing space.
   ///
@@ -757,6 +757,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Purchase failed. Try again.'**
   String get creditPackPurchaseError;
+
+  /// Shown when Apple confirmed the credit-pack charge but our backend hasn't recorded it yet (transient). Reassures the user it succeeded; credits land via the server reconcile. Must NOT say 'failed' — that would invite a double purchase.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase complete — your credits will appear in a moment.'**
+  String get creditPackServerProcessing;
+
+  /// Persistent top banner shown while the device is offline. Reassures the user that queued writes (e.g. the quiz result) will sync on reconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection — your changes will sync when you\'re back online.'**
+  String get offlineBanner;
 
   /// Profile screen membership pill rendered under the user's greeting for active subscribers. Brand wordmark — NOT translated in any locale (kept 'Lumi Queen' even in es), same policy as paywallLumiQueenLabel.
   ///

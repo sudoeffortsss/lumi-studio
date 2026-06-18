@@ -48,10 +48,11 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
     try {
       await ProfileScope.of(context).save(displayName: name);
     } catch (e) {
+      debugPrint('[Onboarding] name save failed: $e');
       if (!mounted) return;
       LumiNotifications.show(
         context,
-        AppLocalizations.of(context)!.onboardingNameSaveError('$e'),
+        AppLocalizations.of(context)!.onboardingNameSaveError,
         icon: Icons.error_outline_rounded,
         tone: LumiCapsuleTone.error,
       );

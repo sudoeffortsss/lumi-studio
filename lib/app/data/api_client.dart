@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
@@ -25,6 +26,10 @@ class ApiClient {
   final String Function()? localeProvider;
 
   static const Duration _readTimeout = Duration(seconds: 10);
+  // Writes — especially POST /api/generate, a synchronous Gemini
+  // round-trip — need a far higher ceiling than reads.
+  static const Duration _writeTimeout = Duration(seconds: 90);
+  static const int _maxTries = 3;
 
   String? get _token =>
       Supabase.instance.client.auth.currentSession?.accessToken;
@@ -50,39 +55,51 @@ class ApiClient {
   }
 
   // Recover from a 401: refresh an expired/rotated token, or sign in if
-  // there's no session at all. Returns true if a live session now exists.
+  // there's no session at all. Bounded internal retry so a network blip on
+  // the recovery call itself doesn't strand the user. Returns true if a
+  // live session now exists.
   Future<bool> _recoverAuth() async {
     final auth = Supabase.instance.client.auth;
-    try {
-      if (auth.currentSession == null) {
-        await _ensureSignedIn();
-      } else {
-        try {
-          await auth.refreshSession();
-        } catch (_) {
-          await auth.signInAnonymously();
+    for (var attempt = 1; attempt <= 2; attempt++) {
+      try {
+        if (auth.currentSession == null) {
+          await _ensureSignedIn();
+        } else {
+          try {
+            await auth.refreshSession();
+          } catch (_) {
+            await auth.signInAnonymously();
+          }
+        }
+        if (auth.currentSession != null) return true;
+      } catch (e) {
+        debugPrint('[ApiClient] auth recovery attempt $attempt failed: $e');
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
         }
       }
-      return auth.currentSession != null;
-    } catch (e) {
-      debugPrint('[ApiClient] 401 auth recovery failed: $e');
-      return false;
     }
+    return auth.currentSession != null;
   }
 
-  // Sends a request with auth-readiness + one-shot 401 recovery. On a
-  // cold/offline launch signInAnonymously() in main.dart can fail or not
-  // yet have completed, leaving currentSession == null — every request
-  // then goes out tokenless and the backend returns 401 "Not
-  // authenticated". We ensure a session before the first attempt, and on
-  // a 401 we refresh/re-signin once and retry so the user never sees a
-  // raw apiException for a transient auth gap. Retrying a POST after a 401
-  // is safe: a 401 is raised before the handler runs, so the first
-  // attempt had no server-side effect. `send` rebuilds its headers each
-  // call, so the retry carries the fresh token.
+  // Sends a request with auth-readiness, one-shot 401 recovery, AND a
+  // bounded retry for transient network failures:
+  //   1. Ensure a session before the first attempt — a cold/offline launch
+  //      can leave currentSession == null, so every call would otherwise go
+  //      out tokenless and the backend returns 401 "Not authenticated".
+  //   2. On 401, refresh/re-signin once and retry (auth was rejected before
+  //      the handler ran — no server-side effect, so retrying is safe).
+  //   3. On a transient network failure, retry with short backoff —
+  //      connection-class errors (SocketException / ClientException) for ANY
+  //      method (nothing reached the server), but timeouts / 5xx only for
+  //      `idempotent` calls. A POST timeout is ambiguous (the request may
+  //      have already taken effect server-side, e.g. /api/generate consumed
+  //      a credit) — we must never auto-duplicate it.
+  // `send` rebuilds its headers each call, so a retry carries a fresh token.
   Future<http.Response> _sendWithAuth(
-    Future<http.Response> Function() send,
-  ) async {
+    Future<http.Response> Function() send, {
+    bool idempotent = false,
+  }) async {
     if (_token == null) {
       try {
         await _ensureSignedIn();
@@ -90,14 +107,36 @@ class ApiClient {
         debugPrint('[ApiClient] pre-flight sign-in failed: $e');
       }
     }
-    var resp = await send();
-    if (resp.statusCode == 401) {
-      debugPrint('[ApiClient] 401 — recovering auth and retrying once');
-      if (await _recoverAuth()) {
+    var recovered = false;
+    for (var attempt = 1; ; attempt++) {
+      http.Response resp;
+      try {
         resp = await send();
+      } on Exception catch (e) {
+        final connectionError =
+            e is SocketException || e is http.ClientException;
+        final timeout = e is TimeoutException;
+        final retryable = connectionError || (timeout && idempotent);
+        if (retryable && attempt < _maxTries) {
+          debugPrint('[ApiClient] transient ${e.runtimeType} — retry $attempt');
+          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+          continue;
+        }
+        rethrow;
       }
+      if (resp.statusCode == 401 && !recovered) {
+        recovered = true;
+        debugPrint('[ApiClient] 401 — recovering auth and retrying once');
+        if (await _recoverAuth()) continue;
+        return resp;
+      }
+      if (resp.statusCode >= 500 && idempotent && attempt < _maxTries) {
+        debugPrint('[ApiClient] HTTP ${resp.statusCode} — retry $attempt');
+        await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+        continue;
+      }
+      return resp;
     }
-    return resp;
   }
 
   Map<String, String> _headers({bool json = false}) {
@@ -121,6 +160,7 @@ class ApiClient {
   Future<Map<String, dynamic>> getJson(String path) async {
     final resp = await _sendWithAuth(
       () => http.get(_uri(path), headers: _headers()).timeout(_readTimeout),
+      idempotent: true,
     );
     return _decode(resp);
   }
@@ -128,7 +168,9 @@ class ApiClient {
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
     final encoded = body == null ? null : json.encode(body);
     final resp = await _sendWithAuth(
-      () => http.post(_uri(path), headers: _headers(json: true), body: encoded),
+      () => http
+          .post(_uri(path), headers: _headers(json: true), body: encoded)
+          .timeout(_writeTimeout),
     );
     return _decode(resp);
   }
@@ -136,6 +178,7 @@ class ApiClient {
   Future<Map<String, dynamic>> deleteJson(String path) async {
     final resp = await _sendWithAuth(
       () => http.delete(_uri(path), headers: _headers()).timeout(_readTimeout),
+      idempotent: true,
     );
     return _decode(resp);
   }

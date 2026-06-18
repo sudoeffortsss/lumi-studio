@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../models/persona_result.dart';
@@ -23,20 +26,82 @@ class ResultsStore extends ChangeNotifier {
   Future<void> add(PersonaResult r) async {
     _results.insert(0, r);
     notifyListeners();
+    final payload = {
+      'archetype_id': r.archetypeId,
+      'presence': r.presence,
+      'softness': r.softness,
+      'refinement': r.refinement,
+      'taken_at': r.takenAt.toUtc().toIso8601String(),
+    };
+    // Persist to a disk outbox BEFORE the POST so the canonical PSR result
+    // survives a network drop / app kill. The quiz result is the core
+    // onboarding artifact and the caller fire-and-forgets (then navigates
+    // straight to ResultScreen), so without this a first-run user on flaky
+    // data could finish the quiz, see their persona, and have the result
+    // silently never reach the backend. flushPending() drains it at boot.
+    await _enqueuePending(payload);
     try {
-      await _api.postJson(
-        '/api/quiz-results',
-        body: {
-          'archetype_id': r.archetypeId,
-          'presence': r.presence,
-          'softness': r.softness,
-          'refinement': r.refinement,
-          'taken_at': r.takenAt.toUtc().toIso8601String(),
-        },
-      );
+      await _api.postJson('/api/quiz-results', body: payload);
+      await _removePending(payload);
     } catch (e) {
-      debugPrint('quiz-results POST failed: $e');
+      debugPrint('quiz-results POST failed — kept in offline outbox: $e');
     }
+  }
+
+  // ── Offline outbox for the canonical quiz result ──────────────────
+  // Disk-backed (SharedPreferences) so a failed write survives app kill
+  // and is re-sent on the next connected boot. Note: a timeout AFTER a
+  // server-side success would re-send and could create a duplicate row;
+  // a benign duplicate is strictly preferable to losing the user's
+  // persona result (backend dedup on a client id would close that edge).
+  static const String _pendingKey = 'pending_quiz_results';
+
+  Future<void> _enqueuePending(Map<String, dynamic> payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_pendingKey) ?? <String>[];
+      list.add(jsonEncode(payload));
+      await prefs.setStringList(_pendingKey, list);
+    } catch (e) {
+      debugPrint('quiz-results outbox enqueue failed: $e');
+    }
+  }
+
+  Future<void> _removePending(Map<String, dynamic> payload) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_pendingKey) ?? <String>[];
+      list.remove(jsonEncode(payload));
+      await prefs.setStringList(_pendingKey, list);
+    } catch (e) {
+      debugPrint('quiz-results outbox remove failed: $e');
+    }
+  }
+
+  /// Re-POST any quiz result that never reached the backend (offline at
+  /// submit time). Safe to call every boot — a successful re-POST clears
+  /// it, persistent failure leaves it queued. Call BEFORE [load] so a
+  /// drained result is included in the refresh.
+  Future<void> flushPending() async {
+    final SharedPreferences prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      return;
+    }
+    final raw = prefs.getStringList(_pendingKey) ?? <String>[];
+    if (raw.isEmpty) return;
+    final remaining = <String>[];
+    for (final item in raw) {
+      try {
+        final payload = jsonDecode(item) as Map<String, dynamic>;
+        await _api.postJson('/api/quiz-results', body: payload);
+      } catch (e) {
+        debugPrint('quiz-results outbox flush failed — still queued: $e');
+        remaining.add(item);
+      }
+    }
+    await prefs.setStringList(_pendingKey, remaining);
   }
 
   /// Pull history from the backend into memory. Call once at app boot

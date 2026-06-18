@@ -147,13 +147,23 @@ class SubscriptionManager extends ChangeNotifier {
       }
     }
 
-    // Pull initial state. Wrapped — a failure here just leaves
-    // `isPro` at false until the first listener tick.
-    try {
-      final info = await Purchases.getCustomerInfo();
-      _onCustomerInfoUpdate(info);
-    } catch (e) {
-      debugPrint('SubscriptionManager.getCustomerInfo failed: $e');
+    // Pull initial state with a bounded retry — a transient RC network
+    // blip at boot must not strand a paying user as isPro=false until the
+    // listener's next tick (RC's 5-min CustomerInfo TTL or a foreground
+    // refresh).
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final info = await Purchases.getCustomerInfo();
+        _onCustomerInfoUpdate(info);
+        break;
+      } catch (e) {
+        debugPrint(
+          'SubscriptionManager.getCustomerInfo attempt $attempt failed: $e',
+        );
+        if (attempt < 3) {
+          await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+        }
+      }
     }
   }
 
@@ -170,7 +180,12 @@ class SubscriptionManager extends ChangeNotifier {
   Future<Offerings?> loadOfferings() async {
     if (!_configured) return null;
     try {
-      final offerings = await Purchases.getOfferings();
+      // Bounded timeout so a flaky-network getOfferings can't hang a
+      // synchronous caller (the credit-pack window awaits this inside a
+      // tap gate with no spinner — an unbounded hang froze the tap).
+      // Every caller (paywall + credit-pack) inherits this ceiling.
+      final offerings =
+          await Purchases.getOfferings().timeout(const Duration(seconds: 15));
       _offerings = offerings;
       notifyListeners();
       return offerings;

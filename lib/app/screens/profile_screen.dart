@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -853,22 +855,45 @@ class _IdentityBlockState extends State<_IdentityBlock> {
     if (_signing) return;
     _signing = true;
     try {
-      final url = await Supabase.instance.client.storage
-          .from('user_uploads')
-          .createSignedUrl(path, _signTtlSeconds);
+      // Bounded transient-retry: the sign call is a network round-trip,
+      // so a blip (timeout / dropped socket / client error) shouldn't
+      // immediately fall back to the mascot. 3 tries total with short
+      // backoff. Storage/RLS/auth/4xx failures are NOT transient — let
+      // them propagate to the catch below on the first throw.
+      String? url;
+      for (var attempt = 0; ; attempt++) {
+        try {
+          url = await Supabase.instance.client.storage
+              .from('user_uploads')
+              .createSignedUrl(path, _signTtlSeconds);
+          break;
+        } on TimeoutException catch (_) {
+          if (attempt >= _maxRetries) rethrow;
+        } on SocketException catch (_) {
+          if (attempt >= _maxRetries) rethrow;
+        } on http.ClientException catch (_) {
+          if (attempt >= _maxRetries) rethrow;
+        }
+        await Future<void>.delayed(
+          Duration(milliseconds: 300 * (attempt + 1)),
+        );
+      }
+      // The loop only breaks on a successful (non-null) sign or rethrows
+      // past the cap, so `url` is already promoted to non-null here.
+      final signedUrl = url;
       if (!mounted || _signedForPath != path) return;
-      setState(() => _signedUrl = url);
+      setState(() => _signedUrl = signedUrl);
       // Re-pin against the freshly-signed URL. PaintingBinding's
       // imageCache keys by URL, so a re-signed token is a new entry
       // — the previous pin auto-detaches inside `pin()`.
-      _avatarPin.pin(url);
+      _avatarPin.pin(signedUrl);
       // Persist the fresh URL + path so the next cold start hydrates
       // `_signedUrl` via `cachedAvatarUrlFor` on first frame, skipping
       // the mascot-flash gap. Fire-and-forget — failure here only
       // means next cold start shows the flash once.
       if (context.mounted) {
         unawaited(
-          ProfileScope.of(context).setCachedAvatarUrl(url, forPath: path),
+          ProfileScope.of(context).setCachedAvatarUrl(signedUrl, forPath: path),
         );
       }
     } catch (e) {

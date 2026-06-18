@@ -39,7 +39,7 @@
   "paywallNoPriorSubscription": "No se encontró una suscripción previa en este Apple ID.",
   "paywallRestoreFailed": "No se pudo restaurar",
 
-  "onboardingNameSaveError": "No se pudo guardar tu nombre: {error}",
+  "onboardingNameSaveError": "No se pudo guardar tu nombre. Revisa tu conexión e inténtalo de nuevo.",
   "onboardingNameGreetingPrefix": "Hola, soy ",
   "onboardingNameGreetingSuffix": ".",
   "onboardingNameQuestion": "¿Cómo te llamamos?",
@@ -132,6 +132,8 @@
   "creditPackPurchaseSuccess": "{count} créditos añadidos",
   "creditPackPurchaseSuccessGeneric": "Créditos añadidos",
   "creditPackPurchaseError": "Compra fallida. Inténtalo de nuevo.",
+  "creditPackServerProcessing": "Compra completada: tus créditos aparecerán en un momento.",
+  "offlineBanner": "Sin conexión: tus cambios se sincronizarán cuando vuelvas a estar en línea.",
   "profileLumiQueenBadge": "Lumi Queen",
   "profileCreditBalance": "{count} Queen Looks disponibles",
   "capUpgradePromptWeekly": "¿Te encanta Lumi? Obtén más con Mensual o Anual",

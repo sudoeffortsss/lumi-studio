@@ -130,9 +130,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get paywallRestoreFailed => 'No se pudo restaurar';
 
   @override
-  String onboardingNameSaveError(String error) {
-    return 'No se pudo guardar tu nombre: $error';
-  }
+  String get onboardingNameSaveError =>
+      'No se pudo guardar tu nombre. Revisa tu conexión e inténtalo de nuevo.';
 
   @override
   String get onboardingNameGreetingPrefix => 'Hola, soy ';
@@ -397,6 +396,14 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get creditPackPurchaseError => 'Compra fallida. Inténtalo de nuevo.';
+
+  @override
+  String get creditPackServerProcessing =>
+      'Compra completada: tus créditos aparecerán en un momento.';
+
+  @override
+  String get offlineBanner =>
+      'Sin conexión: tus cambios se sincronizarán cuando vuelvas a estar en línea.';
 
   @override
   String get profileLumiQueenBadge => 'Lumi Queen';

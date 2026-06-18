@@ -13,6 +13,7 @@ import 'app/data/sources/remote_archetype_source.dart';
 import 'app/data/sources/remote_look_bundle_source.dart';
 import 'app/data/subscription_manager.dart';
 import 'app/screens/splash_screen.dart';
+import 'app/state/connectivity_notifier.dart';
 import 'app/state/entitlement_store.dart';
 import 'app/state/generations_store.dart';
 import 'app/state/locale_notifier.dart';
@@ -162,6 +163,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
   late final SubscriptionManager _subscription;
   late final EntitlementStore _entitlement;
   late final LocaleNotifier _locale;
+  late final ConnectivityNotifier _connectivity;
   late final Future<void> _bootstrap;
 
   /// Foreground-refresh cooldown. When the app comes back from
@@ -202,6 +204,12 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     _generations = GenerationsStore(
       api: _api,
       onGenerationSuccess: _entitlement.refresh,
+    );
+
+    // Connectivity drives the offline banner + flushes the quiz-result
+    // outbox the instant the network returns (not just at next boot).
+    _connectivity = ConnectivityNotifier(
+      onReconnect: () => unawaited(_results.flushPending()),
     );
 
     _bootstrap = _boot();
@@ -262,6 +270,10 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
       );
     }
 
+    // Drain any quiz result that failed to persist on a previous offline
+    // session before re-loading history from the backend.
+    await _safeBoot('results.flushPending', _results.flushPending);
+
     await Future.wait([
       _safeBoot('archetypes.refresh', _archetypes.refresh),
       // Remote templates overlay the IPA seed. Best-effort: local
@@ -311,6 +323,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     _results.dispose();
     _lookBundles.dispose();
     _archetypes.dispose();
+    _connectivity.dispose();
     _locale.dispose();
     super.dispose();
   }
@@ -427,6 +440,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
                               textScaler: TextScaler.linear(combined),
                             ),
                             child: GlobalAppBanner(
+                              connectivity: _connectivity,
                               child: child ?? const SizedBox.shrink(),
                             ),
                           );

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../l10n/app_localizations.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -21,6 +23,7 @@ import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/lumi_top_banner.dart';
+import '../ui/smart_product_image.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/glass_chip.dart';
 import '../ui/image_pin_pool.dart';
@@ -377,25 +380,55 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   Future<void> _fetchBeforeUrl(String path) async {
-    try {
-      // 24h TTL — short TTLs (3600s) silently break the BEFORE photo
-      // for users who keep the app open across the hour boundary;
-      // _signedForPath dedupes any re-sign once the URL goes stale.
-      // Cold launches always re-sign, so 24h is well inside the safe
-      // window without making the URL feel "permanent".
-      final url = await Supabase.instance.client.storage
-          .from('user_uploads')
-          .createSignedUrl(path, 60 * 60 * 24);
+    // Bounded transient-retry: a dropped/timed-out sign call would
+    // leave the BEFORE photo blank in Compare for the whole session
+    // (_signedForPath has already been latched by the caller, so no
+    // organic re-sign follows). Retry only network blips — 3 tries
+    // total with short backoff; StorageException/4xx fall through
+    // immediately since they won't fix themselves.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        // 24h TTL — short TTLs (3600s) silently break the BEFORE photo
+        // for users who keep the app open across the hour boundary;
+        // _signedForPath dedupes any re-sign once the URL goes stale.
+        // Cold launches always re-sign, so 24h is well inside the safe
+        // window without making the URL feel "permanent".
+        final url = await Supabase.instance.client.storage
+            .from('user_uploads')
+            .createSignedUrl(path, 60 * 60 * 24);
+        if (!mounted || _signedForPath != path) return;
+        setState(() {
+          _beforeUrl = url;
+        });
+        // BEFORE url just landed → pin its bitmap so a Compare round
+        // trip can't evict it under cache pressure.
+        _refreshPins();
+        return;
+      } on TimeoutException catch (e) {
+        if (attempt == 2) {
+          debugPrint('Before signed-url failed for $path: $e');
+          return;
+        }
+      } on SocketException catch (e) {
+        if (attempt == 2) {
+          debugPrint('Before signed-url failed for $path: $e');
+          return;
+        }
+      } on http.ClientException catch (e) {
+        if (attempt == 2) {
+          debugPrint('Before signed-url failed for $path: $e');
+          return;
+        }
+      } catch (e) {
+        // Non-transient (StorageException / auth / 4xx): no point
+        // retrying — log once and leave _beforeUrl null so
+        // _BeforePhoto renders a neutral placeholder.
+        debugPrint('Before signed-url failed for $path: $e');
+        return;
+      }
+      // Transient failure with retries left → short backoff, then loop.
+      await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
       if (!mounted || _signedForPath != path) return;
-      setState(() {
-        _beforeUrl = url;
-      });
-      // BEFORE url just landed → pin its bitmap so a Compare round
-      // trip can't evict it under cache pressure.
-      _refreshPins();
-    } catch (e) {
-      debugPrint('Before signed-url failed for $path: $e');
-      // Leave _beforeUrl null; _BeforePhoto renders a neutral placeholder.
     }
   }
 
@@ -2247,21 +2280,6 @@ class _AnatomyAlternativesGroup extends StatelessWidget {
 /// in the LRU cache) bypass the animation. Pairs with
 /// `gaplessPlayback: true` so re-displays keep the previous bitmap on
 /// screen during reload.
-Widget _fadeInProductFrame(
-  BuildContext _,
-  Widget child,
-  int? frame,
-  bool wasSync,
-) {
-  if (wasSync) return child;
-  return AnimatedOpacity(
-    opacity: frame == null ? 0 : 1,
-    duration: const Duration(milliseconds: 220),
-    curve: Curves.easeOut,
-    child: child,
-  );
-}
-
 /// One shade-precise alternative card: product photo on a white tile +
 /// brand + shade name. Tapping opens Sephora inside the app via the
 /// platform's in-app browser (SFSafariViewController on iOS, Custom
@@ -2332,22 +2350,16 @@ class _AlternativeCardState extends State<_AlternativeCard> {
                     Container(color: Colors.white.withValues(alpha: 0.92)),
                     if (widget.item.imageUrl != null &&
                         widget.item.imageUrl!.isNotEmpty)
-                      Image.network(
-                        widget.item.imageUrl!,
+                      SmartProductImage(
+                        widget.item.imageUrl,
                         fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                        // Product thumbnails render in a small square card —
-                        // decode them small, not at the Sephora source size,
-                        // so 4 picks don't pile full-res bitmaps onto the
-                        // FullLook footprint. Half screen-width px is a safe
-                        // upper bound for the card (never under-resolves).
-                        cacheWidth:
-                            (MediaQuery.of(context).size.width *
-                                    MediaQuery.of(context).devicePixelRatio /
-                                    2)
-                                .round(),
-                        frameBuilder: _fadeInProductFrame,
-                        errorBuilder: (_, _, _) => const SizedBox.expand(),
+                        // Decode small, not at the Sephora source size, so 4
+                        // picks don't pile full-res bitmaps onto the FullLook
+                        // footprint. Half screen-width px is a safe ceiling.
+                        memCacheWidth: (MediaQuery.of(context).size.width *
+                                MediaQuery.of(context).devicePixelRatio /
+                                2)
+                            .round(),
                       ),
                   ],
                 ),

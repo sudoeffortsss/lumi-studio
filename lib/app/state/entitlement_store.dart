@@ -611,10 +611,8 @@ class EntitlementStore extends ChangeNotifier {
       // server's webhook reconcile path catches up before the user
       // checks Profile.
       unawaited(refresh());
-      return CreditPackPurchaseOutcome._failure(
-        'Apple confirmed your purchase but our server is still '
-        'processing it. Your credits will appear automatically '
-        'within a minute. ($lastErr)',
+      return CreditPackPurchaseOutcome._serverProcessing(
+        'credits POST failed after retries: $lastErr',
       );
     }
 
@@ -735,7 +733,7 @@ void unawaited(Future<void> _) {}
 // V1.0.1 PAYG — outcome envelope returned by purchaseCreditPack.
 // ────────────────────────────────────────────────────────────────────
 
-enum CreditPackPurchaseOutcomeKind { success, cancelled, failure }
+enum CreditPackPurchaseOutcomeKind { success, cancelled, failure, serverProcessing }
 
 class CreditPackPurchaseOutcome {
   final CreditPackPurchaseOutcomeKind kind;
@@ -772,6 +770,18 @@ class CreditPackPurchaseOutcome {
   factory CreditPackPurchaseOutcome._failure(String message) =>
       CreditPackPurchaseOutcome._(
         CreditPackPurchaseOutcomeKind.failure,
+        null,
+        null,
+        message,
+      );
+
+  // Apple charged but our backend POST didn't confirm in time. NOT a
+  // failure — credits land via the webhook reconcile / next refresh. The
+  // [message] is a dev-only detail; the UI shows localized "processing"
+  // copy. See EntitlementStore.purchaseCreditPack.
+  factory CreditPackPurchaseOutcome._serverProcessing(String message) =>
+      CreditPackPurchaseOutcome._(
+        CreditPackPurchaseOutcomeKind.serverProcessing,
         null,
         null,
         message,
