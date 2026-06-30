@@ -25,7 +25,7 @@ import 'env.dart';
 ///     dashboard's Entitlements config). Attach ALL three products
 ///     (weekly/monthly/yearly) to it on the dashboard. UI checks
 ///     `customerInfo.entitlements.active.containsKey(proEntitlement)`.
-///   - Trial logic (7 days OR 10 generations) is enforced by the
+///   - Trial logic (4 generations, lifetime) is enforced by the
 ///     backend's `EntitlementManager` against
 ///     `users.trial_started_at` + `users.trial_generations_used`.
 ///     RevenueCat is NOT used for free-trial gating — its intro-offer

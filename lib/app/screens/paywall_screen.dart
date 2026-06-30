@@ -39,7 +39,7 @@ void _safePopFromPaywall(BuildContext context) {
 ///   4. Bottom-anchored Continue CTA + concise billing disclaimer
 ///
 /// **Why no "Free Trial" copy on this paywall:** Lumi uses a
-/// server-side gen-counter trial (3 days OR 10 generations, enforced
+/// server-side gen-counter trial (4 generations, lifetime, enforced
 /// by `entitlement_manager.py`). By the time a user reaches this
 /// paywall, they've already exhausted that trial. Apple's intro-offer
 /// trial pattern (the one that auto-bills after the trial period) is

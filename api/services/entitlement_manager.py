@@ -14,9 +14,8 @@ State sources:
     3. Each successful /api/generate → counter increments
        (record_generation below)
 
-V1 rules (trial cap reverted to 10 on 2026-05-07 after 5 was tried for
-half a day and judged too tight):
-    Trial:    10 generations, lifetime (no calendar window — gen-count
+V1 rules (trial cap tightened to 4 on 2026-06-30; was 10):
+    Trial:    4 generations, lifetime (no calendar window — gen-count
               is the only ceiling). trial_started_at is still recorded
               for analytics but never gates.
     Weekly:   $6.99/wk + 10 gens/day cap + 35 gens/week cap
@@ -75,20 +74,22 @@ from api.core.database import supabase_admin, supabase
 # V1 policy constants — grep-able for any future tuning.
 # ─────────────────────────────────────────────────────────────────────
 
-# V1 trial cap (re-locked 2026-05-07):
-#   - 10 generations, lifetime (no day window). The gen-count is the
+# V1 trial cap (tightened to 4 on 2026-06-30):
+#   - 4 generations, lifetime (no day window). The gen-count is the
 #     only gate. trial_started_at is still recorded on the first
 #     generate call for analytics but never feeds the can_generate
 #     decision.
-#   - Earlier same day we tried 5; reverted because 5 leaves no room
-#     for the user to bounce around different looks before paywall,
-#     which is exactly the binge behavior trial is supposed to enable.
+#   - History: 5 (2026-05-07 AM) → 10 (2026-05-07, judged 5 too tight)
+#     → 4 (2026-06-30). Only
+#     this constant changes; everything downstream derives from it.
 #   - The "X free tries left" reminder fires when the user is about to
 #     consume one of the last two generations (trial_gens_remaining
-#     in {1, 2}). Banner copy varies by count. Surfaced on
-#     TryOnSelfieScreen, not onboarding (no paywall talk until the
-#     user has tried the product).
-TRIAL_GEN_CAP = 10
+#     in {1, 2}). That threshold is cap-independent (hardcoded ≤2 in
+#     lumi_top_banner.dart), so the orange capsule still lands on the
+#     final two gens — gen 3 and gen 4 under this cap. Banner copy
+#     varies by count. Surfaced on TryOnSelfieScreen, not onboarding
+#     (no paywall talk until the user has tried the product).
+TRIAL_GEN_CAP = 4
 
 # Daily cap — smooths the burn rate so binge users don't hit period
 # cap mid-week. Resets at UTC midnight via SQL on `generations.created_at`.
@@ -328,7 +329,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
             consumed_from="credit",
         )
 
-    # 2. Trial path — lifetime 10 gens, no day window.
+    # 2. Trial path — lifetime 4 gens, no day window.
     trial_started = _parse_ts(user.get("trial_started_at"))
     trial_used = int(user.get("trial_generations_used") or 0)
 
