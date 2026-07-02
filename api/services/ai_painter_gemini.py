@@ -98,7 +98,7 @@ class AIPainter:
             # --- C. 呼叫 Google Gemini ---
             try:
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash-image",
+                    model="gemini-3.1-flash-image",
                     contents=[
                         final_prompt,
                         types.Part.from_bytes(data=user_image_bytes, mime_type="image/jpeg")
