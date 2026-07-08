@@ -528,6 +528,21 @@
     "description": "V1.0.1 PAYG floating window subtitle when daily cap hit. Two paths offered: wait or buy."
   },
 
+  "creditPackTitleTrialOver": "Your free looks are used up",
+  "@creditPackTitleTrialOver": {
+    "description": "PAYG-first trial wall (2026-07-08): credit-pack window title when a free user exhausts the lifetime trial. Neutral, no scolding."
+  },
+
+  "creditPackSubtitleTrialOver": "Keep creating right away with a pack. No subscription needed.",
+  "@creditPackSubtitleTrialOver": {
+    "description": "Trial wall subtitle. Says that no subscription is needed."
+  },
+
+  "creditPackSeeAllPlans": "See subscription plans",
+  "@creditPackSeeAllPlans": {
+    "description": "Ghost link under the trial-wall credit-pack CTA. Closes the window and opens the subscription paywall."
+  },
+
   "creditPackStoreTitle": "Buy generation credits",
   "@creditPackStoreTitle": {
     "description": "Credit-pack window title when opened from the Profile store entry (not a cap hit)."

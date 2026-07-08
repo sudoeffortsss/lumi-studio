@@ -127,6 +127,16 @@ class CreditPackFloatingWindow {
     // to an honest network-error capsule instead of the cap-hit toast —
     // a proactive shopper never hit a limit. See [_onPacksUnavailable].
     bool proactive = false,
+    // Preselected SKU. Defaults to [recommendedProductId] (Large) —
+    // the default for subscribers since 2026-05-15. The trial wall
+    // overrides to Small, so the first price a free user sees is $1.99
+    // rather than $9.99 (PAYG-first, 2026-07-08). The SAVE badge stays
+    // on Large regardless.
+    String? defaultProductId,
+    // Non-null → render a GhostButton under the CTA that closes the
+    // window and reports the tap (caller then opens PaywallScreen).
+    // Used by the trial wall so subscriptions stay one tap away.
+    VoidCallback? onSeePlansTap,
   }) async {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
@@ -266,9 +276,41 @@ class CreditPackFloatingWindow {
         tiles: tiles,
         titleOverride: titleOverride,
         subtitleOverride: subtitleOverride,
+        defaultProductId: defaultProductId,
+        onSeePlansTap: onSeePlansTap,
       ),
     );
     return outcome;
+  }
+
+  /// Trial wall entry (PAYG-first experiment 2026-07-08). Shows the
+  /// credit-pack window with the Small pack preselected and a "see
+  /// plans" ghost link. Returns `true` when the user is UNBLOCKED —
+  /// either bought a pack (backend funds gens from credit_balance
+  /// before the trial check, entitlement_manager branch 1.5) or went
+  /// through to PaywallScreen and subscribed there.
+  ///
+  /// Callers must run the divergence-aware
+  /// `entitlement.confirmShouldShowPaywall()` BEFORE this, exactly as
+  /// they did for the subscription paywall — a stale trial_exhausted
+  /// from a dropped renewal webhook should retry, not sell packs to a
+  /// paying customer.
+  static Future<bool> showForTrialExhausted(BuildContext context) async {
+    var plansRequested = false;
+    final outcome = await show(
+      context,
+      reason: EntitlementReason.trialExhausted,
+      defaultProductId: _orderedProductIds.first,
+      onSeePlansTap: () => plansRequested = true,
+    );
+    if (outcome != null &&
+        outcome.kind == CreditPackPurchaseOutcomeKind.success) {
+      return true;
+    }
+    if (plansRequested && context.mounted) {
+      return PaywallScreen.show(context);
+    }
+    return false;
   }
 
   /// **DevOnly — for ASC IAP review screenshots.** Renders the dialog
@@ -370,6 +412,15 @@ class CreditPackFloatingWindow {
         contextHeadline: headline,
         restrictToTiers: entitlement.upgradeLadderTargets,
       );
+      return;
+    }
+
+    // Trial wall (PAYG-first, 2026-07-08): the credit-pack offering
+    // couldn't load, so fall back to the pre-experiment behavior —
+    // the subscription paywall. Without this branch a trial-exhausted
+    // user in the offering-missing state would see nothing at all.
+    if (reason == EntitlementReason.trialExhausted) {
+      PaywallScreen.show(context);
     }
   }
 }
@@ -401,11 +452,20 @@ class _CreditPackDialog extends StatefulWidget {
   final String? titleOverride;
   final String? subtitleOverride;
 
+  /// Preselected SKU (falls back to the recommended SKU when null or
+  /// not present among [tiles]).
+  final String? defaultProductId;
+
+  /// Non-null → render the "see plans" ghost link (trial wall).
+  final VoidCallback? onSeePlansTap;
+
   const _CreditPackDialog({
     required this.reason,
     required this.tiles,
     this.titleOverride,
     this.subtitleOverride,
+    this.defaultProductId,
+    this.onSeePlansTap,
   });
 
   @override
@@ -423,6 +483,13 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
   @override
   void initState() {
     super.initState();
+    // Explicit caller preference (e.g. trial wall preselects Small)
+    // wins; otherwise the recommended (Large) SKU; otherwise first.
+    final preferred = widget.defaultProductId;
+    if (preferred != null && widget.tiles.any((t) => t.productId == preferred)) {
+      _selectedProductId = preferred;
+      return;
+    }
     final recommendedExists = widget.tiles.any(
       (t) => t.productId == CreditPackFloatingWindow.recommendedProductId,
     );
@@ -568,6 +635,9 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
 
   String _resolveTitle(AppLocalizations l10n) {
     if (widget.titleOverride != null) return widget.titleOverride!;
+    if (widget.reason == EntitlementReason.trialExhausted) {
+      return l10n.creditPackTitleTrialOver;
+    }
     if (widget.reason == EntitlementReason.periodCapHit) {
       return l10n.creditPackTitlePeriodCap;
     }
@@ -576,6 +646,9 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
 
   String _resolveSubtitle(AppLocalizations l10n) {
     if (widget.subtitleOverride != null) return widget.subtitleOverride!;
+    if (widget.reason == EntitlementReason.trialExhausted) {
+      return l10n.creditPackSubtitleTrialOver;
+    }
     if (widget.reason == EntitlementReason.periodCapHit) {
       return l10n.creditPackSubtitlePeriodCap;
     }
@@ -708,6 +781,21 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
                   label: l10n.creditPackContinueWith(selectedCredits),
                   onPressed: _purchasing ? null : _purchase,
                 ),
+                // Trial wall only: subscriptions one tap away. Ghost
+                // (text-only) so the pack CTA stays the visual primary;
+                // reuses GhostButton, so no new surface tones.
+                // Pops with null; the tap is reported to
+                // the caller which then opens PaywallScreen.
+                if (widget.onSeePlansTap != null)
+                  GhostButton(
+                    label: l10n.creditPackSeeAllPlans,
+                    onPressed: _purchasing
+                        ? null
+                        : () {
+                            widget.onSeePlansTap!.call();
+                            Navigator.of(context).maybePop();
+                          },
+                  ),
               ],
             ),
           ),

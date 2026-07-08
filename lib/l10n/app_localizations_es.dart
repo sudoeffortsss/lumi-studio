@@ -348,6 +348,16 @@ class AppLocalizationsEs extends AppLocalizations {
       'Se reinicia mañana, o desbloquea más ahora';
 
   @override
+  String get creditPackTitleTrialOver => 'Tus looks gratis se agotaron';
+
+  @override
+  String get creditPackSubtitleTrialOver =>
+      'Sigue creando al instante con un paquete. Sin suscripción.';
+
+  @override
+  String get creditPackSeeAllPlans => 'Ver planes de suscripción';
+
+  @override
   String get creditPackStoreTitle => 'Comprar créditos';
 
   @override

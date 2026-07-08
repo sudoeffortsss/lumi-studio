@@ -340,6 +340,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Resets tomorrow, or unlock more now';
 
   @override
+  String get creditPackTitleTrialOver => 'Your free looks are used up';
+
+  @override
+  String get creditPackSubtitleTrialOver =>
+      'Keep creating right away with a pack. No subscription needed.';
+
+  @override
+  String get creditPackSeeAllPlans => 'See subscription plans';
+
+  @override
   String get creditPackStoreTitle => 'Buy generation credits';
 
   @override

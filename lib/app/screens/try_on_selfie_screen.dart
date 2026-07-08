@@ -146,9 +146,7 @@ class TryOnSelfieScreen extends StatefulWidget {
       // dead; on timeout we fall back to cached state and rely on
       // _bailIfBlocked + confirmShouldShowPaywall as defense in depth.
       try {
-        await entitlement
-            .refresh()
-            .timeout(const Duration(milliseconds: 800));
+        await entitlement.refresh().timeout(const Duration(milliseconds: 800));
       } on TimeoutException {
         debugPrint(
           'TryOnSelfieScreen.open: entitlement.refresh() timed out after '
@@ -161,82 +159,82 @@ class TryOnSelfieScreen extends StatefulWidget {
       final period = entitlement.subscriptionPeriod;
       final navigator = Navigator.of(context);
 
-    // Cap-hit (V1.0.1): subscriber + daily OR period cap hit routes
-    // to the PAYG floating window. The window's show() falls back to
-    // the legacy snackbar / upgrade-ladder paywall flow when the
-    // credit pack Offering isn't yet loaded (Apple IAP review pending),
-    // so this single branch handles both PAYG-on and dormant states.
-    // Any tier (weekly / monthly / yearly) — the window itself adapts
-    // copy via entitlement.subscriptionPeriod.
-    //
-    // Race-condition guard 2026-05-18: also require
-    // `creditBalance == 0`. After a successful PAYG purchase
-    // `_creditBalance` is updated locally before the success returns,
-    // but the server-derived `reason` stays capHit until the next
-    // /api/entitlement call. Without this guard, a user who just
-    // bought credits and quickly taps another template gets the
-    // PAYG popup re-spawned. With creditBalance > 0 we trust the
-    // credits and let them proceed — /api/generate consumes one.
-    if ((reason == EntitlementReason.dailyCapHit ||
-            reason == EntitlementReason.periodCapHit) &&
-        entitlement.creditBalance == 0) {
-      // Atomic-purchase-flow continuation (2026-05-18). show() returns
-      // the outcome so we can preserve the user's original intent:
-      // they tapped Template X wanting to TryOn it, hit cap, bought
-      // credits — they should land in TryOn(X) viewfinder
-      // automatically, NOT be dropped back on Gallery to re-tap.
+      // Cap-hit (V1.0.1): subscriber + daily OR period cap hit routes
+      // to the PAYG floating window. The window's show() falls back to
+      // the legacy snackbar / upgrade-ladder paywall flow when the
+      // credit pack Offering isn't yet loaded (Apple IAP review pending),
+      // so this single branch handles both PAYG-on and dormant states.
+      // Any tier (weekly / monthly / yearly) — the window itself adapts
+      // copy via entitlement.subscriptionPeriod.
       //
-      // Cancel / dialog close / failure → silent return to Gallery
-      // (no toast, no haptic) 2026-05-18.
-      final outcome = await CreditPackFloatingWindow.show(
-        context,
-        reason: reason,
-      );
-      if (!context.mounted) return;
-      if (outcome != null &&
-          outcome.kind == CreditPackPurchaseOutcomeKind.success) {
-        // Push the viewfinder for the originally-tapped template.
-        // Bypasses the cap-check that we just resolved (user now has
-        // credits, /api/generate will consume one).
+      // Race-condition guard 2026-05-18: also require
+      // `creditBalance == 0`. After a successful PAYG purchase
+      // `_creditBalance` is updated locally before the success returns,
+      // but the server-derived `reason` stays capHit until the next
+      // /api/entitlement call. Without this guard, a user who just
+      // bought credits and quickly taps another template gets the
+      // PAYG popup re-spawned. With creditBalance > 0 we trust the
+      // credits and let them proceed — /api/generate consumes one.
+      if ((reason == EntitlementReason.dailyCapHit ||
+              reason == EntitlementReason.periodCapHit) &&
+          entitlement.creditBalance == 0) {
+        // Atomic-purchase-flow continuation (2026-05-18). show() returns
+        // the outcome so we can preserve the user's original intent:
+        // they tapped Template X wanting to TryOn it, hit cap, bought
+        // credits — they should land in TryOn(X) viewfinder
+        // automatically, NOT be dropped back on Gallery to re-tap.
+        //
+        // Cancel / dialog close / failure → silent return to Gallery
+        // (no toast, no haptic) 2026-05-18.
+        final outcome = await CreditPackFloatingWindow.show(
+          context,
+          reason: reason,
+        );
+        if (!context.mounted) return;
+        if (outcome != null &&
+            outcome.kind == CreditPackPurchaseOutcomeKind.success) {
+          // Push the viewfinder for the originally-tapped template.
+          // Bypasses the cap-check that we just resolved (user now has
+          // credits, /api/generate will consume one).
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => TryOnSelfieScreen(templateId: templateId),
+            ),
+          );
+        }
+        return;
+      }
+
+      // confirmShouldShowPaywall is the divergence-aware variant of
+      // `shouldShowPaywall` — if RC SDK reports the user as pro but our
+      // cached gate says paywall (which happens when a RENEWAL webhook
+      // to backend was dropped), it forces a backend sync first and
+      // re-checks. Returns false when sync closes the gap → caller
+      // proceeds straight to the viewfinder, same as a pro user would.
+      if (await entitlement.confirmShouldShowPaywall()) {
+        // Seeing a paywall === user intended to generate. After a
+        // successful purchase, seamlessly continue into the try-on
+        // viewfinder for the template they tapped — no need to re-tap
+        // the tile. PaywallScreen.show returns true when EntitlementScope
+        // reports isPro after dismissal (purchase or restore succeeded).
+        final unlocked = await PaywallScreen.show(
+          context,
+          restrictToTiers: entitlement.upgradeLadderTargets,
+        );
+        if (!unlocked) return;
         navigator.push(
           MaterialPageRoute(
             builder: (_) => TryOnSelfieScreen(templateId: templateId),
           ),
         );
+        return;
       }
-      return;
-    }
 
-    // confirmShouldShowPaywall is the divergence-aware variant of
-    // `shouldShowPaywall` — if RC SDK reports the user as pro but our
-    // cached gate says paywall (which happens when a RENEWAL webhook
-    // to backend was dropped), it forces a backend sync first and
-    // re-checks. Returns false when sync closes the gap → caller
-    // proceeds straight to the viewfinder, same as a pro user would.
-    if (await entitlement.confirmShouldShowPaywall()) {
-      // Seeing a paywall === user intended to generate. After a
-      // successful purchase, seamlessly continue into the try-on
-      // viewfinder for the template they tapped — no need to re-tap
-      // the tile. PaywallScreen.show returns true when EntitlementScope
-      // reports isPro after dismissal (purchase or restore succeeded).
-      final unlocked = await PaywallScreen.show(
-        context,
-        restrictToTiers: entitlement.upgradeLadderTargets,
-      );
-      if (!unlocked) return;
       navigator.push(
         MaterialPageRoute(
           builder: (_) => TryOnSelfieScreen(templateId: templateId),
         ),
       );
-      return;
-    }
-
-    navigator.push(
-      MaterialPageRoute(
-        builder: (_) => TryOnSelfieScreen(templateId: templateId),
-      ),
-    );
     } finally {
       // Always reset the guard, even on early-returns above. Set in
       // `finally` so the flag is cleared once this open() has either
@@ -570,10 +568,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
 
   Future<void> _capture() async {
     final c = _camera;
-    if (c == null ||
-        !c.value.isInitialized ||
-        _busy ||
-        _capturing) {
+    if (c == null || !c.value.isInitialized || _busy || _capturing) {
       return;
     }
     _capturing = true;
@@ -649,15 +644,17 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       debugPrint('try-on gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
       setState(
-        () => _errorMessage =
-            AppLocalizations.of(context)!.selfieErrorPhotoAccessDenied,
+        () => _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorPhotoAccessDenied,
       );
     } catch (e) {
       debugPrint('try-on gallery pick failed: $e');
       if (!mounted) return;
       setState(
-        () => _errorMessage =
-            AppLocalizations.of(context)!.selfieErrorGalleryOpen,
+        () => _errorMessage = AppLocalizations.of(
+          context,
+        )!.selfieErrorGalleryOpen,
       );
     } finally {
       _picking = false;
@@ -685,7 +682,8 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final dark = await SelfieQuality.isTooDark(path);
     if (!mounted || _picked?.path != path) return;
     setState(
-      () => _dimHint = dark ? AppLocalizations.of(context)!.selfieHintDim : null,
+      () =>
+          _dimHint = dark ? AppLocalizations.of(context)!.selfieHintDim : null,
     );
   }
 
@@ -745,9 +743,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         // Also drop any lighting nudge — the shot is discarded, so a
         // "too dark" advisory must not linger into the pre-capture state.
         _dimHint = null;
-        _errorMessage = AppLocalizations.of(
-          context,
-        )!.selfieErrorNoFaceDetected;
+        _errorMessage = AppLocalizations.of(context)!.selfieErrorNoFaceDetected;
       });
       return;
     }
@@ -815,32 +811,47 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       setState(() => _busy = false);
       final reason = entitlement.reason;
       final period = entitlement.subscriptionPeriod;
-      // Only override the headline for upgrade-ladder cases (weekly
-      // / monthly cap-hit) where context-specific copy is genuinely
-      // useful. trial_exhausted uses the default "Become your most
-      // radiant" headline — same as the Profile preview paywall.
-      String? headline;
-      if (reason == EntitlementReason.periodCapHit) {
-        final l10n = AppLocalizations.of(context)!;
-        if (period == SubscriptionPeriod.weekly) {
-          headline = l10n.capUpgradePromptWeekly;
-        } else if (period == SubscriptionPeriod.monthly) {
-          headline = l10n.capUpgradePromptMonthly;
+      // PAYG-first trial wall (2026-07-08): a trial-exhausted FREE
+      // user gets the credit-pack window (Small preselected) instead
+      // of the subscription paywall, so the first price they see is
+      // $1.99 rather than $6.99 a week. Subscriptions remain one
+      // tap away via the window's "see plans" ghost link. The
+      // divergence guard above still ran, so a stale trial_exhausted
+      // for an actually-pro user never reaches this branch.
+      if (reason == EntitlementReason.trialExhausted) {
+        final unblocked = await CreditPackFloatingWindow.showForTrialExhausted(
+          context,
+        );
+        if (!unblocked) return;
+        if (!mounted) return;
+        setState(() => _busy = true);
+      } else {
+        // Only override the headline for upgrade-ladder cases (weekly
+        // / monthly cap-hit) where context-specific copy is genuinely
+        // useful.
+        String? headline;
+        if (reason == EntitlementReason.periodCapHit) {
+          final l10n = AppLocalizations.of(context)!;
+          if (period == SubscriptionPeriod.weekly) {
+            headline = l10n.capUpgradePromptWeekly;
+          } else if (period == SubscriptionPeriod.monthly) {
+            headline = l10n.capUpgradePromptMonthly;
+          }
         }
+        final unlocked = await PaywallScreen.show(
+          context,
+          contextHeadline: headline,
+          restrictToTiers: entitlement.upgradeLadderTargets,
+        );
+        // User dismissed without subscribing → stay on this screen
+        // with the selfie still picked so they can decide. User
+        // completed purchase/restore → fall through to the generation
+        // kickoff below; their tap on Continue is honored seamlessly
+        // without a second tap.
+        if (!unlocked) return;
+        if (!mounted) return;
+        setState(() => _busy = true);
       }
-      final unlocked = await PaywallScreen.show(
-        context,
-        contextHeadline: headline,
-        restrictToTiers: entitlement.upgradeLadderTargets,
-      );
-      // User dismissed without subscribing → stay on this screen
-      // with the selfie still picked so they can decide. User
-      // completed purchase/restore → fall through to the generation
-      // kickoff below; their tap on Continue is honored seamlessly
-      // without a second tap.
-      if (!unlocked) return;
-      if (!mounted) return;
-      setState(() => _busy = true);
     }
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
@@ -892,252 +903,258 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     return PopScope(
       canPop: !_busy && !_gateBusy,
       child: Scaffold(
-      body: EdgeFadeMask(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const GlowBackdrop(glow: false),
+        body: EdgeFadeMask(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const GlowBackdrop(glow: false),
 
-            // Back to Gallery — the only way out without continuing.
-            // Uses GlassChip to match this screen's bottom action row
-            // (gallery/camera/retake/continue chips) and the quiz
-            // back/continue pair — one glass-pebble language across
-            // every navigation surface.
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: GlassChip(
-                    icon: Icons.arrow_back_rounded,
-                    // 44/20 matches FullLookScreen's page-level chrome
-                    // (Home / back chip) — one size across every
-                    // top-corner navigation button in the app.
-                    size: 44,
-                    iconSize: 20,
-                    onTap: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              ),
-            ),
-
-            // Camera controls in the freed top-right corner (mascot removed):
-            // auto-capture + fill-light toggles. Pre-capture only; hidden once
-            // a shot is taken. Same GlassChip pebble as the back chip.
-            if (!hasImage && _camera != null && !_initializing)
+              // Back to Gallery — the only way out without continuing.
+              // Uses GlassChip to match this screen's bottom action row
+              // (gallery/camera/retake/continue chips) and the quiz
+              // back/continue pair — one glass-pebble language across
+              // every navigation surface.
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpace.md),
                   child: Align(
-                    alignment: Alignment.topRight,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CameraToggleChip(
-                          iconOn: Icons.motion_photos_auto_rounded,
-                          iconOff: Icons.motion_photos_auto_outlined,
-                          active: _autoCapture,
-                          onTap: _toggleAutoCapture,
-                          semanticLabel:
-                              AppLocalizations.of(context)!.selfieToggleAuto,
-                        ),
-                        const SizedBox(height: AppSpace.sm),
-                        CameraToggleChip(
-                          iconOn: Icons.flash_on_rounded,
-                          iconOff: Icons.flash_off_rounded,
-                          active: _fillLight,
-                          onTap: _toggleFillLight,
-                          semanticLabel:
-                              AppLocalizations.of(context)!.selfieToggleFlash,
-                        ),
-                      ],
+                    alignment: Alignment.topLeft,
+                    child: GlassChip(
+                      icon: Icons.arrow_back_rounded,
+                      // 44/20 matches FullLookScreen's page-level chrome
+                      // (Home / back chip) — one size across every
+                      // top-corner navigation button in the app.
+                      size: 44,
+                      iconSize: 20,
+                      onTap: () => Navigator.of(context).maybePop(),
                     ),
                   ),
                 ),
               ),
 
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl,
-                  AppSpace.lg,
-                  AppSpace.xl,
-                  AppSpace.lg,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // Drop the headline block slightly so it breathes away
-                    // from the top chrome (back chip) and reads less cramped.
-                    const SizedBox(height: 78),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Text.rich + TextSpan, NOT plain Text — even
-                            // with the all-static-fonts switch (2026-05-21),
-                            // iOS still renders plain `Text(..., style:
-                            // appText(*, w300, ...))` visibly heavier than
-                            // the same spec inside a `Text.rich(TextSpan(
-                            // style: ...))`. Same workaround as
-                            // onboarding_name_screen.dart:179-187 and home
-                            // _BigHeadline. Don't collapse to a plain Text
-                            // here — it'll look bold again.
-                            Text.rich(
-                              TextSpan(
-                                text: AppLocalizations.of(context)!.tryOnEyebrow,
-                                style: appText(
-                                  36,
-                                  FontWeight.w300,
-                                  color: brand.inkSoft.withValues(alpha: 0.78),
-                                  height: 1.1,
-                                  letterSpacing: -0.4,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            if (lookTitle.isNotEmpty)
-                              Text(
-                                lookTitle,
-                                style: appText(
-                                  30,
-                                  FontWeight.w900,
-                                  fontFamily: fontPlayfair,
-                                  color: Colors.black.withValues(alpha: 0.9),
-                                  height: 1.15,
-                                  letterSpacing: -0.4,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.xl),
-                    Expanded(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 280),
-                          child: AspectRatio(
-                            aspectRatio: 3 / 4,
-                            child: _SelfiePreview(
-                              camera: _camera,
-                              initializing: _initializing,
-                              captured: _picked,
-                              uploading: _busy,
-                              onTapWhenIdle: _capture,
-                              live: live,
-                              guidanceState: _guidanceState,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Pre-capture coaching — mirrors OnboardingSelfieScreen:
-                    // live status line leads (glasses/hair static below,
-                    // lighting live) when the stream is up, else plain static
-                    // strip. Hidden once a shot is taken.
-                    if (!hasImage) ...[
-                      const SizedBox(height: AppSpace.md),
-                      if (live) ...[
-                        SelfieGuidanceBanner(state: _guidanceState),
-                        const SizedBox(height: AppSpace.xs),
-                        const SelfieSetupHints(showLighting: false),
-                      ] else
-                        const SelfieSetupHints(),
-                    ],
-                    // Soft advisory lighting nudge (warm brand.accent, not a
-                    // red error) on a dark capture. Never blocks Continue.
-                    if (_dimHint != null) ...[
-                      const SizedBox(height: AppSpace.sm),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+              // Camera controls in the freed top-right corner (mascot removed):
+              // auto-capture + fill-light toggles. Pre-capture only; hidden once
+              // a shot is taken. Same GlassChip pebble as the back chip.
+              if (!hasImage && _camera != null && !_initializing)
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.wb_sunny_rounded,
-                            size: 16,
-                            color: brand.accent,
+                          CameraToggleChip(
+                            iconOn: Icons.motion_photos_auto_rounded,
+                            iconOff: Icons.motion_photos_auto_outlined,
+                            active: _autoCapture,
+                            onTap: _toggleAutoCapture,
+                            semanticLabel: AppLocalizations.of(
+                              context,
+                            )!.selfieToggleAuto,
                           ),
-                          const SizedBox(width: AppSpace.xs),
-                          Flexible(
-                            child: Text(
-                              _dimHint!,
-                              textAlign: TextAlign.center,
-                              style: AppText.label().copyWith(
-                                color: brand.accent,
-                              ),
-                            ),
+                          const SizedBox(height: AppSpace.sm),
+                          CameraToggleChip(
+                            iconOn: Icons.flash_on_rounded,
+                            iconOff: Icons.flash_off_rounded,
+                            active: _fillLight,
+                            onTap: _toggleFillLight,
+                            semanticLabel: AppLocalizations.of(
+                              context,
+                            )!.selfieToggleFlash,
                           ),
                         ],
                       ),
-                    ],
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: AppSpace.sm),
-                      Center(
-                        child: Text(
-                          _errorMessage!,
-                          textAlign: TextAlign.center,
-                          style: AppText.label().copyWith(color: brand.error),
+                    ),
+                  ),
+                ),
+
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.xl,
+                    AppSpace.lg,
+                    AppSpace.xl,
+                    AppSpace.lg,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Drop the headline block slightly so it breathes away
+                      // from the top chrome (back chip) and reads less cramped.
+                      const SizedBox(height: 78),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 280),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Text.rich + TextSpan, NOT plain Text — even
+                              // with the all-static-fonts switch (2026-05-21),
+                              // iOS still renders plain `Text(..., style:
+                              // appText(*, w300, ...))` visibly heavier than
+                              // the same spec inside a `Text.rich(TextSpan(
+                              // style: ...))`. Same workaround as
+                              // onboarding_name_screen.dart:179-187 and home
+                              // _BigHeadline. Don't collapse to a plain Text
+                              // here — it'll look bold again.
+                              Text.rich(
+                                TextSpan(
+                                  text: AppLocalizations.of(
+                                    context,
+                                  )!.tryOnEyebrow,
+                                  style: appText(
+                                    36,
+                                    FontWeight.w300,
+                                    color: brand.inkSoft.withValues(
+                                      alpha: 0.78,
+                                    ),
+                                    height: 1.1,
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              if (lookTitle.isNotEmpty)
+                                Text(
+                                  lookTitle,
+                                  style: appText(
+                                    30,
+                                    FontWeight.w900,
+                                    fontFamily: fontPlayfair,
+                                    color: Colors.black.withValues(alpha: 0.9),
+                                    height: 1.15,
+                                    letterSpacing: -0.4,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-                    const SizedBox(height: AppSpace.xl),
-                    Center(
-                      child: hasImage
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                GlassChip(
-                                  icon: Icons.refresh_rounded,
-                                  enabled: !_busy,
-                                  onTap: _retake,
-                                ),
-                                const SizedBox(width: AppSpace.lg),
-                                GlassChip(
-                                  icon: Icons.arrow_forward_rounded,
-                                  enabled: canContinue,
-                                  onTap: _continue,
-                                ),
-                              ],
-                            )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                GlassChip(
-                                  icon: Icons.photo_library_rounded,
-                                  enabled: !_busy,
-                                  onTap: _pickFromGallery,
-                                ),
-                                const SizedBox(width: AppSpace.lg),
-                                GlassChip(
-                                  icon: Icons.photo_camera_rounded,
-                                  enabled:
-                                      _camera != null &&
-                                      !_initializing &&
-                                      !_busy,
-                                  onTap: _capture,
-                                ),
-                              ],
+                      const SizedBox(height: AppSpace.xl),
+                      Expanded(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 280),
+                            child: AspectRatio(
+                              aspectRatio: 3 / 4,
+                              child: _SelfiePreview(
+                                camera: _camera,
+                                initializing: _initializing,
+                                captured: _picked,
+                                uploading: _busy,
+                                onTapWhenIdle: _capture,
+                                live: live,
+                                guidanceState: _guidanceState,
+                              ),
                             ),
-                    ),
-                  ],
+                          ),
+                        ),
+                      ),
+                      // Pre-capture coaching — mirrors OnboardingSelfieScreen:
+                      // live status line leads (glasses/hair static below,
+                      // lighting live) when the stream is up, else plain static
+                      // strip. Hidden once a shot is taken.
+                      if (!hasImage) ...[
+                        const SizedBox(height: AppSpace.md),
+                        if (live) ...[
+                          SelfieGuidanceBanner(state: _guidanceState),
+                          const SizedBox(height: AppSpace.xs),
+                          const SelfieSetupHints(showLighting: false),
+                        ] else
+                          const SelfieSetupHints(),
+                      ],
+                      // Soft advisory lighting nudge (warm brand.accent, not a
+                      // red error) on a dark capture. Never blocks Continue.
+                      if (_dimHint != null) ...[
+                        const SizedBox(height: AppSpace.sm),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.wb_sunny_rounded,
+                              size: 16,
+                              color: brand.accent,
+                            ),
+                            const SizedBox(width: AppSpace.xs),
+                            Flexible(
+                              child: Text(
+                                _dimHint!,
+                                textAlign: TextAlign.center,
+                                style: AppText.label().copyWith(
+                                  color: brand.accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (_errorMessage != null) ...[
+                        const SizedBox(height: AppSpace.sm),
+                        Center(
+                          child: Text(
+                            _errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: AppText.label().copyWith(color: brand.error),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpace.xl),
+                      Center(
+                        child: hasImage
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GlassChip(
+                                    icon: Icons.refresh_rounded,
+                                    enabled: !_busy,
+                                    onTap: _retake,
+                                  ),
+                                  const SizedBox(width: AppSpace.lg),
+                                  GlassChip(
+                                    icon: Icons.arrow_forward_rounded,
+                                    enabled: canContinue,
+                                    onTap: _continue,
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GlassChip(
+                                    icon: Icons.photo_library_rounded,
+                                    enabled: !_busy,
+                                    onTap: _pickFromGallery,
+                                  ),
+                                  const SizedBox(width: AppSpace.lg),
+                                  GlassChip(
+                                    icon: Icons.photo_camera_rounded,
+                                    enabled:
+                                        _camera != null &&
+                                        !_initializing &&
+                                        !_busy,
+                                    onTap: _capture,
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            // Capture-moment front "flash": a full-white screen overlay that
-            // emits light onto the face for the photo (iPhone front cameras
-            // have no LED). Gated by the fill-light toggle; sits on top of
-            // everything so the whole display goes white during capture.
-            if (_flashOn)
-              const Positioned.fill(child: ColoredBox(color: Colors.white)),
-          ],
+              // Capture-moment front "flash": a full-white screen overlay that
+              // emits light onto the face for the photo (iPhone front cameras
+              // have no LED). Gated by the fill-light toggle; sits on top of
+              // everything so the whole display goes white during capture.
+              if (_flashOn)
+                const Positioned.fill(child: ColoredBox(color: Colors.white)),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

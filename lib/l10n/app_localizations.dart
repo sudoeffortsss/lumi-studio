@@ -680,6 +680,24 @@ abstract class AppLocalizations {
   /// **'Resets tomorrow, or unlock more now'**
   String get creditPackSubtitleDailyCap;
 
+  /// PAYG-first trial wall (2026-07-08): credit-pack window title when a free user exhausts the lifetime trial. Neutral, no scolding.
+  ///
+  /// In en, this message translates to:
+  /// **'Your free looks are used up'**
+  String get creditPackTitleTrialOver;
+
+  /// Trial wall subtitle. Says that no subscription is needed.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep creating right away with a pack. No subscription needed.'**
+  String get creditPackSubtitleTrialOver;
+
+  /// Ghost link under the trial-wall credit-pack CTA. Closes the window and opens the subscription paywall.
+  ///
+  /// In en, this message translates to:
+  /// **'See subscription plans'**
+  String get creditPackSeeAllPlans;
+
   /// Credit-pack window title when opened from the Profile store entry (not a cap hit).
   ///
   /// In en, this message translates to:

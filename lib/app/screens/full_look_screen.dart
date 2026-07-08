@@ -352,9 +352,20 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             _retryGeneration();
             return;
           }
-          // Only override the headline for upgrade-ladder cases —
-          // trial_exhausted falls through to the default headline,
-          // matching the Profile-preview paywall.
+          // PAYG-first trial wall (2026-07-08) — mirrors the TryOn
+          // precheck site. Trial-exhausted free users see the
+          // credit-pack window (Small preselected, plans link inside)
+          // instead of the subscription paywall. On purchase, retry
+          // the failed generation against the same uploaded selfie —
+          // same continuation the divergence path uses above.
+          if (reason == EntitlementReason.trialExhausted) {
+            final unblocked =
+                await CreditPackFloatingWindow.showForTrialExhausted(context);
+            if (!mounted) return;
+            if (unblocked) _retryGeneration();
+            return;
+          }
+          // Only override the headline for upgrade-ladder cases.
           String? headline;
           if (reason == EntitlementReason.periodCapHit) {
             final l10n = AppLocalizations.of(context)!;
