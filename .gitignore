@@ -60,6 +60,13 @@ api/**/__pycache__/
 tools/archetypes/cache/
 tools/look_library/output/
 tools/look_library/__pycache__/
+tools/look_pipeline/__pycache__/
+tools/look_pipeline/.cache/
+tools/look_pipeline/pilot_heroes/
+
+# Flutter DevTools (local, per-session artifacts)
+devtools_options.yaml
+dart_devtools_*.json
 
 
 # Local widget-test snapshots (regenerable; see test/splash_preview_test.dart)
