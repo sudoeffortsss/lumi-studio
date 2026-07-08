@@ -101,14 +101,42 @@ def _pick_jsonb(row: dict, field: str, locale: str, default=None):
 # ==================================================================
 # Auth helper: auto-create a users row on first hit (anonymous signin).
 # ==================================================================
-def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload:
+def _locale_country(accept_language: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+    """(locale_raw, country) from an Accept-Language header.
+
+    "es-SV,es;q=0.9" → ("es-SV", "SV"). Region-generic tags like
+    "es-419" (Latin America) yield ("es-419", None) — keep the raw tag,
+    derive no country. This is the zero-friction country source for
+    per-market analytics (no GPS, no permission prompt); RevenueCat
+    storefront can overwrite `country` for buyers later.
+    """
+    if not accept_language:
+        return None, None
+    raw = accept_language.split(",")[0].split(";")[0].strip()
+    if not raw:
+        return None, None
+    for part in raw.replace("_", "-").split("-")[1:]:
+        if len(part) == 2 and part.isalpha():
+            return raw, part.upper()
+    return raw, None
+
+
+def ensure_user_exists(
+    user: UserPayload = Depends(verify_token),
+    accept_language: Optional[str] = Header(None),
+) -> UserPayload:
     db = supabase_admin or supabase
-    res = db.table("users").select("id").eq("id", user.id).execute()
+    locale_raw, country = _locale_country(accept_language)
+    res = db.table("users").select("id, country, locale_raw").eq("id", user.id).execute()
     if not res.data:
         try:
             # Trial counters (trial_started_at / trial_generations_used) are
             # set lazily on first /api/generate, not here.
             new_row = {"id": user.id}
+            if locale_raw:
+                new_row["locale_raw"] = locale_raw
+            if country:
+                new_row["country"] = country
             try:
                 if supabase_admin:
                     auth_user = supabase_admin.auth.admin.get_user_by_id(user.id)
@@ -122,6 +150,22 @@ def ensure_user_exists(user: UserPayload = Depends(verify_token)) -> UserPayload
         except Exception as e:
             if "duplicate" not in str(e).lower():
                 raise
+    else:
+        # Backfill / refresh the locale-derived fields when they changed
+        # (device region switch, or rows created before the column
+        # existed). Never null-out a previously known value, and never
+        # block the request on a failed side-write.
+        row = res.data[0]
+        updates = {}
+        if locale_raw and locale_raw != row.get("locale_raw"):
+            updates["locale_raw"] = locale_raw
+        if country and country != row.get("country"):
+            updates["country"] = country
+        if updates:
+            try:
+                db.table("users").update(updates).eq("id", user.id).execute()
+            except Exception as e:
+                print(f"⚠️ locale/country backfill non-blocking: {e}")
     return user
 
 

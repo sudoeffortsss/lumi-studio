@@ -353,11 +353,17 @@ def can_generate(user_id: str) -> EntitlementCheck:
             trial_gens_remaining=gens_remaining,
         )
 
-    # 3. Trial exhausted, no subscription → paywall.
+    # 3. Trial exhausted, no subscription → blocked. can_buy_credits is
+    #    truthful here: branch 1.5 above funds generations from
+    #    credit_balance before ever reaching the trial path, so a PAYG
+    #    pack un-blocks this user without a subscription. The client's
+    #    trial wall leads with the credit-pack window on this signal
+    #    (PAYG-first experiment, 2026-07-08).
     return EntitlementCheck(
         allowed=False,
         reason="trial_exhausted",
         trial_gens_remaining=0,
+        can_buy_credits=True,
     )
 
 
