@@ -1,7 +1,7 @@
 name: beauty_persona
 description: "美妆人格测试 App — Flutter demo"
 publish_to: 'none'
-version: 1.0.1+13
+version: 1.0.2+14
 
 environment:
   sdk: ^3.11.4
@@ -70,6 +70,12 @@ dependencies:
   # via `img.decodeImage` + `img.bakeOrientation` re-emits an
   # upright JPEG that ML Kit can process correctly.
   image: ^4.3.0
+  # screen_brightness — programmatic screen-brightness control. Used ONLY to
+  # ramp the display to max during the software front "flash" (fill-light
+  # toggle) so the white screen actually lights the face, then restore the
+  # user's brightness after capture. iPhone front cameras have no LED, so a
+  # bright screen is the only real front-flash path.
+  screen_brightness: ^2.1.0
   # in_app_review — wraps StoreKit's SKStoreReviewController (iOS) and
   # Play In-App Review (Android). Used to ask for an App Store rating
   # at a moment of delight (the user's 1st and 4th "like"). Added

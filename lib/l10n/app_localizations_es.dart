@@ -406,6 +406,45 @@ class AppLocalizationsEs extends AppLocalizations {
       'Sin conexión: tus cambios se sincronizarán cuando vuelvas a estar en línea.';
 
   @override
+  String get selfieGuideGlasses => 'Sin gafas';
+
+  @override
+  String get selfieGuideHair => 'Pelo atrás';
+
+  @override
+  String get selfieGuideLighting => 'Buena luz';
+
+  @override
+  String get selfieHintDim => 'Se ve un poco oscuro: prueba con más luz';
+
+  @override
+  String get selfieLiveSearching => 'Encaja tu cara en el óvalo';
+
+  @override
+  String get selfieLiveMoveCloser => 'Acércate un poco';
+
+  @override
+  String get selfieLiveMoveBack => 'Aléjate un poco';
+
+  @override
+  String get selfieLiveCenter => 'Centra tu cara';
+
+  @override
+  String get selfieLiveLookStraight => 'Mira al frente';
+
+  @override
+  String get selfieLiveTooDark => 'Busca más luz';
+
+  @override
+  String get selfieLiveHoldStill => 'Se ve genial, toca para capturar';
+
+  @override
+  String get selfieToggleAuto => 'Captura automática';
+
+  @override
+  String get selfieToggleFlash => 'Luz de relleno';
+
+  @override
   String get profileLumiQueenBadge => 'Lumi Queen';
 
   @override

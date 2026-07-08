@@ -770,6 +770,84 @@ abstract class AppLocalizations {
   /// **'No connection — your changes will sync when you\'re back online.'**
   String get offlineBanner;
 
+  /// Compact selfie setup hint (one item in the caption strip) — glasses reflect light and hide the eye area.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove glasses'**
+  String get selfieGuideGlasses;
+
+  /// Compact selfie setup hint — sweep bangs/hair off the forehead and face.
+  ///
+  /// In en, this message translates to:
+  /// **'Hair back'**
+  String get selfieGuideHair;
+
+  /// Compact selfie setup hint — shoot in good, even light (avoid dim rooms / harsh shadows).
+  ///
+  /// In en, this message translates to:
+  /// **'Good light'**
+  String get selfieGuideLighting;
+
+  /// Soft, advisory post-capture nudge shown when the taken selfie is under-lit. Never blocks continuing; suggests retaking in brighter light.
+  ///
+  /// In en, this message translates to:
+  /// **'Looks a little dark, try brighter light'**
+  String get selfieHintDim;
+
+  /// Live capture-guidance status line: no face detected yet / stream warming up. One line, non-directional.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit your face in the oval'**
+  String get selfieLiveSearching;
+
+  /// Live capture-guidance status line: the detected face is too small in the frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Move a little closer'**
+  String get selfieLiveMoveCloser;
+
+  /// Live capture-guidance status line: the detected face fills too much of the frame.
+  ///
+  /// In en, this message translates to:
+  /// **'Move back a little'**
+  String get selfieLiveMoveBack;
+
+  /// Live capture-guidance status line: the face is off-center. Deliberately non-directional (front-camera mirror-safe).
+  ///
+  /// In en, this message translates to:
+  /// **'Center your face'**
+  String get selfieLiveCenter;
+
+  /// Live capture-guidance status line: the head is turned or tilted too far.
+  ///
+  /// In en, this message translates to:
+  /// **'Look straight ahead'**
+  String get selfieLiveLookStraight;
+
+  /// Live capture-guidance status line: the scene is too dim for a good result.
+  ///
+  /// In en, this message translates to:
+  /// **'Find more light'**
+  String get selfieLiveTooDark;
+
+  /// Live capture-guidance status line: all checks pass (face framed, centered, straight, well-lit). The oval turns apricot; the user taps to capture (auto-capture is off).
+  ///
+  /// In en, this message translates to:
+  /// **'Looks great, tap to capture'**
+  String get selfieLiveHoldStill;
+
+  /// Accessibility (VoiceOver) label for the auto-capture toggle chip on the selfie screen. Not shown visually.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto capture'**
+  String get selfieToggleAuto;
+
+  /// Accessibility (VoiceOver) label for the fill-light (screen-flash) toggle chip on the selfie screen. Not shown visually.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill light'**
+  String get selfieToggleFlash;
+
   /// Profile screen membership pill rendered under the user's greeting for active subscribers. Brand wordmark — NOT translated in any locale (kept 'Lumi Queen' even in es), same policy as paywallLumiQueenLabel.
   ///
   /// In en, this message translates to:

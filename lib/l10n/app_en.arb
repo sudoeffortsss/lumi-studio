@@ -615,6 +615,59 @@
     "description": "Persistent top banner shown while the device is offline. Reassures the user that queued writes (e.g. the quiz result) will sync on reconnect."
   },
 
+  "selfieGuideGlasses": "Remove glasses",
+  "@selfieGuideGlasses": {
+    "description": "Compact selfie setup hint (one item in the caption strip) — glasses reflect light and hide the eye area."
+  },
+  "selfieGuideHair": "Hair back",
+  "@selfieGuideHair": {
+    "description": "Compact selfie setup hint — sweep bangs/hair off the forehead and face."
+  },
+  "selfieGuideLighting": "Good light",
+  "@selfieGuideLighting": {
+    "description": "Compact selfie setup hint — shoot in good, even light (avoid dim rooms / harsh shadows)."
+  },
+  "selfieHintDim": "Looks a little dark, try brighter light",
+  "@selfieHintDim": {
+    "description": "Soft, advisory post-capture nudge shown when the taken selfie is under-lit. Never blocks continuing; suggests retaking in brighter light."
+  },
+  "selfieLiveSearching": "Fit your face in the oval",
+  "@selfieLiveSearching": {
+    "description": "Live capture-guidance status line: no face detected yet / stream warming up. One line, non-directional."
+  },
+  "selfieLiveMoveCloser": "Move a little closer",
+  "@selfieLiveMoveCloser": {
+    "description": "Live capture-guidance status line: the detected face is too small in the frame."
+  },
+  "selfieLiveMoveBack": "Move back a little",
+  "@selfieLiveMoveBack": {
+    "description": "Live capture-guidance status line: the detected face fills too much of the frame."
+  },
+  "selfieLiveCenter": "Center your face",
+  "@selfieLiveCenter": {
+    "description": "Live capture-guidance status line: the face is off-center. Deliberately non-directional (front-camera mirror-safe)."
+  },
+  "selfieLiveLookStraight": "Look straight ahead",
+  "@selfieLiveLookStraight": {
+    "description": "Live capture-guidance status line: the head is turned or tilted too far."
+  },
+  "selfieLiveTooDark": "Find more light",
+  "@selfieLiveTooDark": {
+    "description": "Live capture-guidance status line: the scene is too dim for a good result."
+  },
+  "selfieLiveHoldStill": "Looks great, tap to capture",
+  "@selfieLiveHoldStill": {
+    "description": "Live capture-guidance status line: all checks pass (face framed, centered, straight, well-lit). The oval turns apricot; the user taps to capture (auto-capture is off)."
+  },
+  "selfieToggleAuto": "Auto capture",
+  "@selfieToggleAuto": {
+    "description": "Accessibility (VoiceOver) label for the auto-capture toggle chip on the selfie screen. Not shown visually."
+  },
+  "selfieToggleFlash": "Fill light",
+  "@selfieToggleFlash": {
+    "description": "Accessibility (VoiceOver) label for the fill-light (screen-flash) toggle chip on the selfie screen. Not shown visually."
+  },
+
   "profileLumiQueenBadge": "Lumi Queen",
   "@profileLumiQueenBadge": {
     "description": "Profile screen membership pill rendered under the user's greeting for active subscribers. Brand wordmark — NOT translated in any locale (kept 'Lumi Queen' even in es), same policy as paywallLumiQueenLabel."

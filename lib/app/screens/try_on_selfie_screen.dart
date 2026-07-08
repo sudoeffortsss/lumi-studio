@@ -5,10 +5,14 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../data/look_bundle_repository.dart';
+import '../services/capture_settings.dart';
 import '../services/face_detection_service.dart';
+import '../services/selfie_guidance_controller.dart';
+import '../services/selfie_quality.dart';
 import '../services/selfie_uploader.dart';
 import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
@@ -19,7 +23,7 @@ import '../ui/edge_fade_mask.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
-import '../ui/lumi.dart';
+import '../ui/selfie_capture_guide.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
 import 'paywall_screen.dart';
@@ -251,6 +255,7 @@ class TryOnSelfieScreen extends StatefulWidget {
 class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     with WidgetsBindingObserver {
   CameraController? _camera;
+  CameraDescription? _cameraDescription;
   bool _initializing = true;
   File? _picked;
   bool _busy = false;
@@ -264,6 +269,21 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   bool _capturing = false;
   bool _picking = false;
   String? _errorMessage;
+
+  /// Soft post-capture lighting nudge — see OnboardingSelfieScreen._dimHint.
+  /// Advisory only; never blocks Continue.
+  String? _dimHint;
+
+  /// Live pre-capture guidance — see OnboardingSelfieScreen._guidance. Null
+  /// when disabled / stream down; manual capture always works regardless.
+  SelfieGuidanceController? _guidance;
+  SelfieGuidance _guidanceState = SelfieGuidance.searching;
+
+  /// Mirrors the persisted [CaptureSettings] (both default off). [_flashOn]
+  /// drives the capture-moment full-white screen flash when fill light is on.
+  bool _autoCapture = false;
+  bool _fillLight = false;
+  bool _flashOn = false;
 
   final ImagePicker _galleryPicker = ImagePicker();
 
@@ -282,6 +302,15 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // and on hitting that case the screen self-disposes (pop /
     // pushReplacement) — camera controller is released in dispose().
     _initCamera();
+    // Hydrate the persisted capture toggles (auto-capture / fill light).
+    CaptureSettings.instance.load().then((_) {
+      if (!mounted) return;
+      setState(() {
+        _autoCapture = CaptureSettings.instance.autoCapture.value;
+        _fillLight = CaptureSettings.instance.fillLight.value;
+      });
+      _guidance?.autoCapture = _autoCapture;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       if (await _bailIfBlocked()) return;
@@ -417,7 +446,14 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         front,
         ResolutionPreset.high,
         enableAudio: false,
-        imageFormatGroup: ImageFormatGroup.jpeg,
+        // Live guidance feeds ML Kit off the image stream, which needs
+        // bgra8888 (iOS) / nv21 (Android); takePicture still writes a JPEG
+        // file regardless. With guidance off, keep the plain jpeg group.
+        imageFormatGroup: kLiveSelfieGuidance
+            ? (Platform.isAndroid
+                  ? ImageFormatGroup.nv21
+                  : ImageFormatGroup.bgra8888)
+            : ImageFormatGroup.jpeg,
       );
       await controller.initialize();
       try {
@@ -433,8 +469,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       }
       setState(() {
         _camera = controller;
+        _cameraDescription = front;
         _initializing = false;
       });
+      _startGuidance();
     } catch (e) {
       debugPrint('try-on camera init failed: $e');
       if (!mounted) return;
@@ -445,6 +483,74 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     }
   }
 
+  // --- Live pre-capture guidance (oval + real-time status) ------------------
+
+  /// Spin up (or restart) the live guidance stream on the current camera.
+  /// No-op when the feature is off, the camera isn't ready, or a shot is
+  /// already taken. Fire-and-forget; any failure degrades to plain preview.
+  void _startGuidance() {
+    if (!kLiveSelfieGuidance) return;
+    final c = _camera;
+    final desc = _cameraDescription;
+    if (c == null ||
+        desc == null ||
+        !c.value.isInitialized ||
+        _picked != null) {
+      return;
+    }
+    _disposeGuidance();
+    final g = SelfieGuidanceController(
+      controller: c,
+      description: desc,
+      onReadyToCapture: _onGuidanceReady,
+      autoCapture: _autoCapture,
+    );
+    g.addListener(_onGuidanceChanged);
+    _guidance = g;
+    g.start();
+  }
+
+  void _onGuidanceChanged() {
+    if (!mounted) return;
+    setState(
+      () => _guidanceState = _guidance?.state ?? SelfieGuidance.searching,
+    );
+  }
+
+  /// Auto-capture trigger — all live checks held long enough. Reuses the
+  /// manual capture path (which stops the stream before takePicture).
+  void _onGuidanceReady() {
+    if (!mounted || _picked != null || _busy || _capturing) return;
+    _capture();
+  }
+
+  /// Stop the stream (must complete before takePicture on iOS). Keeps the
+  /// controller alive so [_startGuidance] can resume it on retake.
+  Future<void> _stopGuidance() async {
+    await _guidance?.stop();
+  }
+
+  void _disposeGuidance() {
+    _guidance?.removeListener(_onGuidanceChanged);
+    _guidance?.dispose();
+    _guidance = null;
+  }
+
+  /// Camera-control toggles (persisted). Auto-capture flips the live
+  /// controller in place; fill light just gates the capture-moment flash.
+  void _toggleAutoCapture() {
+    final v = !_autoCapture;
+    CaptureSettings.instance.setAutoCapture(v);
+    _guidance?.autoCapture = v;
+    setState(() => _autoCapture = v);
+  }
+
+  void _toggleFillLight() {
+    final v = !_fillLight;
+    CaptureSettings.instance.setFillLight(v);
+    setState(() => _fillLight = v);
+  }
+
   /// Only tear down on real backgrounding (`paused`) — `inactive`
   /// fires for transient overlays like the iOS permission dialog and
   /// disposing through that gap leaves the controller dead with no
@@ -452,6 +558,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      _disposeGuidance();
       final c = _camera;
       if (c == null) return;
       c.dispose();
@@ -470,21 +577,50 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       return;
     }
     _capturing = true;
+    final flash = _fillLight;
     try {
+      // iOS can't reliably capture a still while the image stream is live —
+      // stop guidance first, then take the picture.
+      await _stopGuidance();
+      // Software front "flash": iPhone front cameras have no LED, so ramp the
+      // screen to MAX brightness AND flash it full white, let it settle, then
+      // capture — that lit frame is what Gemini sees. Brightness is restored in
+      // the finally on every exit path.
+      if (flash) {
+        try {
+          await ScreenBrightness.instance.setApplicationScreenBrightness(1.0);
+        } catch (e) {
+          debugPrint('flash setBrightness failed: $e');
+        }
+        if (!mounted) return;
+        setState(() => _flashOn = true);
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (!mounted) return;
+      }
       final shot = await c.takePicture();
       if (!mounted) return;
       setState(() {
         _picked = File(shot.path);
         _errorMessage = null;
+        _dimHint = null;
+        _flashOn = false;
       });
+      _runDimCheck(shot.path);
     } catch (e) {
       debugPrint('try-on takePicture failed: $e');
       if (!mounted) return;
-      setState(
-        () => _errorMessage =
-            AppLocalizations.of(context)!.selfieErrorCaptureFailed,
-      );
+      setState(() {
+        _flashOn = false;
+        _errorMessage = AppLocalizations.of(context)!.selfieErrorCaptureFailed;
+      });
     } finally {
+      if (flash) {
+        try {
+          await ScreenBrightness.instance.resetApplicationScreenBrightness();
+        } catch (e) {
+          debugPrint('flash resetBrightness failed: $e');
+        }
+      }
       if (mounted) _capturing = false;
     }
   }
@@ -501,10 +637,14 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       );
       if (picked == null) return;
       if (!mounted) return;
+      // Leaving the live view for a gallery shot — stop the stream.
+      await _stopGuidance();
       setState(() {
         _picked = File(picked.path);
         _errorMessage = null;
+        _dimHint = null;
       });
+      _runDimCheck(picked.path);
     } on PlatformException catch (e) {
       debugPrint('try-on gallery pick failed: ${e.code} ${e.message}');
       if (!mounted) return;
@@ -529,13 +669,30 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     setState(() {
       _picked = null;
       _errorMessage = null;
+      _dimHint = null;
+      _guidanceState = SelfieGuidance.searching;
     });
-    if (_camera == null) _initCamera();
+    if (_camera == null) {
+      _initCamera();
+    } else {
+      _startGuidance();
+    }
+  }
+
+  /// Best-effort soft lighting check on the just-captured shot. See
+  /// OnboardingSelfieScreen._runDimCheck. Advisory amber nudge; never blocks.
+  Future<void> _runDimCheck(String path) async {
+    final dark = await SelfieQuality.isTooDark(path);
+    if (!mounted || _picked?.path != path) return;
+    setState(
+      () => _dimHint = dark ? AppLocalizations.of(context)!.selfieHintDim : null,
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _disposeGuidance();
     _camera?.dispose();
     super.dispose();
   }
@@ -585,6 +742,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         // same bad shot.
         _picked = null;
         _busy = false;
+        // Also drop any lighting nudge — the shot is discarded, so a
+        // "too dark" advisory must not linger into the pre-capture state.
+        _dimHint = null;
         _errorMessage = AppLocalizations.of(
           context,
         )!.selfieErrorNoFaceDetected;
@@ -718,6 +878,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   Widget build(BuildContext context) {
     final hasImage = _picked != null;
     final canContinue = hasImage && !_busy;
+    final live = kLiveSelfieGuidance && (_guidance?.isStreaming ?? false);
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final lookTitle = look?.title ?? '';
@@ -736,8 +897,6 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
           fit: StackFit.expand,
           children: [
             const GlowBackdrop(glow: false),
-
-            const Positioned(top: 40, right: -20, child: Lumi()),
 
             // Back to Gallery — the only way out without continuing.
             // Uses GlassChip to match this screen's bottom action row
@@ -762,6 +921,41 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
               ),
             ),
 
+            // Camera controls in the freed top-right corner (mascot removed):
+            // auto-capture + fill-light toggles. Pre-capture only; hidden once
+            // a shot is taken. Same GlassChip pebble as the back chip.
+            if (!hasImage && _camera != null && !_initializing)
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CameraToggleChip(
+                          iconOn: Icons.motion_photos_auto_rounded,
+                          iconOff: Icons.motion_photos_auto_outlined,
+                          active: _autoCapture,
+                          onTap: _toggleAutoCapture,
+                          semanticLabel:
+                              AppLocalizations.of(context)!.selfieToggleAuto,
+                        ),
+                        const SizedBox(height: AppSpace.sm),
+                        CameraToggleChip(
+                          iconOn: Icons.flash_on_rounded,
+                          iconOff: Icons.flash_off_rounded,
+                          active: _fillLight,
+                          onTap: _toggleFillLight,
+                          semanticLabel:
+                              AppLocalizations.of(context)!.selfieToggleFlash,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -774,7 +968,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // Drop the headline block slightly so it breathes away
-                    // from the top chrome + mascot and reads less cramped.
+                    // from the top chrome (back chip) and reads less cramped.
                     const SizedBox(height: 78),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 280),
@@ -836,11 +1030,51 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                               captured: _picked,
                               uploading: _busy,
                               onTapWhenIdle: _capture,
+                              live: live,
+                              guidanceState: _guidanceState,
                             ),
                           ),
                         ),
                       ),
                     ),
+                    // Pre-capture coaching — mirrors OnboardingSelfieScreen:
+                    // live status line leads (glasses/hair static below,
+                    // lighting live) when the stream is up, else plain static
+                    // strip. Hidden once a shot is taken.
+                    if (!hasImage) ...[
+                      const SizedBox(height: AppSpace.md),
+                      if (live) ...[
+                        SelfieGuidanceBanner(state: _guidanceState),
+                        const SizedBox(height: AppSpace.xs),
+                        const SelfieSetupHints(showLighting: false),
+                      ] else
+                        const SelfieSetupHints(),
+                    ],
+                    // Soft advisory lighting nudge (warm brand.accent, not a
+                    // red error) on a dark capture. Never blocks Continue.
+                    if (_dimHint != null) ...[
+                      const SizedBox(height: AppSpace.sm),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.wb_sunny_rounded,
+                            size: 16,
+                            color: brand.accent,
+                          ),
+                          const SizedBox(width: AppSpace.xs),
+                          Flexible(
+                            child: Text(
+                              _dimHint!,
+                              textAlign: TextAlign.center,
+                              style: AppText.label().copyWith(
+                                color: brand.accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (_errorMessage != null) ...[
                       const SizedBox(height: AppSpace.sm),
                       Center(
@@ -894,6 +1128,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                 ),
               ),
             ),
+
+            // Capture-moment front "flash": a full-white screen overlay that
+            // emits light onto the face for the photo (iPhone front cameras
+            // have no LED). Gated by the fill-light toggle; sits on top of
+            // everything so the whole display goes white during capture.
+            if (_flashOn)
+              const Positioned.fill(child: ColoredBox(color: Colors.white)),
           ],
         ),
       ),
@@ -916,12 +1157,19 @@ class _SelfiePreview extends StatelessWidget {
   final bool uploading;
   final VoidCallback onTapWhenIdle;
 
+  /// When true, draw the live oval guide over the preview and tint it once
+  /// all live checks pass. Only meaningful while framing (no shot yet).
+  final bool live;
+  final SelfieGuidance guidanceState;
+
   const _SelfiePreview({
     required this.camera,
     required this.initializing,
     required this.captured,
     required this.uploading,
     required this.onTapWhenIdle,
+    required this.live,
+    required this.guidanceState,
   });
 
   @override
@@ -983,6 +1231,13 @@ class _SelfiePreview extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            if (live &&
+                !hasShot &&
+                camera != null &&
+                camera!.value.isInitialized)
+              SelfieOvalOverlay(
+                ready: guidanceState == SelfieGuidance.holdStill,
               ),
             if (uploading)
               Container(
