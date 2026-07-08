@@ -166,7 +166,7 @@
   "fullLookHowToWearIt": "Cómo Usarlo",
   "fullLookShopTheVibe": "Compra el Vibe",
 
-  "tryOnEyebrow": "PRUÉBATELO",
+  "tryOnEyebrow": "Pruébatelo",
   "tryOnFreeTriesLeft": "{count, plural, =1{Te queda 1 prueba gratis, aprovéchala} other{Te quedan {count} pruebas gratis}}",
 
   "legalLoadError": "No se pudo cargar el documento. Desliza hacia abajo para reintentar.",

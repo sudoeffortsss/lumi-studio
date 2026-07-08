@@ -317,6 +317,13 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         _capturing) {
       return;
     }
+    // Fix A face gate: if the live stream is up but no face has been detected
+    // this session, block capture (covers the shutter tap AND tap-on-preview)
+    // so a hand/object can't be shot. No-op when guidance is off.
+    if ((_guidance?.isStreaming ?? false) &&
+        !(_guidance?.captureUnlocked ?? true)) {
+      return;
+    }
     _capturing = true;
     final flash = _fillLight;
     try {
@@ -598,6 +605,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     final hasImage = _picked != null;
     final canContinue = hasImage && !_uploading;
     final live = kLiveSelfieGuidance && (_guidance?.isStreaming ?? false);
+    // Fix A: with live guidance up, only unlock the shutter once a face has
+    // actually been detected this session (blocks hand-as-face). No gate when
+    // the stream is off — the post-capture face check covers that path.
+    final faceGate = !live || (_guidance?.captureUnlocked ?? true);
 
     return Scaffold(
       body: EdgeFadeMask(
@@ -639,41 +650,6 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                 ),
               ),
             ),
-
-            // Camera controls in the freed top-right corner (mascot removed):
-            // auto-capture + fill-light toggles. Pre-capture only; hidden once
-            // a shot is taken. Same GlassChip pebble as the back chip.
-            if (!hasImage && _camera != null && !_initializing)
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpace.md),
-                  child: Align(
-                    alignment: Alignment.topRight,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CameraToggleChip(
-                          iconOn: Icons.motion_photos_auto_rounded,
-                          iconOff: Icons.motion_photos_auto_outlined,
-                          active: _autoCapture,
-                          onTap: _toggleAutoCapture,
-                          semanticLabel:
-                              AppLocalizations.of(context)!.selfieToggleAuto,
-                        ),
-                        const SizedBox(height: AppSpace.sm),
-                        CameraToggleChip(
-                          iconOn: Icons.flash_on_rounded,
-                          iconOff: Icons.flash_off_rounded,
-                          active: _fillLight,
-                          onTap: _toggleFillLight,
-                          semanticLabel:
-                              AppLocalizations.of(context)!.selfieToggleFlash,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
 
             SafeArea(
               child: Padding(
@@ -832,9 +808,10 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                       ),
                     ],
                     const SizedBox(height: AppSpace.xl),
-                    // State-dependent action row.
-                    //   live preview → [album] + [camera]
-                    //   captured     → [retake] + [continue]
+                    // One action row. Pre-capture, left to right:
+                    // camera · fill-light · auto-capture · album (uniform 56px
+                    // pebbles; flash + auto are toggles, apricot when on).
+                    // Post-capture: retake + continue.
                     Center(
                       child: hasImage
                           ? Row(
@@ -856,24 +833,52 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                           : Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                // Album — works even when the camera
-                                // can't initialise (simulator, denied
-                                // permission), so it's the accessible
-                                // fallback path to a selfie.
-                                GlassChip(
-                                  icon: Icons.photo_library_rounded,
-                                  enabled: !_uploading,
-                                  onTap: _pickFromGallery,
-                                ),
-                                const SizedBox(width: AppSpace.lg),
                                 // Camera — instant viewfinder capture.
                                 GlassChip(
                                   icon: Icons.photo_camera_rounded,
+                                  size: 56,
+                                  iconSize: 26,
                                   enabled:
                                       _camera != null &&
                                       !_initializing &&
-                                      !_uploading,
+                                      !_uploading &&
+                                      faceGate,
                                   onTap: _capture,
+                                ),
+                                const SizedBox(width: AppSpace.md),
+                                CameraToggleChip(
+                                  iconOn: Icons.flash_on_rounded,
+                                  iconOff: Icons.flash_off_rounded,
+                                  active: _fillLight,
+                                  onTap: _toggleFillLight,
+                                  size: 56,
+                                  iconSize: 26,
+                                  semanticLabel: AppLocalizations.of(
+                                    context,
+                                  )!.selfieToggleFlash,
+                                ),
+                                const SizedBox(width: AppSpace.md),
+                                CameraToggleChip(
+                                  iconOn: Icons.motion_photos_auto_rounded,
+                                  iconOff: Icons.motion_photos_auto_outlined,
+                                  active: _autoCapture,
+                                  onTap: _toggleAutoCapture,
+                                  size: 56,
+                                  iconSize: 26,
+                                  semanticLabel: AppLocalizations.of(
+                                    context,
+                                  )!.selfieToggleAuto,
+                                ),
+                                const SizedBox(width: AppSpace.md),
+                                // Album — works even when the camera can't
+                                // initialise (simulator / denied permission),
+                                // so it's the accessible fallback to a selfie.
+                                GlassChip(
+                                  icon: Icons.photo_library_rounded,
+                                  size: 56,
+                                  iconSize: 26,
+                                  enabled: !_uploading,
+                                  onTap: _pickFromGallery,
                                 ),
                               ],
                             ),

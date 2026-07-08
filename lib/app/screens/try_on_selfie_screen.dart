@@ -212,6 +212,29 @@ class TryOnSelfieScreen extends StatefulWidget {
       // re-checks. Returns false when sync closes the gap → caller
       // proceeds straight to the viewfinder, same as a pro user would.
       if (await entitlement.confirmShouldShowPaywall()) {
+        if (!context.mounted) return;
+        // PAYG-first trial wall (2026-07-08): a trial-exhausted FREE
+        // user gets the credit-pack window (Small $1.99 preselected,
+        // "see plans" ghost link inside) instead of the subscription
+        // paywall — mirrors the post-capture wall sites in this file
+        // and FullLookScreen. This tap-time gate is the HIGHEST-
+        // frequency trial-wall moment (tile tap after the 4th gen),
+        // so it leads with the same $1.99 pack. Unblocked =
+        // pack bought OR subscribed via the plans link → continue
+        // into the viewfinder for the originally-tapped template,
+        // same intent-preservation as the cap-hit branch above.
+        if (entitlement.reason == EntitlementReason.trialExhausted) {
+          final unblocked =
+              await CreditPackFloatingWindow.showForTrialExhausted(context);
+          if (!unblocked) return;
+          if (!context.mounted) return;
+          navigator.push(
+            MaterialPageRoute(
+              builder: (_) => TryOnSelfieScreen(templateId: templateId),
+            ),
+          );
+          return;
+        }
         // Seeing a paywall === user intended to generate. After a
         // successful purchase, seamlessly continue into the try-on
         // viewfinder for the template they tapped — no need to re-tap
@@ -571,6 +594,13 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (c == null || !c.value.isInitialized || _busy || _capturing) {
       return;
     }
+    // Fix A face gate: if the live stream is up but no face has been detected
+    // this session, block capture (covers the shutter tap AND tap-on-preview)
+    // so a hand/object can't be shot. No-op when guidance is off.
+    if ((_guidance?.isStreaming ?? false) &&
+        !(_guidance?.captureUnlocked ?? true)) {
+      return;
+    }
     _capturing = true;
     final flash = _fillLight;
     try {
@@ -890,6 +920,10 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     final hasImage = _picked != null;
     final canContinue = hasImage && !_busy;
     final live = kLiveSelfieGuidance && (_guidance?.isStreaming ?? false);
+    // Fix A: with live guidance up, only unlock the shutter once a face has
+    // actually been detected this session (blocks hand-as-face). No gate when
+    // the stream is off — the post-capture face check covers that path.
+    final faceGate = !live || (_guidance?.captureUnlocked ?? true);
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final lookTitle = look?.title ?? '';
@@ -932,43 +966,6 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                 ),
               ),
 
-              // Camera controls in the freed top-right corner (mascot removed):
-              // auto-capture + fill-light toggles. Pre-capture only; hidden once
-              // a shot is taken. Same GlassChip pebble as the back chip.
-              if (!hasImage && _camera != null && !_initializing)
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.md),
-                    child: Align(
-                      alignment: Alignment.topRight,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CameraToggleChip(
-                            iconOn: Icons.motion_photos_auto_rounded,
-                            iconOff: Icons.motion_photos_auto_outlined,
-                            active: _autoCapture,
-                            onTap: _toggleAutoCapture,
-                            semanticLabel: AppLocalizations.of(
-                              context,
-                            )!.selfieToggleAuto,
-                          ),
-                          const SizedBox(height: AppSpace.sm),
-                          CameraToggleChip(
-                            iconOn: Icons.flash_on_rounded,
-                            iconOff: Icons.flash_off_rounded,
-                            active: _fillLight,
-                            onTap: _toggleFillLight,
-                            semanticLabel: AppLocalizations.of(
-                              context,
-                            )!.selfieToggleFlash,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
@@ -986,51 +983,58 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 280),
                         child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Text.rich + TextSpan, NOT plain Text — even
-                              // with the all-static-fonts switch (2026-05-21),
-                              // iOS still renders plain `Text(..., style:
-                              // appText(*, w300, ...))` visibly heavier than
-                              // the same spec inside a `Text.rich(TextSpan(
-                              // style: ...))`. Same workaround as
-                              // onboarding_name_screen.dart:179-187 and home
-                              // _BigHeadline. Don't collapse to a plain Text
-                              // here — it'll look bold again.
-                              Text.rich(
-                                TextSpan(
-                                  text: AppLocalizations.of(
-                                    context,
-                                  )!.tryOnEyebrow,
-                                  style: appText(
-                                    36,
-                                    FontWeight.w300,
-                                    color: brand.inkSoft.withValues(
-                                      alpha: 0.78,
+                          alignment: Alignment.center,
+                          // One-line title: a small "Try on" lead + the makeup
+                          // name as the Playfair-italic hero. FittedBox keeps
+                          // it to a single line, scaling long names down rather
+                          // than wrapping/ellipsizing. Text.rich (not plain
+                          // Text) so the w500 lead doesn't render heavy on iOS.
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.center,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: AppLocalizations.of(
+                                      context,
+                                    )!.tryOnEyebrow,
+                                    style: appText(
+                                      18,
+                                      FontWeight.w500,
+                                      color: brand.inkSoft,
+                                      letterSpacing: 0.2,
                                     ),
-                                    height: 1.1,
-                                    letterSpacing: -0.4,
                                   ),
-                                ),
+                                  if (lookTitle.isNotEmpty) ...[
+                                    TextSpan(
+                                      text: '  ·  ',
+                                      style: appText(
+                                        18,
+                                        FontWeight.w400,
+                                        color: brand.inkSoft.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: lookTitle,
+                                      style: appText(
+                                        34,
+                                        FontWeight.w900,
+                                        fontFamily: fontPlayfair,
+                                        color: Colors.black.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                        letterSpacing: -0.3,
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              const SizedBox(height: 10),
-                              if (lookTitle.isNotEmpty)
-                                Text(
-                                  lookTitle,
-                                  style: appText(
-                                    30,
-                                    FontWeight.w900,
-                                    fontFamily: fontPlayfair,
-                                    color: Colors.black.withValues(alpha: 0.9),
-                                    height: 1.15,
-                                    letterSpacing: -0.4,
-                                    fontStyle: FontStyle.italic,
-                                  ),
-                                ),
-                            ],
+                              maxLines: 1,
+                            ),
                           ),
                         ),
                       ),
@@ -1103,6 +1107,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                         ),
                       ],
                       const SizedBox(height: AppSpace.xl),
+                      // One action row. Pre-capture, left to right:
+                      // camera · fill-light · auto-capture · album — a single
+                      // uniform 56px pebble row. Camera + album are actions;
+                      // flash + auto are toggles (apricot icon when on).
+                      // Post-capture: retake + continue.
                       Center(
                         child: hasImage
                             ? Row(
@@ -1125,18 +1134,47 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   GlassChip(
-                                    icon: Icons.photo_library_rounded,
-                                    enabled: !_busy,
-                                    onTap: _pickFromGallery,
-                                  ),
-                                  const SizedBox(width: AppSpace.lg),
-                                  GlassChip(
                                     icon: Icons.photo_camera_rounded,
+                                    size: 56,
+                                    iconSize: 26,
                                     enabled:
                                         _camera != null &&
                                         !_initializing &&
-                                        !_busy,
+                                        !_busy &&
+                                        faceGate,
                                     onTap: _capture,
+                                  ),
+                                  const SizedBox(width: AppSpace.md),
+                                  CameraToggleChip(
+                                    iconOn: Icons.flash_on_rounded,
+                                    iconOff: Icons.flash_off_rounded,
+                                    active: _fillLight,
+                                    onTap: _toggleFillLight,
+                                    size: 56,
+                                    iconSize: 26,
+                                    semanticLabel: AppLocalizations.of(
+                                      context,
+                                    )!.selfieToggleFlash,
+                                  ),
+                                  const SizedBox(width: AppSpace.md),
+                                  CameraToggleChip(
+                                    iconOn: Icons.motion_photos_auto_rounded,
+                                    iconOff: Icons.motion_photos_auto_outlined,
+                                    active: _autoCapture,
+                                    onTap: _toggleAutoCapture,
+                                    size: 56,
+                                    iconSize: 26,
+                                    semanticLabel: AppLocalizations.of(
+                                      context,
+                                    )!.selfieToggleAuto,
+                                  ),
+                                  const SizedBox(width: AppSpace.md),
+                                  GlassChip(
+                                    icon: Icons.photo_library_rounded,
+                                    size: 56,
+                                    iconSize: 26,
+                                    enabled: !_busy,
+                                    onTap: _pickFromGallery,
                                   ),
                                 ],
                               ),

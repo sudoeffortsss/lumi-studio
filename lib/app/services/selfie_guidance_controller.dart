@@ -87,7 +87,7 @@ class SelfieGuidanceController extends ChangeNotifier {
   /// luma + the raw buffer & box dims) — the fastest way to tune the constants
   /// below on a physical device. Temporarily ON for distance-threshold tuning
   /// (2026-07); flip back to false before shipping the IPA.
-  static const bool _debugGuidance = true;
+  static const bool _debugGuidance = false;
 
   /// Face-box AREA as a fraction of the whole frame. Below → too far (move
   /// closer); above [_maxFaceArea] → too close (move back). AREA (not height)
@@ -133,10 +133,29 @@ class SelfieGuidanceController extends ChangeNotifier {
   /// stream won't open cleanly just falls back to plain static hints.
   bool get isStreaming => _streaming;
 
+  /// Latches true the first time a real face is detected this framing session
+  /// (reset on [stop]). The screen gates capture on it — a hand/object never
+  /// produces a face bbox, so the shutter stays locked and a "face" can't be
+  /// generated onto a hand. Reset each session so a fresh frame re-requires a
+  /// face. (Only meaningful while [isStreaming]; when the stream is off the
+  /// screen falls back to the post-capture FaceDetectionService gate.)
+  bool get faceSeen => _faceSeen;
+
+  /// The capture gate the screen actually checks: unlocked once a real face is
+  /// seen this session, OR after the fallback window ([_gateFallbackFrames]
+  /// processed frames with no face, ~5-6s) so a device where ML Kit silently
+  /// fails to detect faces can NEVER brick the shutter — it just falls back to
+  /// the post-capture FaceDetectionService gate. Only consulted while streaming.
+  bool get captureUnlocked =>
+      _faceSeen || _framesWithoutFace >= _gateFallbackFrames;
+
   bool _streaming = false;
   bool _busy = false;
   bool _disposed = false;
   bool _captureFired = false;
+  bool _faceSeen = false;
+  int _framesWithoutFace = 0;
+  static const int _gateFallbackFrames = 25;
 
   /// Auto-capture only arms after we've seen at least one non-ready frame,
   /// so a fresh session (or a Retake on an already-well-framed face) doesn't
@@ -164,6 +183,8 @@ class SelfieGuidanceController extends ChangeNotifier {
   Future<void> stop() async {
     _captureFired = false;
     _readyCount = 0;
+    _faceSeen = false;
+    _framesWithoutFace = 0;
     if (!_streaming) return;
     _streaming = false;
     try {
@@ -211,6 +232,13 @@ class SelfieGuidanceController extends ChangeNotifier {
   void _evaluate(Face? face, CameraImage image, double luma) {
     late SelfieGuidance next;
     if (face == null) {
+      _framesWithoutFace++;
+      // Fallback-window crossing: release the gate even without a face so a
+      // device where detection fails can't brick the shutter. Notify once at
+      // the crossing to enable the (disabled) camera button.
+      if (!_faceSeen && _framesWithoutFace == _gateFallbackFrames && !_disposed) {
+        notifyListeners();
+      }
       // No face. In a genuinely dim room ML Kit often can't find a face at
       // all, so a dark faceless frame is almost always a lighting problem —
       // surface that instead of a bare "searching" (the static "Good light"
@@ -219,6 +247,11 @@ class SelfieGuidanceController extends ChangeNotifier {
           ? SelfieGuidance.tooDark
           : SelfieGuidance.searching;
     } else {
+      // Latch: a real face has been detected this session — unlocks capture
+      // (see [faceSeen]/[captureUnlocked]). The state change below notifies so
+      // the screen enables the shutter.
+      _faceSeen = true;
+      _framesWithoutFace = 0;
       final box = face.boundingBox;
       final rawW = image.width.toDouble();
       final rawH = image.height.toDouble();

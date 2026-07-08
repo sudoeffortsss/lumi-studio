@@ -495,7 +495,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fullLookShopTheVibe => 'Shop the Vibe';
 
   @override
-  String get tryOnEyebrow => 'TRY ON';
+  String get tryOnEyebrow => 'Try on';
 
   @override
   String tryOnFreeTriesLeft(int count) {

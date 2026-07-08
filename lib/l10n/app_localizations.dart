@@ -953,7 +953,7 @@ abstract class AppLocalizations {
   /// All-caps eyebrow at the top of the per-template Try On selfie screen, above the chosen look's title.
   ///
   /// In en, this message translates to:
-  /// **'TRY ON'**
+  /// **'Try on'**
   String get tryOnEyebrow;
 
   /// Trial-warning hint shown when the user has <=2 generations remaining in their free trial. Singular form (1) adds 'make it count' urgency; plural form just shows the count.

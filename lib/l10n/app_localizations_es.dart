@@ -503,7 +503,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get fullLookShopTheVibe => 'Compra el Vibe';
 
   @override
-  String get tryOnEyebrow => 'PRUÉBATELO';
+  String get tryOnEyebrow => 'Pruébatelo';
 
   @override
   String tryOnFreeTriesLeft(int count) {

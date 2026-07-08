@@ -6,6 +6,12 @@ import '../services/selfie_guidance_controller.dart';
 import 'glass_chip.dart';
 import 'tokens.dart';
 
+/// "All checks pass / ready to shoot" success green for the live oval + status
+/// line. F7 is deliberately warm apricot; green is the one universally
+/// intuitive "go" signal, so this is a single, semantic addition (iOS system
+/// green) used ONLY for the ready state.
+const Color kSelfieReadyGreen = Color(0xFF34C759);
+
 /// Persistent pre-capture setup hints shown ON the camera page while the user
 /// is framing (not a one-time dialog): remove glasses, sweep hair off the
 /// face, find good light — the three things that most improve a selfie →
@@ -117,7 +123,7 @@ class SelfieGuidanceBanner extends StatelessWidget {
       SelfieGuidance.holdStill => (
         Icons.check_circle_rounded,
         l10n.selfieLiveHoldStill,
-        brand.accent,
+        kSelfieReadyGreen,
       ),
     };
     return AnimatedSwitcher(
@@ -175,6 +181,8 @@ class CameraToggleChip extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final String semanticLabel;
+  final double size;
+  final double iconSize;
   const CameraToggleChip({
     super.key,
     required this.iconOn,
@@ -182,6 +190,8 @@ class CameraToggleChip extends StatelessWidget {
     required this.active,
     required this.onTap,
     required this.semanticLabel,
+    this.size = 44,
+    this.iconSize = 20,
   });
 
   @override
@@ -196,8 +206,8 @@ class CameraToggleChip extends StatelessWidget {
       child: GlassChip(
         icon: active ? iconOn : iconOff,
         iconColor: active ? brand.accentHi : Colors.white,
-        size: 44,
-        iconSize: 20,
+        size: size,
+        iconSize: iconSize,
         onTap: onTap,
       ),
     );
@@ -219,14 +229,14 @@ class _OvalGuidePainter extends CustomPainter {
       final glow = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
-        ..color = brand.accentHi.withValues(alpha: 0.35)
+        ..color = kSelfieReadyGreen.withValues(alpha: 0.35)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
       canvas.drawOval(rect, glow);
     }
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = ready ? 2.6 : 2.0
-      ..color = ready ? brand.accentHi : Colors.white.withValues(alpha: 0.72);
+      ..color = ready ? kSelfieReadyGreen : Colors.white.withValues(alpha: 0.72);
     canvas.drawOval(rect, stroke);
   }
 
