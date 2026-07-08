@@ -1039,6 +1039,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
                 "id, result_image_path, original_image_path, is_favorite, created_at, template_id, archetype_id, thumb_preview"
             )
             .eq("user_id", user.id)
+            .is_("deleted_at", "null")
             .order("created_at", desc=True)
             .execute()
         )
@@ -1104,6 +1105,7 @@ def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token
         .select("is_favorite")
         .eq("id", generation_id)
         .eq("user_id", user.id)
+        .is_("deleted_at", "null")
         .maybe_single()
         .execute()
     )
@@ -1118,24 +1120,27 @@ def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token
 
 @app.delete("/api/generations/{generation_id}", tags=["Portfolio"])
 def delete_generation(generation_id: str, user: UserPayload = Depends(verify_token)):
+    """Soft delete (2026-07-07): stamp deleted_at, keep the row and the
+    result image. The list view filters on deleted_at, so the look
+    disappears for the user, and which template and input made it stays
+    on record. The row and the image go when the account is deleted
+    (users FK cascade + _sweep_user_storage).
+    """
     db = supabase_admin or supabase
     res = (
         db.table("generations")
-        .select("result_image_path")
+        .select("id, deleted_at")
         .eq("id", generation_id)
         .eq("user_id", user.id)
         .maybe_single()
         .execute()
     )
-    if not res.data:
+    if not res.data or res.data.get("deleted_at"):
         return {"success": True, "message": "Already deleted"}
-    result_path = res.data.get("result_image_path")
-    db.table("generations").delete().eq("id", generation_id).eq("user_id", user.id).execute()
-    if result_path:
-        try:
-            db.storage.from_("generations").remove([result_path])
-        except Exception as e:
-            print(f"⚠️ Storage delete non-blocking: {e}")
+    deleted_at = datetime.now(timezone.utc).isoformat()
+    db.table("generations").update({"deleted_at": deleted_at}).eq("id", generation_id).eq(
+        "user_id", user.id
+    ).execute()
     return {"success": True, "message": "Generation deleted"}
 
 
