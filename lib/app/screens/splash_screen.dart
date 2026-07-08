@@ -2,11 +2,50 @@
 // below, which is commented out. Restore both this import and the gate
 // together when re-enabling.
 // import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 import '../state/profile_store.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 import 'onboarding_name_screen.dart';
+
+/// Splash → MainShell/Onboarding route: a fade ENTRANCE (splash dissolve)
+/// that otherwise behaves EXACTLY like a CupertinoPageRoute.
+///
+/// Why subclass CupertinoPageRoute instead of a bare PageRouteBuilder: the
+/// iOS back-swipe gesture AND the parallax of the page underneath are baked
+/// into CupertinoPageRoute's machinery (incl. `delegatedTransition`, which
+/// tells routes pushed on top how to move the page below). A bare
+/// PageRouteBuilder opts out of all of it, forcing a hand-rolled secondary
+/// parallax that kept silently regressing (flutter#109533 / #47441). Here we
+/// keep 100% of the framework's secondary/parallax/gesture/delegated
+/// behavior and override ONLY the primary entrance to a fade — so the
+/// page-underneath parallax can't drift again.
+class _FadeInCupertinoRoute<T> extends CupertinoPageRoute<T> {
+  _FadeInCupertinoRoute({required super.builder});
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 420);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    // SECONDARY goes straight to Cupertino (parallax of the page underneath
+    // + the delegated transition); only the primary entrance becomes a fade.
+    // kAlwaysCompleteAnimation disables Cupertino's own primary slide-in so
+    // the slide and the fade don't fight.
+    return super.buildTransitions(
+      context,
+      kAlwaysCompleteAnimation,
+      secondaryAnimation,
+      FadeTransition(opacity: animation, child: child),
+    );
+  }
+}
 
 /// Stage 2 of the launch experience — a STATIC splash.
 ///
@@ -72,40 +111,12 @@ class _SplashScreenState extends State<SplashScreen> {
     final next = profile.isOnboarded
         ? const MainShell()
         : const OnboardingNameScreen();
+    // Fade the splash→MainShell entrance, but inherit the framework's
+    // secondary parallax + back-swipe + delegatedTransition wholesale (see
+    // _FadeInCupertinoRoute) — so the page-underneath parallax can't drift
+    // the way the old hand-rolled PageRouteBuilder kept doing.
     Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (_, _, _) => next,
-        // Primary (entrance over the static splash) = fade; a slide-in
-        // would read as content arriving rather than the splash
-        // dissolving. But this route must ALSO honour `secondary` — the
-        // underneath-page parallax every MaterialPageRoute applies for free
-        // when a screen is pushed over it and back-swiped. A bare
-        // PageRouteBuilder that reads only the primary `a` silently drops
-        // it, so on the returning-user launch (the one route MainShell
-        // arrives through) the back-swipe parallax went missing — while the
-        // fresh-onboarding launch, which reaches MainShell via a
-        // MaterialPageRoute, kept it. Re-apply Cupertino's exact secondary
-        // slide (0 → −1/3 width): linear while the finger drags (navigator
-        // gesture in progress), eased while it settles.
-        transitionsBuilder: (context, a, secondary, child) {
-          final bool dragging = Navigator.of(context).userGestureInProgress;
-          final Animation<Offset> parallax = secondary.drive(
-            Tween<Offset>(
-              begin: Offset.zero,
-              end: const Offset(-1.0 / 3.0, 0.0),
-            ).chain(
-              CurveTween(
-                curve: dragging ? Curves.linear : Curves.linearToEaseOut,
-              ),
-            ),
-          );
-          return SlideTransition(
-            position: parallax,
-            child: FadeTransition(opacity: a, child: child),
-          );
-        },
-      ),
+      _FadeInCupertinoRoute<void>(builder: (_) => next),
     );
   }
 
