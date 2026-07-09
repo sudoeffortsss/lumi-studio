@@ -37,7 +37,7 @@ Future<String> uploadSelfieToSupabase(File selfie, {String prefix = ''}) async {
   // timeout/socket drop, the retry OVERWRITES the same (unique, per-call
   // timestamped) path instead of getting a 409 "already exists" that would
   // surface a successful upload as a failure.
-  const maxRetries = 2; // 3 tries total
+  const maxRetries = 3; // 4 tries total
   for (var attempt = 0; ; attempt++) {
     try {
       await supabase.storage.from('user_uploads').upload(
@@ -58,7 +58,24 @@ Future<String> uploadSelfieToSupabase(File selfie, {String prefix = ''}) async {
     } on http.ClientException catch (e) {
       if (attempt >= maxRetries) rethrow;
       debugPrint('selfie upload client error (attempt ${attempt + 1}): $e');
+    } on StorageException catch (e) {
+      // Transient edge/origin errors from Storage's Cloudflare front —
+      // 520 ("origin returned an unknown response"), 502/503/504, 500,
+      // and 429 (rate limit) — are worth a retry; the fixed upsert path
+      // makes it idempotent. A single transient 520 was failing the whole
+      // onboarding generation (real device, 2026-07-02) because these were
+      // uncaught here and bubbled straight up as a hard failure.
+      // Non-transient storage errors (400/401/403/404/413) rethrow now —
+      // a retry can't fix a bad request, missing auth, or oversize file.
+      final code = int.tryParse(e.statusCode ?? '');
+      const retryable = {500, 502, 503, 504, 520, 429};
+      if (code == null || !retryable.contains(code) || attempt >= maxRetries) {
+        rethrow;
+      }
+      debugPrint(
+        'selfie upload storage $code (attempt ${attempt + 1}): ${e.message}',
+      );
     }
-    await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+    await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
   }
 }
