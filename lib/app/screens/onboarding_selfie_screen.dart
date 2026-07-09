@@ -19,6 +19,7 @@ import '../state/profile_store.dart';
 import '../ui/ai_consent_dialog.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/edge_fade_mask.dart';
+import '../ui/shell_route.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/selfie_capture_guide.dart';
@@ -317,13 +318,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         _capturing) {
       return;
     }
-    // Fix A face gate: if the live stream is up but no face has been detected
-    // this session, block capture (covers the shutter tap AND tap-on-preview)
-    // so a hand/object can't be shot. No-op when guidance is off.
-    if ((_guidance?.isStreaming ?? false) &&
-        !(_guidance?.captureUnlocked ?? true)) {
-      return;
-    }
+    // NOTE: capture is intentionally NEVER gated on live face detection. The
+    // four viewfinder buttons must always be tappable — live guidance (oval
+    // tint, coaching, optional auto-capture) is additive only and must never
+    // block the user's core action. Bad framing is caught by the post-capture
+    // face check, not by disabling the shutter.
     _capturing = true;
     final flash = _fillLight;
     try {
@@ -478,6 +477,11 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           context,
         )!.selfieErrorNoFaceDetected;
       });
+      // Back to the live view — restart the guidance so the oval + live
+      // detection (+ the capture gate) come back. _capture() stopped the
+      // stream before takePicture, and unlike _retake() this reject path
+      // wouldn't otherwise resume it (bug: viewfinder reopened with no oval).
+      _startGuidance();
       return;
     }
 
@@ -561,7 +565,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
           tone: LumiCapsuleTone.error,
         );
         Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const MainShell()),
+          ShellRoute(builder: (_) => const MainShell()),
           (_) => false,
         );
         return;
@@ -595,7 +599,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     // currently used in production). Drop into MainShell so the user
     // isn't stranded.
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainShell()),
+      ShellRoute(builder: (_) => const MainShell()),
       (_) => false,
     );
   }
@@ -604,11 +608,9 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
   Widget build(BuildContext context) {
     final hasImage = _picked != null;
     final canContinue = hasImage && !_uploading;
+    // `live` only decides whether the oval overlay + live coaching render — it
+    // NEVER gates the shutter (the buttons stay tappable in every state).
     final live = kLiveSelfieGuidance && (_guidance?.isStreaming ?? false);
-    // Fix A: with live guidance up, only unlock the shutter once a face has
-    // actually been detected this session (blocks hand-as-face). No gate when
-    // the stream is off — the post-capture face check covers that path.
-    final faceGate = !live || (_guidance?.captureUnlocked ?? true);
 
     return Scaffold(
       body: EdgeFadeMask(
@@ -841,8 +843,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
                                   enabled:
                                       _camera != null &&
                                       !_initializing &&
-                                      !_uploading &&
-                                      faceGate,
+                                      !_uploading,
                                   onTap: _capture,
                                 ),
                                 const SizedBox(width: AppSpace.md),

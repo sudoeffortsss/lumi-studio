@@ -133,29 +133,23 @@ class SelfieGuidanceController extends ChangeNotifier {
   /// stream won't open cleanly just falls back to plain static hints.
   bool get isStreaming => _streaming;
 
-  /// Latches true the first time a real face is detected this framing session
-  /// (reset on [stop]). The screen gates capture on it — a hand/object never
-  /// produces a face bbox, so the shutter stays locked and a "face" can't be
-  /// generated onto a hand. Reset each session so a fresh frame re-requires a
-  /// face. (Only meaningful while [isStreaming]; when the stream is off the
-  /// screen falls back to the post-capture FaceDetectionService gate.)
-  bool get faceSeen => _faceSeen;
-
-  /// The capture gate the screen actually checks: unlocked once a real face is
-  /// seen this session, OR after the fallback window ([_gateFallbackFrames]
-  /// processed frames with no face, ~5-6s) so a device where ML Kit silently
-  /// fails to detect faces can NEVER brick the shutter — it just falls back to
-  /// the post-capture FaceDetectionService gate. Only consulted while streaming.
-  bool get captureUnlocked =>
-      _faceSeen || _framesWithoutFace >= _gateFallbackFrames;
+  // Capture is NEVER gated on live face detection — the viewfinder buttons stay
+  // tappable in every state. Live guidance (oval tint, coaching, optional
+  // auto-capture) is purely additive; bad framing is handled by the
+  // post-capture face check, not by disabling the shutter. (An earlier
+  // `captureUnlocked` gate + frame-count/watchdog fallbacks were removed
+  // 2026-07 for this reason — do not reintroduce a shutter gate here.)
 
   bool _streaming = false;
   bool _busy = false;
   bool _disposed = false;
   bool _captureFired = false;
-  bool _faceSeen = false;
-  int _framesWithoutFace = 0;
-  static const int _gateFallbackFrames = 25;
+
+  // One-time diagnostic latches (log survives profile/release builds, unlike
+  // asserts) so a single `flutter run --profile` reveals exactly where the live
+  // pipeline dies: stream start, first frame delivered, first detector result.
+  bool _loggedFirstFrame = false;
+  bool _loggedFirstResult = false;
 
   /// Auto-capture only arms after we've seen at least one non-ready frame,
   /// so a fresh session (or a Retake on an already-well-framed face) doesn't
@@ -171,6 +165,7 @@ class SelfieGuidanceController extends ChangeNotifier {
     try {
       await controller.startImageStream(_onFrame);
       _streaming = true;
+      debugPrint('[SelfieGuidance] stream started — awaiting frames');
     } catch (e) {
       debugPrint('[SelfieGuidance] startImageStream failed — guidance off: $e');
       _streaming = false;
@@ -183,8 +178,8 @@ class SelfieGuidanceController extends ChangeNotifier {
   Future<void> stop() async {
     _captureFired = false;
     _readyCount = 0;
-    _faceSeen = false;
-    _framesWithoutFace = 0;
+    _loggedFirstFrame = false;
+    _loggedFirstResult = false;
     if (!_streaming) return;
     _streaming = false;
     try {
@@ -197,6 +192,13 @@ class SelfieGuidanceController extends ChangeNotifier {
 
   void _onFrame(CameraImage image) {
     if (_disposed || _busy || !_streaming) return;
+    if (!_loggedFirstFrame) {
+      _loggedFirstFrame = true;
+      debugPrint(
+        '[SelfieGuidance] first frame ${image.width}x${image.height} '
+        'format=${image.format.raw} planes=${image.planes.length}',
+      );
+    }
     final now = DateTime.now();
     if (now.difference(_lastProcessed) < _minInterval) return;
     _busy = true;
@@ -207,38 +209,51 @@ class SelfieGuidanceController extends ChangeNotifier {
   }
 
   Future<void> _process(CameraImage image) async {
+    // _meanLuma self-catches (returns 255 on any error) so it never throws.
+    final luma = _meanLuma(image);
+    Face? face;
     try {
-      final luma = _meanLuma(image);
       final input = _toInputImage(image);
-      Face? face;
       // Re-check _disposed right before the native call so dispose()->close()
-      // can't tear the detector down mid-processImage (which would otherwise
-      // rely purely on the catch below).
+      // can't tear the detector down mid-processImage.
       if (input != null && !_disposed) {
         final faces = await _detector.processImage(input);
+        if (!_loggedFirstResult) {
+          _loggedFirstResult = true;
+          debugPrint(
+            '[SelfieGuidance] detector first result: ${faces.length} face(s)',
+          );
+        }
         if (faces.isNotEmpty) {
           // Coach toward the largest (nearest) face if several are in frame.
           faces.sort((a, b) => (b.boundingBox.width * b.boundingBox.height)
               .compareTo(a.boundingBox.width * a.boundingBox.height));
           face = faces.first;
         }
+      } else if (input == null && !_loggedFirstResult) {
+        _loggedFirstResult = true;
+        debugPrint(
+          '[SelfieGuidance] _toInputImage returned null '
+          '(format=${image.format.raw}, planes=${image.planes.length}) — '
+          'no ML face detection this session',
+        );
       }
-      _evaluate(face, image, luma);
     } catch (e) {
-      debugPrint('[SelfieGuidance] frame process error: $e');
+      if (!_loggedFirstResult) {
+        _loggedFirstResult = true;
+        debugPrint('[SelfieGuidance] detector threw (first frame): $e');
+      }
+      // Fall through with face == null. We still call _evaluate below (treat
+      // as "no face this frame") so the oval + coaching keep updating even
+      // when the detector throws every frame — guidance degrades gracefully
+      // and never freezes.
     }
+    if (!_disposed) _evaluate(face, image, luma);
   }
 
   void _evaluate(Face? face, CameraImage image, double luma) {
     late SelfieGuidance next;
     if (face == null) {
-      _framesWithoutFace++;
-      // Fallback-window crossing: release the gate even without a face so a
-      // device where detection fails can't brick the shutter. Notify once at
-      // the crossing to enable the (disabled) camera button.
-      if (!_faceSeen && _framesWithoutFace == _gateFallbackFrames && !_disposed) {
-        notifyListeners();
-      }
       // No face. In a genuinely dim room ML Kit often can't find a face at
       // all, so a dark faceless frame is almost always a lighting problem —
       // surface that instead of a bare "searching" (the static "Good light"
@@ -247,11 +262,7 @@ class SelfieGuidanceController extends ChangeNotifier {
           ? SelfieGuidance.tooDark
           : SelfieGuidance.searching;
     } else {
-      // Latch: a real face has been detected this session — unlocks capture
-      // (see [faceSeen]/[captureUnlocked]). The state change below notifies so
-      // the screen enables the shutter.
-      _faceSeen = true;
-      _framesWithoutFace = 0;
+      // A real face is in frame — derive framing/lighting guidance from it.
       final box = face.boundingBox;
       final rawW = image.width.toDouble();
       final rawH = image.height.toDouble();

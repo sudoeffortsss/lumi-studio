@@ -594,13 +594,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     if (c == null || !c.value.isInitialized || _busy || _capturing) {
       return;
     }
-    // Fix A face gate: if the live stream is up but no face has been detected
-    // this session, block capture (covers the shutter tap AND tap-on-preview)
-    // so a hand/object can't be shot. No-op when guidance is off.
-    if ((_guidance?.isStreaming ?? false) &&
-        !(_guidance?.captureUnlocked ?? true)) {
-      return;
-    }
+    // NOTE: capture is intentionally NEVER gated on live face detection. The
+    // four viewfinder buttons must always be tappable — live guidance (oval
+    // tint, coaching, optional auto-capture) is additive only and must never
+    // block the user's core action. Bad framing is caught by the post-capture
+    // face check, not by disabling the shutter.
     _capturing = true;
     final flash = _fillLight;
     try {
@@ -775,6 +773,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         _dimHint = null;
         _errorMessage = AppLocalizations.of(context)!.selfieErrorNoFaceDetected;
       });
+      // Back to the live view — restart the guidance so the oval + live
+      // detection (+ the capture gate) come back. _capture() stopped the
+      // stream before takePicture, and unlike _retake() this reject path
+      // wouldn't otherwise resume it (bug: viewfinder reopened with no oval).
+      _startGuidance();
       return;
     }
 
@@ -919,11 +922,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   Widget build(BuildContext context) {
     final hasImage = _picked != null;
     final canContinue = hasImage && !_busy;
+    // `live` only decides whether the oval overlay + live coaching render — it
+    // NEVER gates the shutter (the buttons stay tappable in every state).
     final live = kLiveSelfieGuidance && (_guidance?.isStreaming ?? false);
-    // Fix A: with live guidance up, only unlock the shutter once a face has
-    // actually been detected this session (blocks hand-as-face). No gate when
-    // the stream is off — the post-capture face check covers that path.
-    final faceGate = !live || (_guidance?.captureUnlocked ?? true);
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final lookTitle = look?.title ?? '';
@@ -1140,8 +1141,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
                                     enabled:
                                         _camera != null &&
                                         !_initializing &&
-                                        !_busy &&
-                                        faceGate,
+                                        !_busy,
                                     onTap: _capture,
                                   ),
                                   const SizedBox(width: AppSpace.md),
