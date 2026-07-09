@@ -6,6 +6,7 @@ import '../state/profile_store.dart';
 import '../ui/frosted_mascot.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glass_panel.dart';
+import '../ui/shell_route.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/tokens.dart';
@@ -236,7 +237,7 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
   /// Caller is `kReleaseMode`-gated so this never fires in release.
   void _devSkipToHome(BuildContext context) {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainShell()),
+      ShellRoute(builder: (_) => const MainShell()),
       (_) => false,
     );
   }

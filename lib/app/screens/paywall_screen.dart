@@ -7,6 +7,7 @@ import '../state/entitlement_store.dart';
 import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
+import '../ui/shell_route.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/pill_button.dart';
 import '../ui/tokens.dart';
@@ -26,7 +27,7 @@ void _safePopFromPaywall(BuildContext context) {
     return;
   }
   nav.pushReplacement(
-    MaterialPageRoute(builder: (_) => const MainShell()),
+    ShellRoute(builder: (_) => const MainShell()),
   );
 }
 

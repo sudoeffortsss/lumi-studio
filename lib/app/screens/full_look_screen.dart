@@ -25,6 +25,7 @@ import '../state/profile_store.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/smart_product_image.dart';
 import '../ui/credit_pack_floating_window.dart';
+import '../ui/shell_route.dart';
 import '../ui/glass_chip.dart';
 import '../ui/image_pin_pool.dart';
 import '../ui/palette_dot.dart';
@@ -706,7 +707,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   void _goHome() {
     if (widget.fromFreshFlow) {
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainShell(initialTab: 1)),
+        ShellRoute(builder: (_) => const MainShell(initialTab: 1)),
         (_) => false,
       );
     } else {
@@ -731,7 +732,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       '(try edge-swipe during TryOn→FullLook transition)',
     );
     nav.pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainShell()),
+      ShellRoute(builder: (_) => const MainShell()),
       (_) => false,
     );
   }

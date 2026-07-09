@@ -11,6 +11,7 @@ import '../ui/dimension_rings.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/frosted_card.dart';
 import '../ui/glass_chip.dart';
+import '../ui/shell_route.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/pill_button.dart';
@@ -104,7 +105,7 @@ class _ResultScreenState extends State<ResultScreen> {
   /// stack so back from MainShell doesn't pop into the result screen.
   void _skipToHome(BuildContext context) {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainShell()),
+      ShellRoute(builder: (_) => const MainShell()),
       (_) => false,
     );
   }
