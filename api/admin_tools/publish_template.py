@@ -14,6 +14,8 @@ Usage:
     --archetype psr_hhh \\
     --title "Cinder" \\
     --tagline "Smoked rose, after the embers." \\
+    --title-es "Ceniza" \\
+    --tagline-es "Rosa ahumada, después de las brasas." \\
     --prompt-file ~/prompts/cinder.txt \\
     --curation ~/curation/cinder.json \\
     --primary
@@ -25,8 +27,25 @@ empty so the row is renderable but visually plain):
     "palette":            [{"hex": "#5E1A26", "name": "Velvet Burgundy"}, ...],
     "application_steps":  [{"icon": "brush", "label": "Lips",
                             "instruction": "Line the natural shape ..."}, ...],
+    "application_steps_es": [{"icon": "brush", "label": "Lips",
+                              "instruction": "Delinea la forma natural ..."}, ...],
     "picks":              [{"product_id": "...", "shade": "..."}, ...]
   }
+
+Spanish (`*_es`) content: the server falls back to EN per-row when an
+ES field is NULL (api/main.py `_pick_text` / `_pick_jsonb`), so ES
+fields are optional — but publishing without them means Spanish users
+see English for this look until it is seeded later (that is exactly
+how the 22-template gap of 2026-07 happened; catch-up seed:
+scripts/seed_es_templates_batch2.sql). The tool warns loudly when ES
+is missing, and on --update it never overwrites existing ES columns
+with NULL — omitted ES fields are left untouched in the row.
+
+`application_steps_es` rules (enforced): the `label` values must stay
+English and mirror the EN steps exactly, in the same order — they are
+code-side lookup keys (icon mapping + palette anchors in
+full_look_screen.dart; display is translated at render time via ARB).
+Only `instruction` should be Spanish. `icon` mirrors the EN step.
 
 Refuses to overwrite an existing template id unless `--update` is
 passed; this prevents an accidental id-collision wiping a published
@@ -63,7 +82,8 @@ def _die(msg: str, code: int = 1) -> None:
 
 def _load_curation(path: Path | None) -> dict:
     if path is None:
-        return {"palette": [], "application_steps": [], "picks": []}
+        return {"palette": [], "application_steps": [], "picks": [],
+                "application_steps_es": None}
     if not path.exists():
         _die(f"curation file not found: {path}")
     data = json.loads(path.read_text())
@@ -71,7 +91,30 @@ def _load_curation(path: Path | None) -> dict:
         "palette": data.get("palette") or [],
         "application_steps": data.get("application_steps") or [],
         "picks": data.get("picks") or [],
+        # None (not []) when absent: the row write skips the column so an
+        # --update never wipes previously-seeded Spanish steps.
+        "application_steps_es": data.get("application_steps_es"),
     }
+
+
+def _check_steps_es(curation: dict) -> None:
+    """Enforce the application_steps_es invariants (see module doc)."""
+    steps_es = curation["application_steps_es"]
+    if steps_es is None:
+        return
+    steps_en = curation["application_steps"]
+    en_labels = [s.get("label") for s in steps_en]
+    es_labels = [s.get("label") for s in steps_es]
+    if es_labels != en_labels:
+        _die("application_steps_es labels must mirror the EN steps "
+             f"exactly (labels are English code-side lookup keys): "
+             f"EN {en_labels} != ES {es_labels}")
+    for i, s in enumerate(steps_es):
+        if not (s.get("instruction") or "").strip():
+            _die(f"application_steps_es[{i}] has an empty instruction")
+        if s.get("icon") != steps_en[i].get("icon"):
+            _die(f"application_steps_es[{i}].icon {s.get('icon')!r} != "
+                 f"EN icon {steps_en[i].get('icon')!r} (icons mirror EN)")
 
 
 def _load_prompt(prompt: str | None, prompt_file: Path | None) -> str:
@@ -108,12 +151,30 @@ def publish(
     ai_prompt: str,
     curation: dict,
     *,
+    title_es: str | None,
+    tagline_es: str | None,
     is_primary: bool,
     update: bool,
 ) -> None:
     db = supabase_admin
     if db is None:
         _die("SUPABASE_SERVICE_ROLE_KEY not configured (api/.env)")
+
+    _check_steps_es(curation)
+    missing_es = [name for name, val in (
+        ("--title-es", title_es),
+        ("--tagline-es", tagline_es),
+        ("application_steps_es (curation JSON)",
+         curation["application_steps_es"]),
+    ) if not val]
+    if missing_es:
+        print("⚠️" * 10)
+        print("⚠️  PUBLISHING WITHOUT SPANISH:", ", ".join(missing_es))
+        print("⚠️  Spanish users will see English for this look until the")
+        print("⚠️  _es columns are seeded (pattern: scripts/"
+              "seed_es_templates_batch2.sql).")
+        print("⚠️  Verify coverage anytime with scripts/seed_es_verify.sql.")
+        print("⚠️" * 10)
 
     if not image.exists():
         _die(f"image file not found: {image}")
@@ -162,7 +223,10 @@ def publish(
              f"{size} bytes) — DB row NOT written")
     print(f"✓ verified HTTP {status}, {size // 1024} KB")
 
-    # 3) Upsert the templates row.
+    # 3) Upsert the templates row. ES fields are written only when
+    # provided: on --update an omitted ES field leaves the column as-is
+    # (upsert merges by column), so a re-publish can't wipe seeded
+    # Spanish back to NULL.
     row = {
         "id": template_id,
         "ai_prompt": ai_prompt,
@@ -177,6 +241,12 @@ def publish(
         "application_steps": curation["application_steps"],
         "picks": curation["picks"],
     }
+    if title_es:
+        row["title_es"] = title_es
+    if tagline_es:
+        row["tagline_es"] = tagline_es
+    if curation["application_steps_es"] is not None:
+        row["application_steps_es"] = curation["application_steps_es"]
     db.table("templates").upsert(row, on_conflict="id").execute()
     print(f"✓ upserted templates row {template_id}")
 
@@ -206,6 +276,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                    help="archetype_bundles.id this template belongs to")
     p.add_argument("--title", required=True, help="display title")
     p.add_argument("--tagline", default="", help="short tagline copy")
+    p.add_argument("--title-es", default=None,
+                   help="Spanish display title (omit = EN fallback + warning)")
+    p.add_argument("--tagline-es", default=None,
+                   help="Spanish tagline (omit = EN fallback + warning)")
     p.add_argument("--prompt", help="Gemini prompt as an inline string")
     p.add_argument("--prompt-file", type=Path,
                    help="Gemini prompt as a path to a .txt file")
@@ -233,6 +307,8 @@ def main(argv: list[str] | None = None) -> None:
                                if args.prompt_file else None),
         curation=_load_curation(args.curation.expanduser()
                                 if args.curation else None),
+        title_es=args.title_es,
+        tagline_es=args.tagline_es,
         is_primary=args.primary,
         update=args.update,
     )

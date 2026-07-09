@@ -728,7 +728,7 @@ abstract class AppLocalizations {
   /// **'{count} more'**
   String creditPackUnit(int count);
 
-  /// V1.0.1 PAYG floating window tile label rendered BELOW the big credit count number. The number itself (5/20/50) is in the tile's hero text; this is just the unit word. Keep short — 'looks' or 'tries' style.
+  /// V1.0.1 PAYG floating window tile label rendered BELOW the big credit count number. The number itself (5/20/50) is in the tile's hero text; this is just the unit word. Keep short — 'looks' or 'tries' style. NOTE: the ES value 'looks' is DELIBERATE, not untranslated — 'look(s)' is the standard Spanish beauty-industry loanword and app_es.arb uses it consistently elsewhere (audited 2026-07-09).
   ///
   /// In en, this message translates to:
   /// **'looks'**
