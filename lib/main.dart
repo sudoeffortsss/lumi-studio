@@ -180,15 +180,16 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // LocaleNotifier first — ApiClient injects its localeCode into the
+    // LocaleNotifier first — ApiClient injects its acceptLanguage
+    // (UI language + device region, e.g. "es-SV") into the
     // Accept-Language header on every request, so it must exist before
     // the ApiClient is constructed. .load() runs in _boot() — until
-    // then localeCode falls through to platform-locale resolution
-    // (which is a sensible default for the first few frames).
+    // then the language part falls through to platform-locale
+    // resolution (a sensible default for the first few frames).
     _locale = LocaleNotifier();
     _api = ApiClient(
       baseUrl: Env.apiBaseUrl,
-      localeProvider: () => _locale.localeCode,
+      localeProvider: () => _locale.acceptLanguage,
     );
     _archetypes = ArchetypeRepository(remote: RemoteArchetypeSource(api: _api));
     _lookBundles = LookBundleRepository(

@@ -66,6 +66,28 @@ class LocaleNotifier extends ChangeNotifier {
     return _fallback;
   }
 
+  /// Value for the Accept-Language HTTP header: [localeCode] plus the
+  /// device region when one is known ("es-SV", "en-US"). The backend
+  /// derives `users.country` from the region suffix (api/main.py
+  /// `_locale_country`); content-language resolution is unaffected
+  /// because the server matches on the primary tag only ("es-SV" → es).
+  ///
+  /// The region comes from the platform's first preferred locale — on
+  /// iOS that reflects the device Region setting — NOT from the
+  /// resolved UI language, so a Spanish-UI user whose device list
+  /// resolves elsewhere still reports her real region. Region-generic
+  /// tags pass through (es-419 → "es-419"): the server keeps the raw
+  /// tag and derives no country, by design.
+  ///
+  /// Do NOT use this for UI-language decisions — compare [localeCode]
+  /// instead (e.g. legal_urls.dart does `== 'es'`, which "es-SV" would
+  /// silently fail).
+  String get acceptLanguage {
+    final region = PlatformDispatcher.instance.locale.countryCode;
+    if (region == null || region.isEmpty) return localeCode;
+    return '$localeCode-${region.toUpperCase()}';
+  }
+
   /// Read the persisted override from SharedPreferences. Failure is
   /// silent (fall back to "follow system"); the user can re-pick in
   /// Settings if their preference was lost.

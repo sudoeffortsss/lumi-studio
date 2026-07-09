@@ -19,10 +19,11 @@ class ApiClient {
 
   final String baseUrl;
 
-  /// Returns the current locale code ('en' / 'es' / etc) for the
-  /// Accept-Language header. Wired to [LocaleNotifier.localeCode] from
-  /// main.dart so the header tracks the live user preference. Optional
-  /// (null = no Accept-Language sent → server defaults to 'en').
+  /// Returns the current locale tag ('en', 'es-SV', …) for the
+  /// Accept-Language header. Wired to [LocaleNotifier.acceptLanguage]
+  /// from main.dart so the header tracks the live user preference AND
+  /// carries the device region the backend persists as users.country.
+  /// Optional (null = no Accept-Language sent → server defaults 'en').
   final String Function()? localeProvider;
 
   static const Duration _readTimeout = Duration(seconds: 10);
