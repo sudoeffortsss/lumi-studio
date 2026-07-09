@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../data/subscription_manager.dart';
@@ -164,6 +165,9 @@ class EntitlementStore extends ChangeNotifier {
     // we want UI to flip to "subscribed" immediately — without
     // waiting for the next /api/entitlement round-trip.
     _subscription.addListener(_onSubscriptionChanged);
+    // Load the persisted low-trial-reminder floor so the countdown capsule
+    // never re-fires on a cold restart for a count already announced.
+    unawaited(_loadTrialAnnounceFloor());
   }
 
   final ApiClient _api;
@@ -179,6 +183,32 @@ class EntitlementStore extends ChangeNotifier {
   // /api/entitlement and the 402 detail body of /api/generate.
   int _creditBalance = 0;
   bool _canBuyCredits = false;
+
+  // ── Low-trial reminder de-dup (persisted) ──────────────────────────────
+  // The "X free tries left" countdown capsule must fire only on the DECREMENT
+  // event — the moment the user consumes the generation that drops them to 2
+  // remaining, then again to 1 — never on a cold restart at the same count.
+  // We persist the lowest remaining-count already announced; a count only
+  // shows if it is a strictly-newer low. [_announceFloorLoaded] blocks any
+  // show until that persisted value is read, so a restart can't flash the
+  // capsule during the pre-load window. Was previously widget-State only,
+  // which is recreated every launch → the "shows on every restart" bug.
+  static const String _kTrialAnnounceFloorKey = 'trial_announce_floor';
+  int? _trialAnnounceFloor;
+  bool _announceFloorLoaded = false;
+
+  Future<void> _loadTrialAnnounceFloor() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _trialAnnounceFloor = prefs.getInt(_kTrialAnnounceFloorKey);
+    } catch (e) {
+      debugPrint('trial_announce_floor load failed: $e');
+    } finally {
+      _announceFloorLoaded = true;
+      // Let the banner re-evaluate now that the floor is known.
+      notifyListeners();
+    }
+  }
 
   // V1.0.1 atomic-purchase-flow lock (2026-05-18).
   //
@@ -277,6 +307,35 @@ class EntitlementStore extends ChangeNotifier {
   int? get trialGensRemaining => _trialGensRemaining;
   int? get dailyGensRemaining => _dailyGensRemaining;
   int? get periodGensRemaining => _periodGensRemaining;
+
+  /// Whether the low-trial reminder capsule should show for [remaining] RIGHT
+  /// NOW: it's in the last-two window (1 or 2 left) AND a strictly-newer low
+  /// than anything already announced + persisted. Returns false until the
+  /// persisted floor has loaded, so a cold restart never re-flashes a count
+  /// the user already saw. Pure — the caller invokes [markTrialAnnounced] once
+  /// the capsule has actually been shown (on dismiss).
+  bool shouldAnnounceTrial(int remaining) =>
+      _announceFloorLoaded &&
+      remaining > 0 &&
+      remaining <= 2 &&
+      (_trialAnnounceFloor == null || remaining < _trialAnnounceFloor!);
+
+  /// Persist that the reminder for [remaining] has been shown, so it won't
+  /// re-appear (this session or after a restart). Idempotent; only ever lowers
+  /// the floor. Deliberately does NOT notify — the capsule owns its own
+  /// visibility, and a notify here would rebuild the banner mid-dismiss.
+  Future<void> markTrialAnnounced(int remaining) async {
+    if (_trialAnnounceFloor != null && remaining >= _trialAnnounceFloor!) {
+      return;
+    }
+    _trialAnnounceFloor = remaining;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kTrialAnnounceFloorKey, remaining);
+    } catch (e) {
+      debugPrint('trial_announce_floor write failed: $e');
+    }
+  }
   bool get isLoaded => _loaded;
   bool get isRefreshing => _refreshing;
 

@@ -429,29 +429,32 @@ class _BannerSlot extends StatelessWidget {
       return _buildGenerationCapsule(context, job, l10n, generationsStore);
     }
 
-    // Priority 2: trial countdown for last 2 generations.
+    // Priority 2: trial countdown for the last 2 generations.
     //
-    // Unlike Priority 1 (generation state — genuinely persistent while
-    // the job is in flight), this is a soft reminder that must NOT
-    // linger. It self-dismisses after 3s via [_AutoDismissCapsule].
-    // Keyed by `remaining` so the 3s window restarts when the count
-    // drops (2 -> 1): the key change builds a fresh State that re-shows
-    // the pill briefly. A rebuild at the SAME remaining (e.g. an
-    // unrelated entitlement notify) reuses the same State, so a pill the
-    // user already saw stays dismissed instead of flashing back.
+    // This is a soft reminder that fires ONCE, on the DECREMENT event — the
+    // moment a generation drops the user to 2 remaining, then again to 1 — and
+    // self-dismisses after 3s via [_AutoDismissCapsule]. It must NEVER re-fire
+    // on a cold restart at the same count. That "show only on the event, not
+    // on restart" contract lives in [EntitlementStore.shouldAnnounceTrial] /
+    // [markTrialAnnounced], which persist the lowest-announced count across
+    // launches — the widget-State keying alone couldn't do this (State is
+    // recreated every launch, which was the "shows on every restart" bug).
     //
-    // History: this was `_TrialCreditBanner`, a StatelessWidget scoped
-    // to TryOnSelfieScreen, so it vanished on navigation. 3ff81f5
-    // promoted it to this global host and it became always-on (272b42c
-    // made cap-hit transient but left this one persistent — that's the
-    // "胶囊一直停留" regression). Auto-dismiss restores the "doesn't stay
-    // forever" feel without reverting to a per-screen banner.
+    // Keyed by `remaining` so a same-session drop (2 -> 1) builds a fresh
+    // State and re-shows the pill; `markTrialAnnounced` is called on dismiss
+    // (not on show) so the 3s display isn't cut short by the gate flipping.
+    //
+    // History: this was `_TrialCreditBanner`, a StatelessWidget scoped to
+    // TryOnSelfieScreen, so it vanished on navigation. 3ff81f5 promoted it to
+    // this global host and it became always-on (272b42c made cap-hit transient
+    // but left this one persistent — the "胶囊一直停留" regression).
     final entitlement = EntitlementScope.of(context);
     if (entitlement.isInTrial) {
       final remaining = entitlement.trialGensRemaining;
-      if (remaining != null && remaining > 0 && remaining <= 2) {
+      if (remaining != null && entitlement.shouldAnnounceTrial(remaining)) {
         return _AutoDismissCapsule(
           key: ValueKey('trial-free-tries-$remaining'),
+          onDismissed: () => entitlement.markTrialAnnounced(remaining),
           child: LumiCapsule(
             icon: Icons.auto_awesome_rounded,
             message: l10n.tryOnFreeTriesLeft(remaining),
@@ -573,9 +576,16 @@ class _AutoDismissCapsule extends StatefulWidget {
   final Widget child;
   final Duration duration;
 
+  /// Fired once when the auto-dismiss timer collapses the capsule. Used by the
+  /// trial-countdown pill to persist that this count has been announced (so it
+  /// won't re-appear on restart). Called on dismiss — not on show — so the
+  /// full [duration] plays out before the gate that produced it flips off.
+  final VoidCallback? onDismissed;
+
   const _AutoDismissCapsule({
     super.key,
     required this.child,
+    this.onDismissed,
     this.duration = const Duration(seconds: 3),
   });
 
@@ -593,6 +603,7 @@ class _AutoDismissCapsuleState extends State<_AutoDismissCapsule> {
     _timer = Timer(widget.duration, () {
       if (!mounted) return;
       setState(() => _visible = false);
+      widget.onDismissed?.call();
     });
   }
 
