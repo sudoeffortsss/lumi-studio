@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "intro": {
+    "en": "We would love to know what is letting you down so far. It takes about a minute, and when you finish we will add 2 free looks to your account as a thank you.",
+    "es": "Nos encantaría saber qué te está decepcionando hasta ahora. Toma como un minuto, y al terminar te sumamos 2 looks gratis a tu cuenta como agradecimiento."
+  },
+  "submitCta": {
+    "en": "Send and get 2 free looks",
+    "es": "Enviar y recibir 2 looks gratis"
+  },
+  "alreadyDoneNote": {
+    "en": "You have already shared your feedback. Thank you.",
+    "es": "Ya compartiste tu opinión. Gracias."
+  },
+  "thanks": {
+    "en": "Thank you. 2 free looks are on your account.",
+    "es": "Gracias. Tienes 2 looks gratis en tu cuenta."
+  },
+  "questions": [
+    {
+      "id": "q1",
+      "type": "multi",
+      "prompt": {
+        "en": "What are you least satisfied with so far?",
+        "es": "¿Con qué estás menos satisfecha hasta ahora?"
+      },
+      "subtitle": {
+        "en": "Pick everything that applies. Being honest here is exactly how we get better.",
+        "es": "Elige todo lo que aplique. Ser honesta aquí es justo lo que nos ayuda a mejorar."
+      },
+      "options": [
+        { "id": "result_not_me", "opens": "d1", "label": { "en": "It did not look like me", "es": "No se parecía a mí" } },
+        { "id": "makeup", "opens": "d2", "label": { "en": "The makeup itself (fake, too much, too subtle, or off from the look I picked)", "es": "El maquillaje en sí (falso, exagerado, muy sutil o distinto al look que elegí)" } },
+        { "id": "photo_quality", "label": { "en": "The photo was blurry or low quality", "es": "La foto salió borrosa o de baja calidad" } },
+        { "id": "failed", "opens": "d3", "label": { "en": "A look failed or errored out", "es": "Un look falló o dio error" } },
+        { "id": "looks", "opens": "d9", "label": { "en": "There are not enough looks, or none fit my style or occasion", "es": "No hay suficientes looks, o ninguno va con mi estilo u ocasión" } },
+        { "id": "howto", "opens": "d9", "label": { "en": "The step-by-step how-to was not helpful", "es": "El paso a paso no me sirvió" } },
+        { "id": "selfie", "opens": "d4", "label": { "en": "Taking my selfie was frustrating", "es": "Tomarme la selfie fue frustrante" } },
+        { "id": "persona", "opens": "d7", "label": { "en": "The beauty type it gave me felt off", "es": "El tipo de belleza que me dio no me cuadró" } },
+        { "id": "products", "opens": "d5", "label": { "en": "The product recommendations were not relevant or right for me", "es": "Las recomendaciones de productos no eran relevantes ni adecuadas para mí" } },
+        { "id": "cant_buy", "opens": "d5", "label": { "en": "I cannot actually buy the products it recommends", "es": "No puedo comprar de verdad los productos que recomienda" } },
+        { "id": "pricing", "opens": "d6", "label": { "en": "The free tries, price, or payment options", "es": "Las pruebas gratis, el precio o las opciones de pago" } },
+        { "id": "sharing", "label": { "en": "Saving or sharing my photo (watermark, or sharing failed)", "es": "Guardar o compartir mi foto (marca de agua, o falló al compartir)" } },
+        { "id": "performance", "opens": "d8", "label": { "en": "The app was slow, or photos would not load", "es": "La app iba lenta, o las fotos no cargaban" } },
+        { "id": "account", "opens": "d8", "label": { "en": "The app forgot me, or I could lose my looks (no sign-in)", "es": "La app me olvidó, o podría perder mis looks (no hay inicio de sesión)" } },
+        { "id": "privacy", "label": { "en": "I did not want my photo sent off for AI processing", "es": "No quería que mi foto se enviara para procesarse con IA" } },
+        { "id": "language", "label": { "en": "It is not available in my language", "es": "No está disponible en mi idioma" } },
+        { "id": "other", "text": true, "label": { "en": "Something else", "es": "Otra cosa" } }
+      ]
+    },
+    {
+      "id": "d1",
+      "type": "multi",
+      "showIf": { "q1": ["result_not_me"] },
+      "prompt": {
+        "en": "It did not look like you. What went wrong?",
+        "es": "No se parecía a ti. ¿Qué salió mal?"
+      },
+      "options": [
+        { "id": "changed_features", "label": { "en": "It changed my features, so it was not me", "es": "Cambió mis rasgos, así que no era yo" } },
+        { "id": "reshaped", "label": { "en": "It slimmed or reshaped my face, nose, or jaw", "es": "Adelgazó o cambió la forma de mi cara, nariz o mandíbula" } },
+        { "id": "lightened", "label": { "en": "It made my skin lighter than it really is", "es": "Hizo mi piel más clara de lo que realmente es" } },
+        { "id": "over_smoothed", "label": { "en": "It smoothed or de-aged me until I looked unreal", "es": "Me alisó o me quitó edad hasta verme irreal" } },
+        { "id": "erased_marks", "label": { "en": "It erased my moles, freckles, or scars", "es": "Borró mis lunares, pecas o cicatrices" } },
+        { "id": "mirror_flip", "label": { "en": "My face looked flipped (part or mole on the wrong side)", "es": "Mi cara salió volteada (la raya o un lunar del lado equivocado)" } },
+        { "id": "no_compare", "label": { "en": "Nothing showed a before and after to prove it was still me", "es": "Nada mostró un antes y después para comprobar que seguía siendo yo" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about how it captured my face", "es": "Otra cosa sobre cómo capturó mi cara" } }
+      ]
+    },
+    {
+      "id": "d2",
+      "type": "multi",
+      "showIf": { "q1": ["makeup"] },
+      "prompt": {
+        "en": "What was wrong with the makeup?",
+        "es": "¿Qué estuvo mal con el maquillaje?"
+      },
+      "options": [
+        { "id": "pasted_on", "label": { "en": "It looked pasted on, not really applied", "es": "Se veía pegado encima, no realmente aplicado" } },
+        { "id": "lighting_mismatch", "label": { "en": "It did not match the lighting in my photo", "es": "No coincidía con la luz de mi foto" } },
+        { "id": "too_subtle", "label": { "en": "The look barely showed up", "es": "El look casi no se notó" } },
+        { "id": "too_heavy", "label": { "en": "It came out heavier or messier than the look I chose", "es": "Salió más cargado o desprolijo que el look que elegí" } },
+        { "id": "wrong_shade", "label": { "en": "The shade looked different from the swatch I picked", "es": "El tono se veía distinto al de la muestra que elegí" } },
+        { "id": "no_intensity", "label": { "en": "I had no way to make it stronger or more natural", "es": "No tuve forma de hacerlo más intenso o más natural" } },
+        { "id": "cropped", "label": { "en": "The photo cut off my lips or chin, so I could not see the look", "es": "La foto cortó mis labios o mentón, así que no pude ver el look" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about the makeup", "es": "Otra cosa sobre el maquillaje" } }
+      ]
+    },
+    {
+      "id": "d3",
+      "type": "multi",
+      "showIf": { "q1": ["failed"] },
+      "prompt": {
+        "en": "When a look failed, what made it worse?",
+        "es": "Cuando un look falló, ¿qué lo empeoró?"
+      },
+      "options": [
+        { "id": "no_reason", "label": { "en": "It failed but never told me why (my photo, my connection, or their servers)", "es": "Falló pero nunca me dijo por qué (mi foto, mi conexión o sus servidores)" } },
+        { "id": "retry_loop", "label": { "en": "I kept tapping retry and it kept failing the same way", "es": "Seguí tocando reintentar y seguía fallando igual" } },
+        { "id": "silent_reject", "label": { "en": "It rejected my photo silently (maybe too large), but never said so", "es": "Rechazó mi foto en silencio (quizá muy grande), pero nunca lo dijo" } },
+        { "id": "lost_try", "label": { "en": "I lost one of my few free tries on a look that failed", "es": "Perdí una de mis pocas pruebas gratis en un look que falló" } },
+        { "id": "showed_model", "label": { "en": "After it failed it showed a model's face instead of mine", "es": "Después de fallar mostró la cara de una modelo en vez de la mía" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about the failure", "es": "Otra cosa sobre la falla" } }
+      ]
+    },
+    {
+      "id": "d4",
+      "type": "multi",
+      "showIf": { "q1": ["selfie"] },
+      "prompt": {
+        "en": "What made taking your selfie frustrating?",
+        "es": "¿Qué hizo frustrante tomarte la selfie?"
+      },
+      "options": [
+        { "id": "false_no_face", "label": { "en": "It said no face detected on a photo my face was clearly in", "es": "Dijo que no detectaba rostro en una foto donde mi cara estaba clarísima" } },
+        { "id": "guide_fought", "label": { "en": "The framing guide fought me, or never appeared", "es": "La guía de encuadre me peleaba, o nunca apareció" } },
+        { "id": "camera_dead", "label": { "en": "The camera would not turn on and I could not fix it in the app", "es": "La cámara no encendía y no pude arreglarlo dentro de la app" } },
+        { "id": "front_only", "label": { "en": "I could only use the front camera, not the sharper rear one", "es": "Solo pude usar la cámara frontal, no la trasera que es más nítida" } },
+        { "id": "flash_white", "label": { "en": "The fill light flashed my whole screen bright white", "es": "La luz de relleno iluminó toda mi pantalla de blanco" } },
+        { "id": "too_fast", "label": { "en": "It snapped the photo before I was ready", "es": "Tomó la foto antes de que estuviera lista" } },
+        { "id": "upload_fail", "label": { "en": "My photo failed to upload and sent me back to the start", "es": "Mi foto no se subió y me mandó de vuelta al inicio" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about capture", "es": "Otra cosa sobre la captura" } }
+      ]
+    },
+    {
+      "id": "d5",
+      "type": "multi",
+      "showIf": { "q1": ["products", "cant_buy"] },
+      "prompt": {
+        "en": "What went wrong with the products?",
+        "es": "¿Qué salió mal con los productos?"
+      },
+      "options": [
+        { "id": "shop_did_nothing", "label": { "en": "I tapped Shop and nothing happened", "es": "Toqué Comprar y no pasó nada" } },
+        { "id": "cant_buy", "label": { "en": "I could not buy them at all", "es": "No pude comprarlos de ninguna forma" } },
+        { "id": "lookalikes", "label": { "en": "They were not the products used in the look, just cheaper lookalikes", "es": "No eran los productos usados en el look, solo imitaciones más baratas" } },
+        { "id": "sku_mismatch", "label": { "en": "The product photo did not match the shade the link opened", "es": "La foto del producto no coincidía con el tono que abría el enlace" } },
+        { "id": "wrong_tone", "label": { "en": "They did not match my skin tone or undertone", "es": "No coincidían con mi tono de piel ni mi subtono" } },
+        { "id": "region_locked", "label": { "en": "The buy links only work in the US, not my country", "es": "Los enlaces de compra solo funcionan en EE. UU., no en mi país" } },
+        { "id": "no_price", "label": { "en": "I could not see the price before tapping through", "es": "No pude ver el precio antes de entrar" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about the products", "es": "Otra cosa sobre los productos" } }
+      ]
+    },
+    {
+      "id": "d6",
+      "type": "multi",
+      "showIf": { "q1": ["pricing"] },
+      "prompt": {
+        "en": "What bothered you about tries and pricing?",
+        "es": "¿Qué te molestó sobre las pruebas y el precio?"
+      },
+      "options": [
+        { "id": "too_few_free", "label": { "en": "Only 4 free tries ever, and onboarding used some before I understood the app", "es": "Solo 4 pruebas gratis en total, y el inicio usó algunas antes de que entendiera la app" } },
+        { "id": "blocked_no_warning", "label": { "en": "It blocked me and asked for money with no warning", "es": "Me bloqueó y pidió dinero sin avisar" } },
+        { "id": "paywall_too_soon", "label": { "en": "I hit the paywall before the results convinced me", "es": "Choqué con el muro de pago antes de que los resultados me convencieran" } },
+        { "id": "too_expensive", "label": { "en": "The price is too high for what the app does", "es": "El precio es muy alto para lo que hace la app" } },
+        { "id": "prefer_onetime", "label": { "en": "I would rather pay once than subscribe", "es": "Prefiero pagar una vez que suscribirme" } },
+        { "id": "dual_confusing", "label": { "en": "Having both a subscription and separate credit packs was confusing", "es": "Tener suscripción y paquetes de créditos por separado era confuso" } },
+        { "id": "paid_still_blocked", "label": { "en": "I already paid and it still blocked me as out of tries", "es": "Ya pagué y aun así me bloqueó por quedarme sin pruebas" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about tries or pricing", "es": "Otra cosa sobre las pruebas o el precio" } }
+      ]
+    },
+    {
+      "id": "d7",
+      "type": "multi",
+      "showIf": { "q1": ["persona"] },
+      "prompt": {
+        "en": "What felt off about your beauty type?",
+        "es": "¿Qué no te cuadró de tu tipo de belleza?"
+      },
+      "options": [
+        { "id": "not_me", "label": { "en": "The beauty type just did not sound like me", "es": "El tipo de belleza simplemente no sonaba a mí" } },
+        { "id": "quiz_vague", "label": { "en": "The quiz felt too short or vague to really know me", "es": "El test se sintió muy corto o vago para conocerme de verdad" } },
+        { "id": "generic", "label": { "en": "The description was generic, it could apply to anyone", "es": "La descripción era genérica, le queda a cualquiera" } },
+        { "id": "look_not_style", "label": { "en": "The look tied to my type was not my style", "es": "El look ligado a mi tipo no era mi estilo" } },
+        { "id": "no_redo", "label": { "en": "I could not redo or adjust the result after seeing it", "es": "No pude rehacer ni ajustar el resultado después de verlo" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about my beauty type", "es": "Otra cosa sobre mi tipo de belleza" } }
+      ]
+    },
+    {
+      "id": "d8",
+      "type": "multi",
+      "showIf": { "q1": ["performance", "account"] },
+      "prompt": {
+        "en": "Where did the app feel slow, stuck, or broken?",
+        "es": "¿Dónde sentiste la app lenta, trabada o rota?"
+      },
+      "options": [
+        { "id": "splash_hang", "label": { "en": "The opening logo screen hung before the app started", "es": "La pantalla del logo se quedó colgada antes de abrir la app" } },
+        { "id": "blank_tiles", "label": { "en": "Photos and tiles showed up blank or would not load", "es": "Las fotos y los recuadros salían en blanco o no cargaban" } },
+        { "id": "blank_before", "label": { "en": "My before photo in compare showed a blank panel, not my selfie", "es": "Mi foto de antes en la comparación salía en blanco, no mi selfie" } },
+        { "id": "swipe_lag", "label": { "en": "Swiping back stuttered or lagged", "es": "Deslizar para volver se trababa o iba con retraso" } },
+        { "id": "slow_gen", "label": { "en": "The try-on took a long time with no progress and no way to cancel", "es": "El try-on tardó mucho sin avance y sin forma de cancelar" } },
+        { "id": "online_but_dead", "label": { "en": "It seemed online but nothing would load", "es": "Parecía en línea pero nada cargaba" } },
+        { "id": "shaky", "label": { "en": "It felt shaky, like it might crash", "es": "Se sentía inestable, como si fuera a cerrarse" } },
+        { "id": "forgot_me", "label": { "en": "It opened into setup again as if it forgot my profile", "es": "Se abrió otra vez en la configuración como si olvidara mi perfil" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about performance", "es": "Otra cosa sobre el rendimiento" } }
+      ]
+    },
+    {
+      "id": "d9",
+      "type": "multi",
+      "showIf": { "q1": ["looks", "howto"] },
+      "prompt": {
+        "en": "What is missing in the looks or how-to?",
+        "es": "¿Qué falta en los looks o en el paso a paso?"
+      },
+      "options": [
+        { "id": "too_few_looks", "label": { "en": "There are not enough looks to choose from", "es": "No hay suficientes looks para elegir" } },
+        { "id": "not_my_style", "label": { "en": "None of the looks fit my style", "es": "Ninguno de los looks va con mi estilo" } },
+        { "id": "no_occasion", "label": { "en": "I could not find a look for my occasion (work, wedding, night out)", "es": "No encontré un look para mi ocasión (trabajo, boda, salida de noche)" } },
+        { "id": "no_skin_tone", "label": { "en": "I could not find a look for my skin tone", "es": "No encontré un look para mi tono de piel" } },
+        { "id": "howto_vague", "label": { "en": "The how-to steps were too vague to follow", "es": "Los pasos del paso a paso eran muy vagos para seguirlos" } },
+        { "id": "howto_no_product", "label": { "en": "The how-to did not say which product or shade to use", "es": "El paso a paso no decía qué producto o tono usar" } },
+        { "id": "other", "text": true, "label": { "en": "Something else about the looks or how-to", "es": "Otra cosa sobre los looks o el paso a paso" } }
+      ]
+    },
+    {
+      "id": "qf",
+      "type": "multi",
+      "prompt": {
+        "en": "What would make Lumi a must-have for you?",
+        "es": "¿Qué haría de Lumi algo imprescindible para ti?"
+      },
+      "subtitle": {
+        "en": "Pick anything you would love us to build.",
+        "es": "Elige todo lo que te encantaría que construyéramos."
+      },
+      "options": [
+        { "id": "in_app_buy", "label": { "en": "Buy the exact products right inside the app", "es": "Comprar los productos exactos dentro de la app" } },
+        { "id": "more_looks", "label": { "en": "More looks and styles to try", "es": "Más looks y estilos para probar" } },
+        { "id": "video_tryon", "label": { "en": "Video or moving try-on, not just a photo", "es": "Try-on en video o en movimiento, no solo una foto" } },
+        { "id": "hair", "label": { "en": "Try on hairstyles or hair color", "es": "Probar peinados o color de cabello" } },
+        { "id": "tone_match", "label": { "en": "More precise skin-tone and undertone matching", "es": "Coincidencia más precisa de tono de piel y subtono" } },
+        { "id": "intensity", "label": { "en": "A slider to dial the makeup up or down", "es": "Un control para subir o bajar la intensidad del maquillaje" } },
+        { "id": "clean_share", "label": { "en": "A clean before/after with no watermark to share", "es": "Un antes/después limpio, sin marca de agua, para compartir" } },
+        { "id": "filters", "label": { "en": "Filters by occasion or theme", "es": "Filtros por ocasión o tema" } },
+        { "id": "save_favs", "label": { "en": "Save and organize my favorite looks", "es": "Guardar y organizar mis looks favoritos" } },
+        { "id": "sign_in", "label": { "en": "Sign in so I never lose my looks", "es": "Iniciar sesión para no perder nunca mis looks" } },
+        { "id": "other", "text": true, "label": { "en": "Something else", "es": "Otra cosa" } }
+      ]
+    }
+  ],
+  "finalBox": {
+    "prompt": {
+      "en": "A message to the people who make Lumi. Any suggestion is welcome.",
+      "es": "Un mensaje para quienes hacen Lumi. Toda sugerencia es bienvenida."
+    },
+    "placeholder": {
+      "en": "Tell us what would make you stay, or what almost made you leave.",
+      "es": "Cuéntanos qué te haría quedarte, o qué casi te hace irte."
+    }
+  }
+}

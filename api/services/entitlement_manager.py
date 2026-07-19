@@ -91,6 +91,11 @@ from api.core.database import supabase_admin, supabase
 #     (no paywall talk until the user has tried the product).
 TRIAL_GEN_CAP = 4
 
+# One-time bonus granted for completing the in-trial feedback survey.
+# ADDITIVE to TRIAL_GEN_CAP (see can_generate + migration
+# 20260718000001) — TRIAL_GEN_CAP is never mutated by the grant.
+FEEDBACK_BONUS_GENS = 2
+
 # Daily cap — smooths the burn rate so binge users don't hit period
 # cap mid-week. Resets at UTC midnight via SQL on `generations.created_at`.
 DAILY_CAP_BY_PERIOD = {
@@ -329,9 +334,15 @@ def can_generate(user_id: str) -> EntitlementCheck:
             consumed_from="credit",
         )
 
-    # 2. Trial path — lifetime 4 gens, no day window.
+    # 2. Trial path — lifetime TRIAL_GEN_CAP gens, no day window.
+    #    feedback_bonus_gens is the one-time +2 earned by completing the
+    #    in-trial feedback survey; it is ADDITIVE to the base cap so
+    #    TRIAL_GEN_CAP stays the single source of truth (see migration
+    #    20260718000001). Effective allowance = base cap + bonus.
     trial_started = _parse_ts(user.get("trial_started_at"))
     trial_used = int(user.get("trial_generations_used") or 0)
+    feedback_bonus = int(user.get("feedback_bonus_gens") or 0)
+    effective_cap = TRIAL_GEN_CAP + feedback_bonus
 
     if trial_started is None:
         # First-ever generate call — stamp trial_started_at for
@@ -341,10 +352,10 @@ def can_generate(user_id: str) -> EntitlementCheck:
         return EntitlementCheck(
             allowed=True,
             reason="trial",
-            trial_gens_remaining=TRIAL_GEN_CAP,
+            trial_gens_remaining=effective_cap,
         )
 
-    gens_remaining = max(0, TRIAL_GEN_CAP - trial_used)
+    gens_remaining = max(0, effective_cap - trial_used)
 
     if gens_remaining > 0:
         return EntitlementCheck(
@@ -619,7 +630,7 @@ def _load_user(user_id: str) -> Optional[dict]:
                 "trial_started_at, trial_generations_used, "
                 "period_started_at, period_generations, "
                 "daily_generations, total_generations, last_generation_at, "
-                "credit_balance"
+                "credit_balance, feedback_bonus_gens"
             )
             .eq("id", user_id)
             .single()
@@ -724,6 +735,43 @@ def _start_trial(user_id: str) -> None:
         }).eq("id", user_id).execute()
     except Exception as e:
         print(f"EntitlementManager._start_trial failed: {e}")
+
+
+def grant_feedback_bonus(
+    user_id: str,
+    answers: dict,
+    message: Optional[str],
+    bonus: int = FEEDBACK_BONUS_GENS,
+) -> int:
+    """Record an in-trial feedback submission and, ONCE per user, grant
+    `bonus` extra trial generations (added to feedback_bonus_gens, which
+    can_generate treats as additive to TRIAL_GEN_CAP).
+
+    Atomic via the grant_feedback_bonus Postgres function (row lock on
+    users) so a double-submit race cannot double-grant free generations.
+    Returns the bonus actually granted (`bonus` on the first submission,
+    0 on every later one). Raises on RPC failure so the endpoint can
+    surface the error rather than telling the user they earned gens they
+    did not get.
+    """
+    resp = _db().rpc(
+        "grant_feedback_bonus",
+        {
+            "p_user_id": user_id,
+            "p_answers": answers or {},
+            "p_message": message,
+            "p_bonus": bonus,
+        },
+    ).execute()
+    # The function returns a scalar integer (bonus granted). PostgREST may
+    # surface it as the scalar, a single-element list, or a one-key dict
+    # depending on client/version — normalize all three.
+    data = resp.data
+    if isinstance(data, list):
+        data = data[0] if data else 0
+    if isinstance(data, dict):
+        data = next(iter(data.values()), 0)
+    return int(data or 0)
 
 
 def _parse_ts(val) -> Optional[datetime]:

@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
+import 'feedback_survey_screen.dart';
 import '../models/look_bundle.dart';
 import '../services/watermark.dart';
 import '../state/entitlement_store.dart';
@@ -227,6 +228,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// jobs don't carry a stable id field.
   DateTime? _paywallPushedForJobAt;
 
+  // Once-per-session guard for the primary (2-free-left) feedback-survey
+  // offer, so InheritedNotifier rebuilds can't re-stack it. The wall
+  // fallback is guarded separately (feedbackSubmitted only).
+  bool _feedbackPrimaryOffered = false;
+
   /// The live generation job **iff it belongs to the look on screen** —
   /// the one guarded handle every reader on this screen should use.
   ///
@@ -360,6 +366,20 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           // the failed generation against the same uploaded selfie —
           // same continuation the divergence path uses above.
           if (reason == EntitlementReason.trialExhausted) {
+            // Fallback feedback-bonus surface: offer the survey as an
+            // alternative to paying. Completing it grants +2 trial gens,
+            // which unblocks the generation without the paywall. Gated on
+            // feedbackSubmitted only (NOT the primary's session flag) so
+            // the wall is a real second chance for users who ignored or
+            // dismissed the 2-left beat.
+            if (!entitlement.feedbackSubmitted) {
+              final granted = await FeedbackSurveyScreen.show(context);
+              if (!mounted) return;
+              if (granted != null && granted > 0) {
+                _retryGeneration();
+                return;
+              }
+            }
             final unblocked =
                 await CreditPackFloatingWindow.showForTrialExhausted(context);
             if (!mounted) return;
@@ -381,6 +401,30 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             contextHeadline: headline,
             restrictToTiers: entitlement.upgradeLadderTargets,
           );
+        });
+      }
+    }
+
+    // Primary feedback-bonus surface — the "2 free left" beat. After a
+    // fresh generation COMPLETES and leaves the trial at <= 2 remaining
+    // (<= not == to tolerate the entitlement-count refresh lagging the
+    // job flip), invite the survey once per session. Guarded by
+    // `_feedbackPrimaryOffered` (rebuilds don't re-stack it) and
+    // `feedbackSubmitted` (never re-shows once done). Delayed a beat so
+    // the user enjoys the result and the low-trial capsule first. The
+    // wall fallback above catches anyone who dismisses this.
+    if (job != null && job.isComplete && !_feedbackPrimaryOffered) {
+      final entitlement = EntitlementScope.of(context);
+      final remaining = entitlement.trialGensRemaining;
+      if (!entitlement.feedbackSubmitted &&
+          remaining != null &&
+          remaining <= 2) {
+        _feedbackPrimaryOffered = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          await Future<void>.delayed(const Duration(seconds: 3));
+          if (!mounted) return;
+          if (EntitlementScope.of(context).feedbackSubmitted) return;
+          await FeedbackSurveyScreen.show(context);
         });
       }
     }

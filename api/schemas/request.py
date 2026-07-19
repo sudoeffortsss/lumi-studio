@@ -57,6 +57,26 @@ class UpsertProfileRequest(BaseModel):
     onboarding_selfie_path: str | None = Field(None, max_length=500)
 
 
+# --- 3b. Submit in-trial feedback survey ---
+class SubmitFeedbackRequest(BaseModel):
+    """In-trial dissatisfaction survey submission. Completing it grants a
+    one-time +2 trial generations (server-enforced, idempotent).
+
+    `answers` is the structured MCQ payload keyed by question id
+    (e.g. {"q1": ["result_not_me", "products"], "d1": [...]}); the
+    client owns the id vocabulary. `message` is the single free-text
+    "message to the makers" box. Kept schema-loose on purpose so adding
+    a survey question never requires a backend deploy.
+    """
+    answers: dict = Field(
+        default_factory=dict,
+        description="Structured MCQ answers keyed by question id",
+    )
+    message: str | None = Field(
+        None, max_length=4000, description="Free-text message to the makers (optional)"
+    )
+
+
 # --- 4. Save a quiz result ---
 class SaveQuizResultRequest(BaseModel):
     """A completed PSR quiz. Matches lib/app/models/persona_result.dart shape."""

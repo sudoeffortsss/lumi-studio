@@ -99,6 +99,7 @@ flutter:
     - assets/images/
     - assets/archetype_bundles.json
     - assets/look_bundles.json
+    - assets/feedback_survey.json
   # Bundled STATIC fonts (switched from variable fonts 2026-05-21).
   #
   # History: google_fonts (runtime fetch) was dropped in May 2026 after

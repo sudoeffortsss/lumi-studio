@@ -16,6 +16,7 @@ import '../data/look_bundle_repository.dart';
 import '../models/archetype_bundle.dart';
 import '../models/look_bundle.dart';
 import '../models/persona_result.dart';
+import 'feedback_survey_screen.dart';
 import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
@@ -33,8 +34,7 @@ import '../ui/glass_chip.dart';
 import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/lumi_top_banner.dart';
-// Commented out 2026-05-24 with the DevOnly settings block.
-// import '../ui/dev_only.dart';
+import '../ui/dev_only.dart';
 import '../ui/page_indicator.dart';
 import '../ui/pinned_image.dart';
 import '../ui/restart_widget.dart';
@@ -395,6 +395,25 @@ class _ProfileScreenState extends State<ProfileScreen>
                     Navigator.of(sheetCtx).pop();
                     _confirmAndDeleteAccount(context);
                   },
+                ),
+                // DEV-ONLY: open the in-trial feedback survey for
+                // on-device testing before its production trigger is
+                // wired. Tree-shaken in release (DevOnly).
+                DevOnly(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _SettingsDivider(),
+                      _SettingsRow(
+                        icon: Icons.rate_review_outlined,
+                        label: 'Open feedback survey (dev)',
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          FeedbackSurveyScreen.show(context);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
                 // ── DEV-ONLY settings entries (Preview Paywall / PAYG
                 // windows / Screenshot + Panel showcases) — commented

@@ -721,6 +721,80 @@ def get_credit_balance(user: UserPayload = Depends(verify_token)):
     }
 
 
+@app.get("/api/feedback-survey", tags=["Feedback"])
+def get_feedback_survey(user: UserPayload = Depends(verify_token)):
+    """Active in-trial survey definition, returned VERBATIM.
+
+    The row is the whole survey document in the same shape the client
+    bundles at assets/feedback_survey.json (each string an {en, es}
+    map), so survey copy can be edited without an app release and
+    without a backend deploy — no response_model on purpose, adding a
+    question or a locale must not require touching this file.
+
+    The client treats its bundled asset as the fallback, so a 404 (not
+    seeded yet) or any failure here degrades to the shipped survey
+    rather than blocking the user. Seed/refresh with
+    `python scripts/seed_feedback_survey.py`.
+    """
+    db = supabase_admin or supabase
+    try:
+        rows = (
+            db.table("feedback_surveys")
+            .select("definition")
+            .eq("is_active", True)
+            .order("updated_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=502, detail=f"Failed to load feedback survey: {e}"
+        )
+    if not rows:
+        raise HTTPException(status_code=404, detail="No active feedback survey")
+    return rows[0]["definition"]
+
+
+@app.post(
+    "/api/feedback",
+    response_model=res_models.SubmitFeedbackResponse,
+    tags=["Feedback"],
+)
+def submit_feedback(
+    payload: req_models.SubmitFeedbackRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    """Record the in-trial dissatisfaction survey and grant a ONE-TIME
+    +2 trial generations on the user's first submission.
+
+    Idempotent: re-submits are stored for analytics but grant 0 (the
+    grant is atomic via the grant_feedback_bonus RPC — a double-submit
+    race can't double-grant). The bonus is additive to TRIAL_GEN_CAP,
+    so the base trial cap is never mutated (migration 20260718000001 +
+    entitlement_manager). Uses ensure_user_exists so a feedback submit
+    from a fresh user still has a users row for the FK.
+    """
+    try:
+        granted = entitlement_manager.grant_feedback_bonus(
+            user.id, payload.answers, payload.message
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=502, detail=f"Failed to record feedback: {e}"
+        )
+
+    # Fresh remaining so the client can update its "X free left" capsule
+    # immediately without a round-trip through /api/generate.
+    check = entitlement_manager.can_generate(user.id)
+    return res_models.SubmitFeedbackResponse(
+        granted_bonus_gens=granted,
+        already_submitted=(granted == 0),
+        trial_gens_remaining=check.trial_gens_remaining,
+    )
+
+
 @app.post("/api/webhooks/revenuecat", tags=["Subscription"])
 # Plain `def`, NOT `async def`. The body is blocking — `sync_with_
 # revenuecat` makes a sync REST call to RevenueCat plus sync Supabase

@@ -201,6 +201,7 @@ class EntitlementStore extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       _trialAnnounceFloor = prefs.getInt(_kTrialAnnounceFloorKey);
+      _feedbackSubmitted = prefs.getBool(_kFeedbackSubmittedKey) ?? false;
     } catch (e) {
       debugPrint('trial_announce_floor load failed: $e');
     } finally {
@@ -208,6 +209,58 @@ class EntitlementStore extends ChangeNotifier {
       // Let the banner re-evaluate now that the floor is known.
       notifyListeners();
     }
+  }
+
+  // ── In-trial feedback bonus (one-time +2) ──────────────────────────────
+  // Server enforces the once-per-user grant atomically; this local flag is
+  // only a fast gate so the client doesn't re-prompt a user who already
+  // submitted. Persisted so the survey trigger stays quiet across restarts.
+  static const String _kFeedbackSubmittedKey = 'feedback_submitted';
+  bool _feedbackSubmitted = false;
+  bool get feedbackSubmitted => _feedbackSubmitted;
+
+  /// Fetch the remote survey definition (`GET /api/feedback-survey`).
+  /// Returns null when there is no active row yet or the call fails —
+  /// [FeedbackSurvey.load] then falls back to the bundled asset, so the
+  /// survey still opens offline. Lives here because the store already
+  /// owns the client-side feedback concern (submit + submitted flag) and
+  /// holds the only ApiClient reference reachable from the survey screen.
+  Future<Map<String, dynamic>?> fetchFeedbackSurvey() async {
+    try {
+      return await _api.getJson('/api/feedback-survey');
+    } catch (e) {
+      debugPrint('feedback survey fetch failed (using bundled): $e');
+      return null;
+    }
+  }
+
+  /// Submit the in-trial dissatisfaction survey. On the user's first
+  /// submission the backend grants +2 trial generations (additive to
+  /// TRIAL_GEN_CAP) and returns the fresh remaining, which we fold into
+  /// [trialGensRemaining] so the "X free left" capsule updates without a
+  /// round-trip. Returns the bonus granted (2 first time, 0 if already
+  /// submitted). Throws on network failure so the UI can offer retry.
+  Future<int> submitFeedback(
+    Map<String, dynamic> answers,
+    String? message,
+  ) async {
+    final resp = await _api.postJson('/api/feedback', body: {
+      'answers': answers,
+      if (message != null && message.trim().isNotEmpty)
+        'message': message.trim(),
+    });
+    final granted = (resp['granted_bonus_gens'] as num?)?.toInt() ?? 0;
+    final remaining = (resp['trial_gens_remaining'] as num?)?.toInt();
+    if (remaining != null) _trialGensRemaining = remaining;
+    _feedbackSubmitted = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kFeedbackSubmittedKey, true);
+    } catch (e) {
+      debugPrint('feedback_submitted persist failed: $e');
+    }
+    notifyListeners();
+    return granted;
   }
 
   // V1.0.1 atomic-purchase-flow lock (2026-05-18).

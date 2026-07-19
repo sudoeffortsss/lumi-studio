@@ -145,6 +145,13 @@ class UserProfileResponse(BaseModel):
     onboarding_selfie_path: Optional[str] = None
 
 
+# --- 7b. Feedback submission result ---
+class SubmitFeedbackResponse(BaseModel):
+    granted_bonus_gens: int
+    already_submitted: bool
+    trial_gens_remaining: Optional[int] = None
+
+
 # --- 7. Quiz result (persisted) ---
 class QuizResultItem(BaseModel):
     id: str
