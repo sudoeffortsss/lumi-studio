@@ -766,18 +766,29 @@ def submit_feedback(
     payload: req_models.SubmitFeedbackRequest,
     user: UserPayload = Depends(ensure_user_exists),
 ):
-    """Record the in-trial dissatisfaction survey and grant a ONE-TIME
-    +2 trial generations on the user's first submission.
+    """Record a FULL-survey submission and, the FIRST time only, grant
+    +10 trial generations.
 
-    Idempotent: re-submits are stored for analytics but grant 0 (the
-    grant is atomic via the grant_feedback_bonus RPC — a double-submit
-    race can't double-grant). The bonus is additive to TRIAL_GEN_CAP,
-    so the base trial cap is never mutated (migration 20260718000001 +
-    entitlement_manager). Uses ensure_user_exists so a feedback submit
-    from a fresh user still has a users row for the FK.
+    Re-scoped 2026-07-21 to a single one-time grant (was a repeatable
+    daily reward). The one-time gate lives inside the grant_feedback_bonus
+    RPC under a row lock on users (feedback_submitted_at IS NULL), so
+    concurrent or retried first submits can't double-grant.
+
+    The RPC's `reason` is returned verbatim: granted | already_submitted
+    | unknown_user. already_submitted and unknown_user both share
+    granted == 0, and the client shows different copy for each. Every
+    submission is stored for analytics regardless of whether it paid out.
+
+    The bonus is additive to TRIAL_GEN_CAP, so the base trial cap is
+    never mutated (migration 20260719000001 + entitlement_manager), and
+    it lands in feedback_bonus_gens, never in credit_balance (which is
+    paid PAYG currency reconciled against credit_pack_purchases).
+
+    Uses ensure_user_exists so a feedback submit from a fresh user still
+    has a users row for the FK.
     """
     try:
-        granted = entitlement_manager.grant_feedback_bonus(
+        granted, reason = entitlement_manager.grant_feedback_bonus(
             user.id, payload.answers, payload.message
         )
     except Exception as e:
@@ -786,13 +797,47 @@ def submit_feedback(
         )
 
     # Fresh remaining so the client can update its "X free left" capsule
-    # immediately without a round-trip through /api/generate.
+    # immediately (the +10 moves it upward) without a round-trip through
+    # /api/generate.
     check = entitlement_manager.can_generate(user.id)
     return res_models.SubmitFeedbackResponse(
         granted_bonus_gens=granted,
-        already_submitted=(granted == 0),
+        reason=reason,
         trial_gens_remaining=check.trial_gens_remaining,
     )
+
+
+@app.post(
+    "/api/feedback/quick",
+    response_model=res_models.QuickFeedbackResponse,
+    tags=["Feedback"],
+)
+def submit_quick_feedback(
+    payload: req_models.QuickFeedbackRequest,
+    user: UserPayload = Depends(ensure_user_exists),
+):
+    """Result-page quick feedback (the FullLookScreen thumbs/comment
+    capsule). Pure product-feedback collection: inserts a lightweight
+    feedback_submissions row with kind='quick' plus the look/generation
+    context and thumbs sentiment.
+
+    NEVER grants a bonus and NEVER sets feedback_submitted_at, so it is
+    fully decoupled from the one-time survey grant and carries no
+    entitlement in its response. The thumbs `sentiment` is its own
+    record and is not conflated with generations.is_favorite (portfolio
+    save stays separate).
+
+    Best-effort: a storage failure is swallowed inside the manager so a
+    lost quick-feedback row never blocks the user's result view.
+    """
+    entitlement_manager.record_quick_feedback(
+        user.id,
+        template_id=payload.template_id,
+        generation_id=payload.generation_id,
+        sentiment=payload.sentiment,
+        message=payload.message,
+    )
+    return res_models.QuickFeedbackResponse(ok=True)
 
 
 @app.post("/api/webhooks/revenuecat", tags=["Subscription"])

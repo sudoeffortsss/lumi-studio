@@ -57,10 +57,11 @@ class UpsertProfileRequest(BaseModel):
     onboarding_selfie_path: str | None = Field(None, max_length=500)
 
 
-# --- 3b. Submit in-trial feedback survey ---
+# --- 3b. Submit the full feedback survey ---
 class SubmitFeedbackRequest(BaseModel):
-    """In-trial dissatisfaction survey submission. Completing it grants a
-    one-time +2 trial generations (server-enforced, idempotent).
+    """Full feedback survey submission. Completing it the FIRST time
+    grants a one-time +10 trial generations (server-enforced, idempotent
+    on feedback_submitted_at). A second submission grants nothing.
 
     `answers` is the structured MCQ payload keyed by question id
     (e.g. {"q1": ["result_not_me", "products"], "d1": [...]}); the
@@ -74,6 +75,30 @@ class SubmitFeedbackRequest(BaseModel):
     )
     message: str | None = Field(
         None, max_length=4000, description="Free-text message to the makers (optional)"
+    )
+
+
+# --- 3c. Result-page quick feedback (never grants) ---
+class QuickFeedbackRequest(BaseModel):
+    """Lightweight product feedback from the result-page capsule on
+    FullLookScreen. Pure collection: it NEVER grants a bonus and NEVER
+    sets feedback_submitted_at (that stays reserved for the full survey).
+
+    `sentiment` is the thumbs signal and is recorded as its own record;
+    it must NOT be conflated with generations.is_favorite (portfolio
+    save stays a separate concern).
+    """
+    template_id: str | None = Field(
+        None, max_length=200, description="Look the user was viewing (context)"
+    )
+    generation_id: str | None = Field(
+        None, max_length=200, description="Generation the user reacted to (context)"
+    )
+    sentiment: str | None = Field(
+        None, pattern="^(up|down)$", description="Thumbs signal: 'up' or 'down'"
+    )
+    message: str | None = Field(
+        None, max_length=4000, description="Optional free-text note (optional)"
     )
 
 

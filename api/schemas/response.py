@@ -147,9 +147,27 @@ class UserProfileResponse(BaseModel):
 
 # --- 7b. Feedback submission result ---
 class SubmitFeedbackResponse(BaseModel):
+    """Outcome of one FULL-survey submission.
+
+    Re-scoped 2026-07-21 to the one-time +10 model. `reason` is passed
+    through from the grant_feedback_bonus RPC verbatim, never re-derived
+    in Python: already_submitted and unknown_user both share
+    granted_bonus_gens == 0 and the client shows different copy for each.
+    """
     granted_bonus_gens: int
-    already_submitted: bool
+    # granted           — the +10 was just added (first-ever submission)
+    # already_submitted — the survey was already completed once; nothing granted
+    # unknown_user      — no users row for this id (internal error state)
+    reason: str
     trial_gens_remaining: Optional[int] = None
+
+
+# --- 7c. Quick (result-page) feedback ---
+class QuickFeedbackResponse(BaseModel):
+    """Ack for the result-page quick-feedback capsule. Never grants
+    anything and never touches feedback_submitted_at, so there is no
+    reward or entitlement field to return."""
+    ok: bool = True
 
 
 # --- 7. Quiz result (persisted) ---

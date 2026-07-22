@@ -65,7 +65,7 @@ The manager exposes:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 from api.core.database import supabase_admin, supabase
@@ -91,10 +91,15 @@ from api.core.database import supabase_admin, supabase
 #     (no paywall talk until the user has tried the product).
 TRIAL_GEN_CAP = 4
 
-# One-time bonus granted for completing the in-trial feedback survey.
-# ADDITIVE to TRIAL_GEN_CAP (see can_generate + migration
-# 20260718000001) — TRIAL_GEN_CAP is never mutated by the grant.
-FEEDBACK_BONUS_GENS = 2
+# Bonus granted for completing the full feedback survey. ADDITIVE to
+# TRIAL_GEN_CAP (see can_generate + migration 20260719000001):
+# TRIAL_GEN_CAP is never mutated by the grant.
+#
+# Re-scoped 2026-07-21: a SINGLE one-time grant of +10, gated on
+# users.feedback_submitted_at IS NULL inside the grant_feedback_bonus
+# row lock. The earlier repeatable once-per-UTC-day model (with a
+# substantive-message test and a lifetime reward-day cap) is removed.
+FEEDBACK_BONUS_GENS = 10
 
 # Daily cap — smooths the burn rate so binge users don't hit period
 # cap mid-week. Resets at UTC midnight via SQL on `generations.created_at`.
@@ -335,10 +340,10 @@ def can_generate(user_id: str) -> EntitlementCheck:
         )
 
     # 2. Trial path — lifetime TRIAL_GEN_CAP gens, no day window.
-    #    feedback_bonus_gens is the one-time +2 earned by completing the
-    #    in-trial feedback survey; it is ADDITIVE to the base cap so
-    #    TRIAL_GEN_CAP stays the single source of truth (see migration
-    #    20260718000001). Effective allowance = base cap + bonus.
+    #    feedback_bonus_gens is the one-time +10 earned by completing the
+    #    feedback survey; it is ADDITIVE to the base cap so TRIAL_GEN_CAP
+    #    stays the single source of truth (see migration 20260719000001).
+    #    Effective allowance = base cap + bonus.
     trial_started = _parse_ts(user.get("trial_started_at"))
     trial_used = int(user.get("trial_generations_used") or 0)
     feedback_bonus = int(user.get("feedback_bonus_gens") or 0)
@@ -587,6 +592,10 @@ def get_state(user_id: str) -> dict:
     routing). Never raises.
     """
     check = can_generate(user_id)
+    # Second read on purpose: can_generate owns its own _load_user and
+    # may have written back (trial start / period rollover / self-heal),
+    # so re-reading gets post-write state for the feedback signal.
+    prompt = _should_prompt_feedback(_load_user(user_id))
     return {
         "allowed": check.allowed,
         "reason": check.reason,
@@ -595,9 +604,13 @@ def get_state(user_id: str) -> dict:
         "period_gens_remaining": check.period_gens_remaining,
         "subscription_period": check.subscription_period,
         # V1.0.1 PAYG fields. consumed_from is intentionally NOT
-        # surfaced — it's internal routing for record_generation only.
+        # surfaced: it's internal routing for record_generation only.
         "credit_balance": check.credit_balance,
         "can_buy_credits": check.can_buy_credits,
+        # Feedback survey signal (re-scoped 2026-07-21). Computed
+        # server-side; the client just renders the first-survey nudge.
+        # feedback_reward_available_today is gone with the daily model.
+        "should_prompt_feedback": prompt,
     }
 
 
@@ -630,7 +643,7 @@ def _load_user(user_id: str) -> Optional[dict]:
                 "trial_started_at, trial_generations_used, "
                 "period_started_at, period_generations, "
                 "daily_generations, total_generations, last_generation_at, "
-                "credit_balance, feedback_bonus_gens"
+                "credit_balance, feedback_bonus_gens, feedback_submitted_at"
             )
             .eq("id", user_id)
             .single()
@@ -737,22 +750,48 @@ def _start_trial(user_id: str) -> None:
         print(f"EntitlementManager._start_trial failed: {e}")
 
 
+def _should_prompt_feedback(user: Optional[dict]) -> bool:
+    """The user has generated at least twice and has never submitted the
+    full survey. Drives the one-time first-survey nudge (the top capsule
+    on FullLook / the Home suggestion entry). Once feedback_submitted_at
+    is set, the survey is still discoverable but no longer pushed.
+
+    Deliberately does NOT count rows in feedback_submissions. State
+    derived from a user-deletable table was the 2026-05-13 bug that let
+    users game quota by deleting rows: feedback_submitted_at on the
+    users row is the only source of truth.
+    """
+    if not user:
+        return False
+    return (
+        int(user.get("total_generations") or 0) >= 2
+        and user.get("feedback_submitted_at") is None
+    )
+
+
 def grant_feedback_bonus(
     user_id: str,
     answers: dict,
     message: Optional[str],
     bonus: int = FEEDBACK_BONUS_GENS,
-) -> int:
-    """Record an in-trial feedback submission and, ONCE per user, grant
+) -> tuple[int, str]:
+    """Record a full-survey submission and, the FIRST time only, grant
     `bonus` extra trial generations (added to feedback_bonus_gens, which
     can_generate treats as additive to TRIAL_GEN_CAP).
 
-    Atomic via the grant_feedback_bonus Postgres function (row lock on
-    users) so a double-submit race cannot double-grant free generations.
-    Returns the bonus actually granted (`bonus` on the first submission,
-    0 on every later one). Raises on RPC failure so the endpoint can
-    surface the error rather than telling the user they earned gens they
-    did not get.
+    Returns (granted, reason). `reason` is passed through from the RPC
+    verbatim, one of granted | already_submitted | unknown_user.
+    **Never re-derive it from `granted`**: already_submitted and
+    unknown_user both share granted == 0 and the client shows different
+    copy for each.
+
+    The one-time gate lives inside the Postgres function under a row
+    lock on users (feedback_submitted_at IS NULL). That lock also makes
+    ApiClient's central retry safe: a duplicate POST of the same first
+    submission lands as already_submitted, not a second grant.
+
+    Raises on RPC failure so the endpoint surfaces the error rather than
+    telling the user they earned gens they did not get.
     """
     resp = _db().rpc(
         "grant_feedback_bonus",
@@ -763,15 +802,52 @@ def grant_feedback_bonus(
             "p_bonus": bonus,
         },
     ).execute()
-    # The function returns a scalar integer (bonus granted). PostgREST may
-    # surface it as the scalar, a single-element list, or a one-key dict
-    # depending on client/version — normalize all three.
+    # The function returns a single (granted integer, reason text) row.
+    # PostgREST surfaces a set-returning function as a list of dicts, but
+    # a single-row result may arrive unwrapped: handle both.
     data = resp.data
     if isinstance(data, list):
-        data = data[0] if data else 0
-    if isinstance(data, dict):
-        data = next(iter(data.values()), 0)
-    return int(data or 0)
+        data = data[0] if data else {}
+    if not isinstance(data, dict):
+        # Unexpected shape (e.g. a bare scalar from a stale function
+        # signature). Trust the number, infer the reason conservatively.
+        return (int(data or 0), "granted" if data else "already_submitted")
+    granted = int(data.get("granted") or 0)
+    reason = data.get("reason") or ("granted" if granted else "already_submitted")
+    return (granted, str(reason))
+
+
+def record_quick_feedback(
+    user_id: str,
+    template_id: Optional[str] = None,
+    generation_id: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    message: Optional[str] = None,
+) -> None:
+    """Insert a lightweight result-page quick-feedback row (kind='quick').
+
+    NEVER grants and NEVER touches feedback_submitted_at: this is pure
+    product-feedback collection, distinct from the one-time survey grant.
+    The thumbs `sentiment` is recorded here and must NOT be conflated
+    with generations.is_favorite (portfolio save stays separate).
+
+    Best-effort: a DB write error is logged, not raised, so a failed
+    insert never blocks the user's result view.
+    """
+    try:
+        _db().table("feedback_submissions").insert(
+            {
+                "user_id": user_id,
+                "kind": "quick",
+                "template_id": template_id,
+                "generation_id": generation_id,
+                "sentiment": sentiment,
+                "message": message,
+                "granted_bonus": False,
+            }
+        ).execute()
+    except Exception as e:
+        print(f"EntitlementManager.record_quick_feedback failed: {e}")
 
 
 def _parse_ts(val) -> Optional[datetime]:
