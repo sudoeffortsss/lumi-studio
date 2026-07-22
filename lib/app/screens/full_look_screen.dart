@@ -24,6 +24,7 @@ import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/lumi_top_banner.dart';
+import '../ui/result_feedback_capsule.dart';
 import '../ui/smart_product_image.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/shell_route.dart';
@@ -228,10 +229,27 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// jobs don't carry a stable id field.
   DateTime? _paywallPushedForJobAt;
 
-  // Once-per-session guard for the primary (2-free-left) feedback-survey
-  // offer, so InheritedNotifier rebuilds can't re-stack it. The wall
-  // fallback is guarded separately (feedbackSubmitted only).
-  bool _feedbackPrimaryOffered = false;
+  /// In-session re-entrancy guard ONLY. The durable once-per-user guard
+  /// is [EntitlementStore.firstFeedbackPromptShown] (persisted) — this
+  /// bool exists purely so InheritedNotifier rebuilds inside ONE screen
+  /// can't double-stack the dialog during the async gap between deciding
+  /// to show and the persisted flag landing.
+  ///
+  /// It must never be the only guard: it is per-State, so it resets on
+  /// every fresh FullLookScreen and on relaunch. That leak used to be
+  /// masked by the one-shot `feedbackSubmitted` latch; now that the
+  /// survey is repeatable the mask is gone, so the persisted flag is
+  /// what actually prevents re-prompting.
+  bool _feedbackPromptInFlight = false;
+
+  /// A-line visibility: the one-time top capsule that invites the user into the
+  /// FULL feedback survey (+10 free looks). Flipped true once, a beat after the
+  /// generation completes, and only when the server says the user qualifies and
+  /// the persisted latch hasn't fired. Tapping it opens the survey; ✕ or tap
+  /// hides it. The durable once-per-user guard is
+  /// [EntitlementStore.firstFeedbackPromptShown] (persisted) — this bool only
+  /// drives whether the capsule is painted in THIS screen.
+  bool _feedbackCapsuleVisible = false;
 
   /// The live generation job **iff it belongs to the look on screen** —
   /// the one guarded handle every reader on this screen should use.
@@ -366,20 +384,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           // the failed generation against the same uploaded selfie —
           // same continuation the divergence path uses above.
           if (reason == EntitlementReason.trialExhausted) {
-            // Fallback feedback-bonus surface: offer the survey as an
-            // alternative to paying. Completing it grants +2 trial gens,
-            // which unblocks the generation without the paywall. Gated on
-            // feedbackSubmitted only (NOT the primary's session flag) so
-            // the wall is a real second chance for users who ignored or
-            // dismissed the 2-left beat.
-            if (!entitlement.feedbackSubmitted) {
-              final granted = await FeedbackSurveyScreen.show(context);
-              if (!mounted) return;
-              if (granted != null && granted > 0) {
-                _retryGeneration();
-                return;
-              }
-            }
+            // The feedback survey is NOT offered on this wall (decided
+            // 2026-07-19). It is no longer a pay-alternative —
+            // it lives permanently on Home + Settings, plus the one-time
+            // automatic prompt below. Straight to the PAYG window.
             final unblocked =
                 await CreditPackFloatingWindow.showForTrialExhausted(context);
             if (!mounted) return;
@@ -405,26 +413,41 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       }
     }
 
-    // Primary feedback-bonus surface — the "2 free left" beat. After a
-    // fresh generation COMPLETES and leaves the trial at <= 2 remaining
-    // (<= not == to tolerate the entitlement-count refresh lagging the
-    // job flip), invite the survey once per session. Guarded by
-    // `_feedbackPrimaryOffered` (rebuilds don't re-stack it) and
-    // `feedbackSubmitted` (never re-shows once done). Delayed a beat so
-    // the user enjoys the result and the low-trial capsule first. The
-    // wall fallback above catches anyone who dismisses this.
-    if (job != null && job.isComplete && !_feedbackPrimaryOffered) {
+    // One-time automatic survey prompt — the A-line top capsule (was a modal
+    // pre-2026-07-21; owner re-scope made it a non-blocking top capsule that
+    // taps through to the FULL survey).
+    //
+    // Trigger is the SERVER signal `shouldPromptFeedback` (true once the
+    // user has consumed 2 generations AND has never submitted). It is
+    // deliberately NOT derived from `trialGensRemaining`: earning a
+    // feedback bonus pushes that number back UP, so any client-side
+    // arithmetic on it would re-arm the trigger after a reward.
+    //
+    // Two guards, doing different jobs:
+    //   - `firstFeedbackPromptShown` (persisted, EntitlementStore) is the
+    //     durable once-per-user latch. Awaited BEFORE showing so a crash,
+    //     relaunch, or a second FullLookScreen can't re-prompt.
+    //   - `_feedbackPromptInFlight` (per-State) only stops rebuilds within
+    //     THIS screen from stacking a second capsule while the above is
+    //     being written.
+    // Delayed a beat so the user enjoys their result first.
+    if (job != null && job.isComplete && !_feedbackPromptInFlight) {
       final entitlement = EntitlementScope.of(context);
-      final remaining = entitlement.trialGensRemaining;
-      if (!entitlement.feedbackSubmitted &&
-          remaining != null &&
-          remaining <= 2) {
-        _feedbackPrimaryOffered = true;
+      if (entitlement.shouldPromptFeedback &&
+          !entitlement.firstFeedbackPromptShown) {
+        _feedbackPromptInFlight = true;
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           await Future<void>.delayed(const Duration(seconds: 3));
           if (!mounted) return;
-          if (EntitlementScope.of(context).feedbackSubmitted) return;
-          await FeedbackSurveyScreen.show(context);
+          final store = EntitlementScope.of(context);
+          // Re-check after the delay — another surface (Home entry,
+          // Settings) may have shown or submitted it in the meantime.
+          if (store.firstFeedbackPromptShown) return;
+          // Latch BEFORE showing: if the user backgrounds/kills the app
+          // with the capsule up, the prompt must still not come back.
+          await store.markFirstFeedbackPromptShown();
+          if (!mounted) return;
+          setState(() => _feedbackCapsuleVisible = true);
         });
       }
     }
@@ -820,6 +843,18 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // the 2026-06-06 contamination is structurally unrepresentable now.
     final bool isFavorite = liveHist?.isFavorite ?? job?.isFavorite ?? false;
 
+    // B-line quick-feedback capsule (pure product feedback, NO reward).
+    // Auto-shows on each result the user can act on, until they dismiss it
+    // once — then the persisted `resultFeedbackCapsuleDismissed` latch stops
+    // the auto-show (Home stays the manual path). Suppressed while the A-line
+    // one-time survey capsule is up so the two never stack at the top.
+    final entitlement = EntitlementScope.of(context);
+    final bool showQuickFeedback = canAct &&
+        !entitlement.resultFeedbackCapsuleDismissed &&
+        !_feedbackCapsuleVisible;
+    // The completed generation's DB row id, when one backs this result.
+    final String? generationId = liveHist?.id ?? job?.generationId;
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1013,6 +1048,60 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             ),
           ),
         ),
+
+        // Feedback capsules — top-center, using the LumiCapsule material.
+        // Only ever one at a time: the A-line one-time survey invite takes the
+        // slot when visible; otherwise the B-line quick-feedback capsule shows.
+        if (_feedbackCapsuleVisible)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            left: 12,
+            right: 12,
+            child: SafeArea(
+              bottom: false,
+              child: Center(
+                child: LumiCapsule(
+                  icon: Icons.auto_awesome_rounded,
+                  message: AppLocalizations.of(context)!.feedbackCapsuleTitle,
+                  onTap: () {
+                    setState(() => _feedbackCapsuleVisible = false);
+                    FeedbackSurveyScreen.show(context);
+                  },
+                  onDismiss: () =>
+                      setState(() => _feedbackCapsuleVisible = false),
+                ),
+              ),
+            ),
+          )
+        else if (showQuickFeedback)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 8,
+            left: 12,
+            right: 12,
+            child: SafeArea(
+              bottom: false,
+              child: Center(
+                child: ResultFeedbackCapsule(
+                  // Key by the result identity so a new result mounts a fresh
+                  // capsule (re-appears), while rebuilds of the same result
+                  // preserve its answered/collapsed phase.
+                  key: ValueKey('quick-feedback-${generationId ?? widget.look.id}'),
+                  templateId: widget.look.id,
+                  generationId: generationId,
+                  onDismissPersistent: () =>
+                      entitlement.markResultFeedbackCapsuleDismissed(),
+                  // 👍 convenience-favorite only when there's something to save
+                  // and it isn't already saved — never un-favorites. Sentiment
+                  // itself is recorded via submitQuickFeedback inside the capsule.
+                  onLike: (canAct && !isFavorite)
+                      ? () {
+                          _toggleFavorite();
+                        }
+                      : null,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

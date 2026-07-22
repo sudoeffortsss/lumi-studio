@@ -183,6 +183,12 @@ class EntitlementStore extends ChangeNotifier {
   // /api/entitlement and the 402 detail body of /api/generate.
   int _creditBalance = 0;
   bool _canBuyCredits = false;
+  // Feedback-survey signal. SERVER-DERIVED and must never be recomputed
+  // client-side from [trialGensRemaining] — the backend owns the total
+  // generation count and the one-time submitted flag, and any local arithmetic
+  // would drift the moment the +10 bonus lands on another device. Absent on
+  // older backends → false (no prompt).
+  bool _shouldPromptFeedback = false;
 
   // ── Low-trial reminder de-dup (persisted) ──────────────────────────────
   // The "X free tries left" countdown capsule must fire only on the DECREMENT
@@ -193,15 +199,39 @@ class EntitlementStore extends ChangeNotifier {
   // show until that persisted value is read, so a restart can't flash the
   // capsule during the pre-load window. Was previously widget-State only,
   // which is recreated every launch → the "shows on every restart" bug.
+  //
+  // 2026-07-19 — the floor's original design assumed `trial_gens_remaining`
+  // is MONOTONICALLY DECREASING. The repeatable feedback survey breaks that:
+  // a granted bonus raises `effective_cap`, so remaining can jump UP (2 → 3).
+  // With a plain monotonic floor the user would then burn back down to 2 and
+  // get NO capsule, because 2 is not "strictly lower than the floor" anymore
+  // — the last two free tries of the earned bonus would pass silently. The
+  // fix is [_observeTrialRemaining]: we also persist the last remaining count
+  // we actually saw, and when the new count is HIGHER than that, we release
+  // the floor. Rationale for why that is still safe against the original bug:
+  // a cold restart re-reads the SAME count (no upward jump), so the floor
+  // survives and the capsule stays quiet — only a real cap increase, which
+  // only the server can produce, clears it. Announcing after a genuine
+  // upward jump is correct, not a regression: reaching 2-left again is a NEW
+  // decrement event on a NEW allowance, not a replay of one already seen.
   static const String _kTrialAnnounceFloorKey = 'trial_announce_floor';
+  // Last `trial_gens_remaining` observed from the server. Persisted purely to
+  // detect the upward jump across a restart (bonus granted on another device,
+  // or granted right before the app was killed).
+  static const String _kTrialLastRemainingKey = 'trial_last_remaining';
   int? _trialAnnounceFloor;
+  int? _trialLastRemaining;
   bool _announceFloorLoaded = false;
 
   Future<void> _loadTrialAnnounceFloor() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       _trialAnnounceFloor = prefs.getInt(_kTrialAnnounceFloorKey);
-      _feedbackSubmitted = prefs.getBool(_kFeedbackSubmittedKey) ?? false;
+      _trialLastRemaining = prefs.getInt(_kTrialLastRemainingKey);
+      _firstFeedbackPromptShown =
+          await _readFirstPromptShown(prefs);
+      _resultFeedbackCapsuleDismissed =
+          prefs.getBool(_kResultFeedbackCapsuleDismissedKey) ?? false;
     } catch (e) {
       debugPrint('trial_announce_floor load failed: $e');
     } finally {
@@ -211,20 +241,117 @@ class EntitlementStore extends ChangeNotifier {
     }
   }
 
-  // ── In-trial feedback bonus (one-time +2) ──────────────────────────────
-  // Server enforces the once-per-user grant atomically; this local flag is
-  // only a fast gate so the client doesn't re-prompt a user who already
-  // submitted. Persisted so the survey trigger stays quiet across restarts.
-  static const String _kFeedbackSubmittedKey = 'feedback_submitted';
-  bool _feedbackSubmitted = false;
-  bool get feedbackSubmitted => _feedbackSubmitted;
+  // ── Feedback survey: first AUTOMATIC prompt latch ──────────────────────
+  // Completing the full survey ONCE grants +10 free looks (server-side, into
+  // users.feedback_bonus_gens). The survey stays reachable from Home so a user
+  // who submitted can still leave notes, but only the first submission earns.
+  // What we persist here is whether the ONE automatic top-capsule prompt has
+  // already been pushed at the user, so we don't re-interrupt them on every
+  // FullLookScreen entry. The trigger condition itself is server-derived
+  // ([shouldPromptFeedback], which flips off once feedback_submitted_at is set).
+  //
+  // Renamed from `feedback_submitted` on 2026-07-19: the old key's value is
+  // migrated across on first read, so a user who had submitted under the old
+  // build is treated as already-prompted and never auto-prompted again.
+  static const String _kFeedbackFirstPromptShownKey =
+      'feedback_first_prompt_shown';
+  static const String _kLegacyFeedbackSubmittedKey = 'feedback_submitted';
+  bool _firstFeedbackPromptShown = false;
+
+  /// True once the one automatic feedback prompt has been shown to this user.
+  /// **Not** "has the user ever submitted" — the survey is repeatable and the
+  /// manual Home / Settings entries are never gated on this.
+  bool get firstFeedbackPromptShown => _firstFeedbackPromptShown;
+
+  Future<bool> _readFirstPromptShown(SharedPreferences prefs) async {
+    final current = prefs.getBool(_kFeedbackFirstPromptShownKey);
+    if (current != null) return current;
+    // Migration: carry the retired one-shot flag across exactly once, then
+    // drop it so we never read it again.
+    final legacy = prefs.getBool(_kLegacyFeedbackSubmittedKey) ?? false;
+    try {
+      await prefs.setBool(_kFeedbackFirstPromptShownKey, legacy);
+      await prefs.remove(_kLegacyFeedbackSubmittedKey);
+    } catch (e) {
+      debugPrint('feedback first-prompt migration failed: $e');
+    }
+    return legacy;
+  }
+
+  /// Latch the automatic prompt as shown. The auto-prompt call site must
+  /// `await` this BEFORE it navigates, so a screen rebuilt mid-flow (or a
+  /// second FullLookScreen pushed immediately after) can't race a second
+  /// prompt in. Idempotent; notifies so any widget observing the latch
+  /// (e.g. a "share feedback" nudge dot) settles.
+  Future<void> markFirstFeedbackPromptShown() async {
+    if (_firstFeedbackPromptShown) return;
+    _firstFeedbackPromptShown = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kFeedbackFirstPromptShownKey, true);
+    } catch (e) {
+      debugPrint('feedback_first_prompt_shown persist failed: $e');
+    }
+  }
+
+  // ── Result-page quick-feedback capsule dismissal (persisted) ───────────
+  // The B-line quick-feedback capsule on FullLookScreen auto-shows after each
+  // generation UNTIL the user dismisses it once; from then on it never
+  // auto-shows again (the Home entry stays the manual path). This flag records
+  // that first dismiss. It carries NO reward semantics — quick feedback never
+  // grants and never touches feedback_submitted_at.
+  static const String _kResultFeedbackCapsuleDismissedKey =
+      'result_feedback_capsule_dismissed';
+  bool _resultFeedbackCapsuleDismissed = false;
+
+  /// True once the user has dismissed the result-page quick-feedback capsule
+  /// at least once. The capsule should stop auto-showing after this flips.
+  bool get resultFeedbackCapsuleDismissed => _resultFeedbackCapsuleDismissed;
+
+  /// Latch the result-page quick-feedback capsule as dismissed. Idempotent;
+  /// notifies so any FullLookScreen currently showing it settles.
+  Future<void> markResultFeedbackCapsuleDismissed() async {
+    if (_resultFeedbackCapsuleDismissed) return;
+    _resultFeedbackCapsuleDismissed = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kResultFeedbackCapsuleDismissedKey, true);
+    } catch (e) {
+      debugPrint('result_feedback_capsule_dismissed persist failed: $e');
+    }
+  }
+
+  /// Submit a result-page quick-feedback note (B-line). Fire-and-forget and
+  /// fail-soft: a dropped note must never interrupt the user looking at their
+  /// result. NEVER grants a bonus and NEVER sets feedback_submitted_at — it is
+  /// pure product-feedback collection, distinct from the rewarded full survey.
+  Future<void> submitQuickFeedback({
+    String? templateId,
+    String? generationId,
+    String? sentiment,
+    String? message,
+  }) async {
+    try {
+      await _api.postJson('/api/feedback/quick', body: {
+        'template_id': ?templateId,
+        'generation_id': ?generationId,
+        'sentiment': ?sentiment,
+        if (message != null && message.trim().isNotEmpty)
+          'message': message.trim(),
+      });
+    } catch (e) {
+      debugPrint('submitQuickFeedback failed (ignored): $e');
+    }
+  }
 
   /// Fetch the remote survey definition (`GET /api/feedback-survey`).
   /// Returns null when there is no active row yet or the call fails —
   /// [FeedbackSurvey.load] then falls back to the bundled asset, so the
   /// survey still opens offline. Lives here because the store already
-  /// owns the client-side feedback concern (submit + submitted flag) and
-  /// holds the only ApiClient reference reachable from the survey screen.
+  /// owns the client-side feedback concern (submit + the auto-prompt latch)
+  /// and holds the only ApiClient reference reachable from the survey screen.
   Future<Map<String, dynamic>?> fetchFeedbackSurvey() async {
     try {
       return await _api.getJson('/api/feedback-survey');
@@ -234,13 +361,27 @@ class EntitlementStore extends ChangeNotifier {
     }
   }
 
-  /// Submit the in-trial dissatisfaction survey. On the user's first
-  /// submission the backend grants +2 trial generations (additive to
-  /// TRIAL_GEN_CAP) and returns the fresh remaining, which we fold into
-  /// [trialGensRemaining] so the "X free left" capsule updates without a
-  /// round-trip. Returns the bonus granted (2 first time, 0 if already
-  /// submitted). Throws on network failure so the UI can offer retry.
+  /// Submit the feedback survey. Returns the bonus granted only; prefer
+  /// [submitFeedbackDetailed] when the caller needs to explain WHY nothing
+  /// was granted. Throws on network failure so the UI can offer retry.
   Future<int> submitFeedback(
+    Map<String, dynamic> answers,
+    String? message,
+  ) async =>
+      (await submitFeedbackDetailed(answers, message)).grantedBonus;
+
+  /// Submit the full feedback survey and keep the backend's verdict.
+  ///
+  /// The reward is one-time: the FIRST completed submission grants +10 free
+  /// looks (server-side, into the additive trial-bonus bucket); every later
+  /// submission is stored but grants nothing and returns `already_submitted`.
+  /// The server owns that decision and names it in `reason`; the client only
+  /// maps the name to copy and never re-derives it locally.
+  ///
+  /// When the +10 lands, the fresh `trial_gens_remaining` is folded into
+  /// [trialGensRemaining] here so the "X free left" capsule updates without a
+  /// round-trip.
+  Future<FeedbackSubmitResult> submitFeedbackDetailed(
     Map<String, dynamic> answers,
     String? message,
   ) async {
@@ -251,16 +392,24 @@ class EntitlementStore extends ChangeNotifier {
     });
     final granted = (resp['granted_bonus_gens'] as num?)?.toInt() ?? 0;
     final remaining = (resp['trial_gens_remaining'] as num?)?.toInt();
-    if (remaining != null) _trialGensRemaining = remaining;
-    _feedbackSubmitted = true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kFeedbackSubmittedKey, true);
-    } catch (e) {
-      debugPrint('feedback_submitted persist failed: $e');
+    if (remaining != null) {
+      _trialGensRemaining = remaining;
+      // The +10 is exactly the upward jump the announce floor has to survive —
+      // hand it to the observer so the capsule can fire again on the way back
+      // down. See [shouldAnnounceTrial].
+      unawaited(_observeTrialRemaining(remaining));
     }
+    // The user has now been asked at least once — never auto-prompt again,
+    // whatever route brought them here.
+    unawaited(markFirstFeedbackPromptShown());
     notifyListeners();
-    return granted;
+    return FeedbackSubmitResult(
+      grantedBonus: granted,
+      reason: resp['reason'] as String? ??
+          (granted > 0
+              ? FeedbackSubmitResult.granted
+              : FeedbackSubmitResult.alreadySubmitted),
+    );
   }
 
   // V1.0.1 atomic-purchase-flow lock (2026-05-18).
@@ -361,17 +510,60 @@ class EntitlementStore extends ChangeNotifier {
   int? get dailyGensRemaining => _dailyGensRemaining;
   int? get periodGensRemaining => _periodGensRemaining;
 
+  /// Server's verdict on whether to fire the ONE automatic feedback prompt:
+  /// true once the user has consumed their first 2 generations and has never
+  /// submitted. Pair it with [firstFeedbackPromptShown] at the call site —
+  /// this getter says "the user qualifies", the latch says "we already
+  /// asked". Never derive this from [trialGensRemaining]; the backend counts
+  /// total generations, which is not the same series as trial remaining once
+  /// a subscription or a bonus is in play.
+  bool get shouldPromptFeedback => _shouldPromptFeedback;
+
   /// Whether the low-trial reminder capsule should show for [remaining] RIGHT
   /// NOW: it's in the last-two window (1 or 2 left) AND a strictly-newer low
   /// than anything already announced + persisted. Returns false until the
   /// persisted floor has loaded, so a cold restart never re-flashes a count
   /// the user already saw. Pure — the caller invokes [markTrialAnnounced] once
   /// the capsule has actually been shown (on dismiss).
+  ///
+  /// **Non-monotonic remaining (2026-07-19).** The floor alone was sufficient
+  /// while `trial_gens_remaining` only ever fell. The repeatable feedback
+  /// bonus raises `effective_cap`, so remaining can rise (2 → 3), and a pure
+  /// floor would then swallow the capsule forever after: the user burns the
+  /// bonus back down to 2 and 1 with no warning at all. The floor is NOT
+  /// deleted — it is *released* by [_observeTrialRemaining] at the exact
+  /// moment the server reports a higher count than the one we last saw. So:
+  ///   - same count re-read on a cold restart → floor intact → no capsule
+  ///     (the original bug stays fixed);
+  ///   - genuine new low after an upward jump → floor was released → the
+  ///     capsule fires once per newly-earned decrement, as designed.
   bool shouldAnnounceTrial(int remaining) =>
       _announceFloorLoaded &&
       remaining > 0 &&
       remaining <= 2 &&
       (_trialAnnounceFloor == null || remaining < _trialAnnounceFloor!);
+
+  /// Record the latest server-reported [remaining] and release the announce
+  /// floor when the count went UP (feedback bonus granted → higher
+  /// `effective_cap`). Only an upward move clears the floor; equal or lower
+  /// counts leave it exactly as-is, which is what keeps a cold restart from
+  /// re-flashing an already-seen count. Called from every path that learns a
+  /// fresh remaining: [_doRefresh], [submitFeedbackDetailed],
+  /// [recordBackendBlock].
+  Future<void> _observeTrialRemaining(int? remaining) async {
+    if (remaining == null) return;
+    final previous = _trialLastRemaining;
+    final jumpedUp = previous != null && remaining > previous;
+    _trialLastRemaining = remaining;
+    if (jumpedUp) _trialAnnounceFloor = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kTrialLastRemainingKey, remaining);
+      if (jumpedUp) await prefs.remove(_kTrialAnnounceFloorKey);
+    } catch (e) {
+      debugPrint('trial_last_remaining write failed: $e');
+    }
+  }
 
   /// Persist that the reminder for [remaining] has been shown, so it won't
   /// re-appear (this session or after a restart). Idempotent; only ever lowers
@@ -481,6 +673,13 @@ class EntitlementStore extends ChangeNotifier {
       // the floating window won't open and we fall through to legacy.
       _creditBalance = body['credit_balance'] as int? ?? 0;
       _canBuyCredits = body['can_buy_credits'] as bool? ?? false;
+      // Feedback-survey signal — taken verbatim from the server. A backend
+      // that predates it simply omits the key and we stay silent.
+      _shouldPromptFeedback = body['should_prompt_feedback'] as bool? ?? false;
+      // Fold the fresh count into the announce bookkeeping BEFORE notifying,
+      // so a bonus-driven upward jump releases the floor in the same frame
+      // the capsule re-evaluates.
+      unawaited(_observeTrialRemaining(_trialGensRemaining));
       _loaded = true;
       notifyListeners();
     } catch (e) {
@@ -639,6 +838,9 @@ class EntitlementStore extends ChangeNotifier {
     _allowed = false;
     _reason = EntitlementReason.fromString(reason);
     _trialGensRemaining = trialGensRemaining ?? _trialGensRemaining;
+    if (trialGensRemaining != null) {
+      unawaited(_observeTrialRemaining(trialGensRemaining));
+    }
     _dailyGensRemaining = dailyGensRemaining ?? _dailyGensRemaining;
     _periodGensRemaining = periodGensRemaining ?? _periodGensRemaining;
     if (subscriptionPeriod != null) {
@@ -902,4 +1104,35 @@ class CreditPackPurchaseOutcome {
   bool get isSuccess => kind == CreditPackPurchaseOutcomeKind.success;
   bool get isCancelled => kind == CreditPackPurchaseOutcomeKind.cancelled;
   bool get isFailure => kind == CreditPackPurchaseOutcomeKind.failure;
+}
+
+/// The backend's verdict on one full-survey submission.
+///
+/// [reason] is the server's own name for the outcome — the client maps it to
+/// copy and never re-computes the one-time-grant rule locally.
+class FeedbackSubmitResult {
+  const FeedbackSubmitResult({
+    required this.grantedBonus,
+    required this.reason,
+  });
+
+  /// Free looks added by this submission: 10 on the first completed survey,
+  /// 0 on every later one.
+  final int grantedBonus;
+
+  /// One of the `k*` constants below. Unknown values are tolerated and fall
+  /// back to the generic thanks, so a new server reason never breaks an
+  /// older build.
+  final String reason;
+
+  /// First completed survey — the +10 grant landed.
+  static const String granted = 'granted';
+
+  /// The user had already completed the survey before; the note is stored but
+  /// nothing is granted.
+  static const String alreadySubmitted = 'already_submitted';
+
+  /// The RPC found no users row for this id — an internal error, not a user
+  /// mistake. The submission was NOT stored, and no success tick should show.
+  static const String unknownUser = 'unknown_user';
 }

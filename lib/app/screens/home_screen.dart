@@ -10,6 +10,7 @@ import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/look_bundle.dart';
 import '../models/product_recommendation.dart';
+import '../state/entitlement_store.dart';
 import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
@@ -22,6 +23,7 @@ import '../ui/palette_dot.dart';
 import '../ui/pill_button.dart';
 import '../ui/smart_product_image.dart';
 import '../ui/tokens.dart';
+import 'feedback_survey_screen.dart';
 import 'main_shell.dart';
 import 'onboarding_name_screen.dart';
 import 'quiz_screen.dart';
@@ -157,6 +159,13 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   ),
                 ],
+                // Suggestion box — permanent, non-dismissible entry to
+                // the daily "what should we build next" note. Sits
+                // directly above the creator card and deliberately
+                // reuses its exact surface (FrostedCard, AppRadius.md,
+                // same gutter + padding geometry) so the two read as
+                // one card family rather than two stacked materials.
+                const SliverToBoxAdapter(child: _SuggestionBoxCard()),
                 // "For creators" nudge — a soft, dismissible card that
                 // invites content creators to register their handle. It
                 // hides itself entirely (zero-height) once dismissed or
@@ -197,6 +206,143 @@ class _HomeScreenState extends State<HomeScreen>
   /// the paywall on tap rather than a flicker of the camera screen.
   void _openTryOnForBundle(BuildContext context, String templateId) {
     TryOnSelfieScreen.open(context, templateId: templateId);
+  }
+}
+
+/// Home suggestion-box card — the permanent entry point to the daily
+/// "what should Lumi build next?" note. Opens the survey in
+/// `suggestionOnly` mode (the single suggestion category + the free-text
+/// box), NOT the full diagnostic audit — that longer form stays in
+/// Settings where the user opts into it deliberately.
+///
+/// Always shown. Unlike [_ForCreatorsCard] this card is NOT dismissible
+/// and carries no prefs state: the suggestion box is a standing invitation
+/// and a user who skipped it yesterday may well have something to say
+/// today. It therefore renders unconditionally — no null-while-loading
+/// pass, no zero-height branch.
+///
+/// **Surface**: mirrors [_ForCreatorsCard] exactly — same FrostedCard,
+/// same `AppRadius.md`, same gutter, same asymmetric padding, same 26pt
+/// accent leading icon, same trailing 18pt `inkSoft` glyph inside an
+/// `AppSpace.sm` pad. The two sit back to back, so any divergence in
+/// opacity / radius / blur would fork them into two visibly different
+/// materials. No new tone is introduced here; every value is lifted from
+/// the sibling.
+///
+/// **Two states, one card (post-2026-07-21 re-scope).** The +10-free-looks
+/// bonus is a ONE-TIME grant on the first completed FULL survey. So:
+///   - before the survey is done → reward body + tap opens the FULL survey.
+///   - after it's done            → neutral body + tap opens the suggestion box
+///     (`suggestionOnly: true`), which never grants.
+///
+/// "Survey done" is derived from the SERVER signal
+/// [EntitlementStore.shouldPromptFeedback], NOT the local
+/// [EntitlementStore.firstFeedbackPromptShown] latch. Rationale: the +10 stays
+/// claimable until `feedback_submitted_at` is set, and `shouldPromptFeedback`
+/// is the server's own verdict that flips to false the instant that column is
+/// stamped — so the reward line disappears exactly when the reward becomes
+/// unclaimable, with no client arithmetic that could drift after the grant
+/// lands on another device. `firstFeedbackPromptShown` is deliberately avoided:
+/// it flips true merely on SHOWING the one-time capsule, which would hide a
+/// still-claimable reward. (`shouldPromptFeedback` is also false for a brand-new
+/// user with <2 generations — there we conservatively show the neutral copy,
+/// which is the safe direction: we never advertise a reward we can't confirm.)
+class _SuggestionBoxCard extends StatelessWidget {
+  const _SuggestionBoxCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final gutter = Responsive.gutter(context);
+
+    // maybeOf, not of: HomeScreen always has the scope under MainShell,
+    // but a null store degrades to the neutral (no-promise) copy, which
+    // is the safe direction — a missing scope must never invent a reward.
+    // Either way this registers a dependency, so the copy + tap target flip
+    // to neutral the moment the survey submission stamps feedback_submitted_at.
+    final entitlement = EntitlementScope.maybeOf(context);
+    final canEarnLook = entitlement?.shouldPromptFeedback ?? false;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, AppSpace.md),
+      child: GestureDetector(
+        // Reward state opens the FULL survey (the only path that grants the
+        // one-time +10); neutral state opens the standing suggestion box.
+        onTap: () =>
+            FeedbackSurveyScreen.show(context, suggestionOnly: !canEarnLook),
+        behavior: HitTestBehavior.opaque,
+        child: FrostedCard(
+          radius: AppRadius.md,
+          // Identical geometry to _ForCreatorsCard: the tighter right
+          // inset pairs with the trailing glyph's own AppSpace.sm pad so
+          // both cards land their trailing icon on the same x.
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.md,
+            AppSpace.xs,
+            AppSpace.md,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.lightbulb_outline_rounded,
+                size: 26,
+                color: brand.accent,
+              ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Text.rich for the same reason as the creator card:
+                    // on a real iPhone a plain Text drifts our light
+                    // weights heavier; span styles are composited in the
+                    // engine and honour the requested weight.
+                    Text.rich(
+                      TextSpan(
+                        text: l10n.homeSuggestionCardTitle,
+                        style: appText(
+                          15,
+                          FontWeight.w500,
+                          color: brand.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text.rich(
+                      TextSpan(
+                        text: canEarnLook
+                            ? l10n.homeSuggestionCardBodyReward
+                            : l10n.homeSuggestionCardBody,
+                        style: appText(
+                          12.5,
+                          FontWeight.w400,
+                          color: brand.ink,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Non-dismissible: where the creator card puts a ✕ with its
+              // own gesture target, this slot is a passive chevron. Same
+              // size / color / padding, so the two rows stay aligned; the
+              // whole card is the tap target.
+              Padding(
+                padding: const EdgeInsets.all(AppSpace.sm),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: brand.inkSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).animate().fadeIn(duration: 300.ms);
   }
 }
 

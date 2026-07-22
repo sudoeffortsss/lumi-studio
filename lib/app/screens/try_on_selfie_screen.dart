@@ -26,7 +26,6 @@ import '../ui/glow_backdrop.dart';
 import '../ui/selfie_capture_guide.dart';
 import '../ui/tokens.dart';
 import 'full_look_screen.dart';
-import 'feedback_survey_screen.dart';
 import 'paywall_screen.dart';
 
 /// Per-template try-on capture screen. Reached from Gallery: user
@@ -157,7 +156,6 @@ class TryOnSelfieScreen extends StatefulWidget {
       if (!context.mounted) return;
 
       final reason = entitlement.reason;
-      final period = entitlement.subscriptionPeriod;
       final navigator = Navigator.of(context);
 
       // Cap-hit (V1.0.1): subscriber + daily OR period cap hit routes
@@ -225,21 +223,11 @@ class TryOnSelfieScreen extends StatefulWidget {
         // into the viewfinder for the originally-tapped template,
         // same intent-preservation as the cap-hit branch above.
         if (entitlement.reason == EntitlementReason.trialExhausted) {
-          // Feedback-bonus fallback: offer the survey as an alternative
-          // to paying. Completing it grants +2, so continue straight into
-          // the viewfinder for the tapped template. Once per user.
-          if (!entitlement.feedbackSubmitted) {
-            final granted = await FeedbackSurveyScreen.show(context);
-            if (!context.mounted) return;
-            if (granted != null && granted > 0) {
-              navigator.push(
-                MaterialPageRoute(
-                  builder: (_) => TryOnSelfieScreen(templateId: templateId),
-                ),
-              );
-              return;
-            }
-          }
+          // The feedback survey is NOT offered here (decided
+          // 2026-07-19). It is no longer a pay-alternative on the trial
+          // wall — it lives permanently on Home + Settings, plus the
+          // one-time automatic prompt on FullLookScreen. A trial-
+          // exhausted user goes straight to the PAYG credit window.
           final unblocked =
               await CreditPackFloatingWindow.showForTrialExhausted(context);
           if (!unblocked) return;
@@ -868,23 +856,14 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       // divergence guard above still ran, so a stale trial_exhausted
       // for an actually-pro user never reaches this branch.
       if (reason == EntitlementReason.trialExhausted) {
-        // Feedback-bonus fallback: offer the survey first. Earning +2
-        // unblocks the generation without the pay window, so we set busy
-        // and fall through to startGeneration below (the server cap-check
-        // now passes on the additive bonus). Once per user.
-        var earned = false;
-        if (!entitlement.feedbackSubmitted) {
-          final granted = await FeedbackSurveyScreen.show(context);
-          if (!mounted) return;
-          earned = granted != null && granted > 0;
-        }
-        if (!earned) {
-          final unblocked = await CreditPackFloatingWindow.showForTrialExhausted(
-            context,
-          );
-          if (!unblocked) return;
-          if (!mounted) return;
-        }
+        // No survey offer on the wall (decided 2026-07-19) — see
+        // the matching note in `TryOnSelfieScreen.open`. Straight to the
+        // PAYG credit window; unblocked → fall through to startGeneration.
+        final unblocked = await CreditPackFloatingWindow.showForTrialExhausted(
+          context,
+        );
+        if (!unblocked) return;
+        if (!mounted) return;
         setState(() => _busy = true);
       } else {
         // Only override the headline for upgrade-ladder cases (weekly

@@ -276,6 +276,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonClose => 'Close';
 
   @override
+  String get commonDone => 'Done';
+
+  @override
+  String get surveyTitle => 'Quick feedback';
+
+  @override
+  String get surveyOtherHint => 'Please specify';
+
+  @override
+  String get surveySendFailed =>
+      'Could not send. Check your connection and try again.';
+
+  @override
+  String get surveyUnavailable => 'Feedback is unavailable right now.';
+
+  @override
+  String get surveyAlreadyDone =>
+      'You have already completed this survey. Thank you, we still read every note you send.';
+
+  @override
+  String get feedbackCapsuleTitle => 'Tell us what to fix, get 10 free looks';
+
+  @override
+  String get resultFeedbackPrompt => 'Like this look?';
+
+  @override
+  String get resultFeedbackThumbsUp => 'I like this look';
+
+  @override
+  String get resultFeedbackThumbsDown => 'I do not like this look';
+
+  @override
+  String get resultFeedbackTellMore => 'Tell us more';
+
+  @override
+  String get resultFeedbackThanks => 'Thanks for the note';
+
+  @override
   String get emailCopied => 'Email copied';
 
   @override
@@ -672,6 +710,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get creatorSheetEyebrow => 'FOR CREATORS';
+
+  @override
+  String get homeSuggestionCardTitle => 'What should Lumi build next?';
+
+  @override
+  String get homeSuggestionCardBody =>
+      'Tell us what to build next. We read every note.';
+
+  @override
+  String get homeSuggestionCardBodyReward =>
+      'Take a 1-minute survey and get 10 free looks.';
 
   @override
   String get creatorCardTitle => 'Are you a creator?';

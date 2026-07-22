@@ -14,8 +14,7 @@ class FeedbackSurvey {
     required this.intro,
     required this.submitCta,
     required this.thanks,
-    required this.alreadyDoneNote,
-    required this.questions,
+    required this.categories,
     required this.finalPrompt,
     required this.finalPlaceholder,
   });
@@ -23,10 +22,26 @@ class FeedbackSurvey {
   final LocalizedText intro;
   final LocalizedText submitCta;
   final LocalizedText thanks;
-  final LocalizedText alreadyDoneNote;
-  final List<SurveyQuestion> questions;
+
+  final List<SurveyCategory> categories;
   final LocalizedText finalPrompt;
   final LocalizedText finalPlaceholder;
+
+  /// Every question across every category, in document order.
+  ///
+  /// `showIf` targets and the screen's visibility/submit logic operate on a
+  /// FLAT question list, so categories stay a presentation concern only —
+  /// adding the grouping layer changes no branching behaviour.
+  List<SurveyQuestion> get allQuestions =>
+      categories.expand((c) => c.questions).toList(growable: false);
+
+  /// Categories to render for a given entry point. The Home daily entry
+  /// opens straight into the suggestion box; the first automatic prompt
+  /// renders the full diagnostic audit plus the suggestion box.
+  List<SurveyCategory> categoriesFor({required bool suggestionOnly}) =>
+      suggestionOnly
+          ? categories.where((c) => c.isSuggestion).toList(growable: false)
+          : categories;
 
   /// Remote-first load with the bundled seed as fallback.
   ///
@@ -43,7 +58,14 @@ class FeedbackSurvey {
         final j = await fetchRemote();
         // Only accept a payload that actually looks like a survey —
         // a truncated/garbage row must fall back, not render an empty form.
-        if (j != null && j['questions'] is List && (j['questions'] as List).isNotEmpty) {
+        //
+        // Accepts BOTH shapes on purpose: v2 (`categories`) and the legacy
+        // v1 (`questions`). The remote row wins over the bundled asset, so a
+        // check that recognised only one shape would silently serve a stale
+        // survey with no error and no log the moment the two versions drift
+        // — which is exactly what happens between shipping a v2 client and
+        // re-seeding the DB. Tolerating both removes that lockstep entirely.
+        if (j != null && _looksLikeSurvey(j)) {
           return FeedbackSurvey.fromJson(j);
         }
       } catch (_) {
@@ -51,6 +73,17 @@ class FeedbackSurvey {
       }
     }
     return loadBundled();
+  }
+
+  /// True when [j] carries at least one question, in either schema shape.
+  static bool _looksLikeSurvey(Map<String, dynamic> j) {
+    final cats = j['categories'];
+    if (cats is List && cats.isNotEmpty) {
+      return cats.any((c) =>
+          c is Map && c['questions'] is List && (c['questions'] as List).isNotEmpty);
+    }
+    final qs = j['questions'];
+    return qs is List && qs.isNotEmpty;
   }
 
   /// Load + parse the bundled seed. Throws (like other rootBundle loads)
@@ -62,18 +95,71 @@ class FeedbackSurvey {
 
   factory FeedbackSurvey.fromJson(Map<String, dynamic> j) {
     final finalBox = (j['finalBox'] as Map).cast<String, dynamic>();
+    // Tolerate both schema shapes (see [_looksLikeSurvey]). A v1 document
+    // is lifted into a single unnamed category so the rest of the app only
+    // ever deals with the v2 structure.
+    final rawCats = j['categories'];
+    final List<SurveyCategory> cats = rawCats is List
+        ? rawCats
+            .map((c) => SurveyCategory.fromJson((c as Map).cast<String, dynamic>()))
+            .toList(growable: false)
+        : [SurveyCategory.legacy(_questionsFrom(j['questions']))];
+
     return FeedbackSurvey(
       intro: LocalizedText.from(j['intro']),
       submitCta: LocalizedText.from(j['submitCta']),
       thanks: LocalizedText.from(j['thanks']),
-      alreadyDoneNote: LocalizedText.from(j['alreadyDoneNote']),
-      questions: (j['questions'] as List)
-          .map((q) => SurveyQuestion.fromJson(q as Map<String, dynamic>))
-          .toList(growable: false),
+      categories: cats,
       finalPrompt: LocalizedText.from(finalBox['prompt']),
       finalPlaceholder: LocalizedText.from(finalBox['placeholder']),
     );
   }
+
+  static List<SurveyQuestion> _questionsFrom(dynamic raw) => (raw as List? ?? const [])
+      .map((q) => SurveyQuestion.fromJson((q as Map).cast<String, dynamic>()))
+      .toList(growable: false);
+}
+
+/// A named group of questions. Purely a presentation layer over the flat
+/// question graph: `showIf` still targets question ids across categories,
+/// so grouping never changes which questions appear.
+class SurveyCategory {
+  const SurveyCategory({
+    required this.id,
+    required this.title,
+    required this.blurb,
+    required this.questions,
+    required this.mode,
+  });
+
+  final String id;
+  final LocalizedText? title;
+  final LocalizedText? blurb;
+  final List<SurveyQuestion> questions;
+
+  /// `diagnostic` (what went wrong) or `suggestion` (what to build next).
+  /// The Home daily entry renders only the suggestion category.
+  final String mode;
+
+  bool get isSuggestion => mode == 'suggestion';
+
+  /// Wraps a legacy v1 flat question list in one untitled category.
+  factory SurveyCategory.legacy(List<SurveyQuestion> questions) =>
+      SurveyCategory(
+        id: '_legacy',
+        title: null,
+        blurb: null,
+        questions: questions,
+        mode: 'diagnostic',
+      );
+
+  factory SurveyCategory.fromJson(Map<String, dynamic> j) => SurveyCategory(
+        id: j['id'] as String,
+        title: j['title'] == null ? null : LocalizedText.from(j['title']),
+        blurb: j['blurb'] == null ? null : LocalizedText.from(j['blurb']),
+        mode: j['mode'] as String? ?? 'diagnostic',
+        questions: FeedbackSurvey._questionsFrom(j['questions']),
+      );
 }
 
 class SurveyQuestion {

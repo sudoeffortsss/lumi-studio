@@ -578,6 +578,78 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get commonClose;
 
+  /// Reusable 'Done' label for the button that dismisses a completed flow (feedback survey thank-you screen, etc.).
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get commonDone;
+
+  /// Title in the top bar of the feedback survey screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick feedback'**
+  String get surveyTitle;
+
+  /// Placeholder for the free-text field revealed under an 'Other' option in the feedback survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Please specify'**
+  String get surveyOtherHint;
+
+  /// SnackBar shown when submitting the feedback survey fails (network error or backend unreachable).
+  ///
+  /// In en, this message translates to:
+  /// **'Could not send. Check your connection and try again.'**
+  String get surveySendFailed;
+
+  /// Fail-soft state shown when the feedback survey content cannot be loaded from either the backend or the bundled asset.
+  ///
+  /// In en, this message translates to:
+  /// **'Feedback is unavailable right now.'**
+  String get surveyUnavailable;
+
+  /// Shown on the survey thank-you screen when the user submits the full survey a second (or later) time. The one-time +10-look bonus was already granted on their first submission, so nothing is granted now, but the note is still stored and welcomed.
+  ///
+  /// In en, this message translates to:
+  /// **'You have already completed this survey. Thank you, we still read every note you send.'**
+  String get surveyAlreadyDone;
+
+  /// Top-of-screen invitation capsule shown once on FullLookScreen after the user has done a couple of generations and never completed the survey. Tapping it opens the full ~1-minute feedback survey, which grants +10 free looks one time on completion.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell us what to fix, get 10 free looks'**
+  String get feedbackCapsuleTitle;
+
+  /// Prompt on the small quick-feedback capsule shown on the result page (FullLookScreen) after a generation. Followed by inline thumbs up/down. This is pure product feedback and grants NO reward.
+  ///
+  /// In en, this message translates to:
+  /// **'Like this look?'**
+  String get resultFeedbackPrompt;
+
+  /// Accessibility label for the thumbs-up button on the result-page quick-feedback capsule.
+  ///
+  /// In en, this message translates to:
+  /// **'I like this look'**
+  String get resultFeedbackThumbsUp;
+
+  /// Accessibility label for the thumbs-down button on the result-page quick-feedback capsule.
+  ///
+  /// In en, this message translates to:
+  /// **'I do not like this look'**
+  String get resultFeedbackThumbsDown;
+
+  /// Text-link on the result-page quick-feedback capsule that opens a compact free-text field to add a written note.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell us more'**
+  String get resultFeedbackTellMore;
+
+  /// Brief confirmation shown after the user submits a result-page quick-feedback note or sentiment. No reward is involved.
+  ///
+  /// In en, this message translates to:
+  /// **'Thanks for the note'**
+  String get resultFeedbackThanks;
+
   /// Transient capsule toast shown after the user taps the support email in the Profile feedback sheet to copy it to the clipboard.
   ///
   /// In en, this message translates to:
@@ -1261,6 +1333,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'FOR CREATORS'**
   String get creatorSheetEyebrow;
+
+  /// Title of the permanent suggestion-box card on the Home tab, directly above the 'For creators' card. Tapping it opens the short daily suggestion form (not the long diagnostic survey). Same wording in both the reward and no-reward states — only the body line changes.
+  ///
+  /// In en, this message translates to:
+  /// **'What should Lumi build next?'**
+  String get homeSuggestionCardTitle;
+
+  /// Body of the Home suggestion-box card in the NEUTRAL state: shown once the user has completed the full survey (the one-time bonus is already earned). Must NOT promise free looks, because none can be granted in this state.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell us what to build next. We read every note.'**
+  String get homeSuggestionCardBody;
+
+  /// Body of the Home suggestion-box card in the REWARD state: shown only before the user has completed the full survey. This is the only variant allowed to promise the one-time +10 free looks; tapping opens the full survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a 1-minute survey and get 10 free looks.'**
+  String get homeSuggestionCardBodyReward;
 
   /// Title of the soft, dismissible 'For creators' card on the Home tab. A self-selecting question so creators tap and non-creators scroll past.
   ///

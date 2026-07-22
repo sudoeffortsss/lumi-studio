@@ -284,6 +284,46 @@ class AppLocalizationsEs extends AppLocalizations {
   String get commonClose => 'Cerrar';
 
   @override
+  String get commonDone => 'Listo';
+
+  @override
+  String get surveyTitle => 'Comentarios rápidos';
+
+  @override
+  String get surveyOtherHint => 'Cuéntanos más';
+
+  @override
+  String get surveySendFailed =>
+      'No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
+  String get surveyUnavailable =>
+      'Los comentarios no están disponibles ahora mismo.';
+
+  @override
+  String get surveyAlreadyDone =>
+      'Ya completaste esta encuesta. Gracias, seguimos leyendo cada nota que envías.';
+
+  @override
+  String get feedbackCapsuleTitle =>
+      'Dinos qué mejorar y llévate 10 looks gratis';
+
+  @override
+  String get resultFeedbackPrompt => '¿Te gusta este look?';
+
+  @override
+  String get resultFeedbackThumbsUp => 'Me gusta este look';
+
+  @override
+  String get resultFeedbackThumbsDown => 'No me gusta este look';
+
+  @override
+  String get resultFeedbackTellMore => 'Cuéntanos más';
+
+  @override
+  String get resultFeedbackThanks => 'Gracias por tu nota';
+
+  @override
   String get emailCopied => 'Correo copiado';
 
   @override
@@ -680,6 +720,17 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get creatorSheetEyebrow => 'PARA CREADORAS';
+
+  @override
+  String get homeSuggestionCardTitle => '¿Qué debería crear Lumi ahora?';
+
+  @override
+  String get homeSuggestionCardBody =>
+      'Cuéntanos qué crear a continuación. Leemos cada nota.';
+
+  @override
+  String get homeSuggestionCardBodyReward =>
+      'Haz una encuesta de 1 minuto y llévate 10 looks gratis.';
 
   @override
   String get creatorCardTitle => '¿Eres creadora?';
