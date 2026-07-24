@@ -21,6 +21,7 @@ import '../ui/glow_backdrop.dart';
 import '../ui/lumi.dart';
 import '../ui/palette_dot.dart';
 import '../ui/pill_button.dart';
+import '../ui/reengagement_wall.dart';
 import '../ui/smart_product_image.dart';
 import '../ui/tokens.dart';
 import 'feedback_survey_screen.dart';
@@ -60,9 +61,127 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   bool get wantKeepAlive => true;
 
+  // ── One-time re-engagement wall (first-survey nudge) ───────────────
+  //
+  // The +10-free-looks survey used to be pitched by a top capsule on
+  // FullLookScreen. It now lives here as a full-screen wall shown ONCE
+  // on Home, which naturally covers both cohorts:
+  //   - existing user (already has generations) → shown at launch, the
+  //     first time Today is the visible tab;
+  //   - new user → after their first generation, the first time they
+  //     land back on Today (fresh flow drops them on Gallery, so this
+  //     fires when they switch to Today).
+  //
+  // Trigger = server signal `shouldPromptFeedback` (true once the user
+  // has generated ≥1 time AND never submitted) AND the persisted
+  // `firstFeedbackPromptShown` latch is still false. Two arming paths,
+  // both funnelling into [_maybeShowWall]:
+  //   1. [_onEntitlementChanged] listener — catches the flip to true
+  //      while Today is already the visible tab (e.g. a boot / foreground
+  //      refresh landing after this screen mounted).
+  //   2. [build] visibility transition — catches Today *becoming* the
+  //      visible tab while the signal is already true (the new-user
+  //      Gallery→Today case).
+  //
+  // Guards: [_wallInFlight] stops rebuilds/notifies from double-opening;
+  // `markFirstFeedbackPromptShown()` is awaited as part of showing so it
+  // never re-fires across relaunch. Gated on [_todayIsVisible] so the
+  // wall never pops over another tab.
+
+  /// The EntitlementStore we're subscribed to. Read WITHOUT registering a
+  /// build dependency (via `getElementForInheritedWidgetOfExactType`) so
+  /// entitlement notifies don't rebuild this whole heavy screen — only the
+  /// targeted [_onEntitlementChanged] listener runs.
+  EntitlementStore? _entitlement;
+
+  /// True while Today (tab 0) is the active shell tab. Recomputed in
+  /// [build] from `MainShellController.activeIndex` (which registers a
+  /// dependency, so a tab switch rebuilds this screen). Starts false so
+  /// the first build that finds Today visible reads as a became-visible
+  /// transition.
+  bool _todayIsVisible = false;
+
+  /// Per-State re-entry guard. The durable once-per-user latch is the
+  /// persisted `firstFeedbackPromptShown`; this only stops a burst of
+  /// rebuilds / notifies from stacking a second wall in the async gap
+  /// before that latch lands.
+  bool _wallInFlight = false;
+
+  EntitlementStore? _readEntitlement() {
+    final scope = context
+        .getElementForInheritedWidgetOfExactType<EntitlementScope>()
+        ?.widget as EntitlementScope?;
+    return scope?.notifier;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Attach the entitlement listener once (and re-attach only if the
+    // store instance ever swaps, which it doesn't in practice).
+    final e = _readEntitlement();
+    if (!identical(e, _entitlement)) {
+      _entitlement?.removeListener(_onEntitlementChanged);
+      _entitlement = e;
+      _entitlement?.addListener(_onEntitlementChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _entitlement?.removeListener(_onEntitlementChanged);
+    super.dispose();
+  }
+
+  void _onEntitlementChanged() => _maybeShowWall();
+
+  /// Arm the one-time wall if every condition holds. Cheap + heavily
+  /// guarded, so it's safe to call from both the entitlement listener and
+  /// the build-time visibility transition.
+  void _maybeShowWall() {
+    if (!mounted || _wallInFlight || !_todayIsVisible) return;
+    final e = _entitlement ?? _readEntitlement();
+    if (e == null) return;
+    if (!e.shouldPromptFeedback || e.firstFeedbackPromptShown) return;
+    _wallInFlight = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _wallInFlight = false;
+        return;
+      }
+      // Re-check after the frame: another surface may have shown /
+      // submitted it, or the user may have swiped away, in the gap.
+      if (!_todayIsVisible ||
+          !e.shouldPromptFeedback ||
+          e.firstFeedbackPromptShown) {
+        _wallInFlight = false;
+        return;
+      }
+      // Latch BEFORE showing so a kill/relaunch with the wall up can't
+      // re-prompt — mirrors the FullLookScreen A-line contract it replaces.
+      await e.markFirstFeedbackPromptShown();
+      if (!mounted) {
+        _wallInFlight = false;
+        return;
+      }
+      await ReengagementWall.show(context);
+      _wallInFlight = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
+    // Depend on the active tab so a switch to/from Today rebuilds here.
+    // Null (outside MainShell — tests) reads as visible.
+    final nowVisible =
+        (MainShellController.maybeOf(context)?.activeIndex ?? 0) == 0;
+    if (nowVisible && !_todayIsVisible) {
+      // Today just became the visible tab — re-arm (post-frame so the
+      // check runs after this build settles).
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowWall());
+    }
+    _todayIsVisible = nowVisible;
     final results = ResultsScope.of(context);
     final latest = results.latest;
     final profile = ProfileScope.of(context).profile;
@@ -245,8 +364,8 @@ class _HomeScreenState extends State<HomeScreen>
 /// lands on another device. `firstFeedbackPromptShown` is deliberately avoided:
 /// it flips true merely on SHOWING the one-time capsule, which would hide a
 /// still-claimable reward. (`shouldPromptFeedback` is also false for a brand-new
-/// user with <2 generations — there we conservatively show the neutral copy,
-/// which is the safe direction: we never advertise a reward we can't confirm.)
+/// user who has not generated yet — there we conservatively show the neutral
+/// copy, the safe direction: we never advertise a reward we can't confirm.)
 class _SuggestionBoxCard extends StatelessWidget {
   const _SuggestionBoxCard();
 

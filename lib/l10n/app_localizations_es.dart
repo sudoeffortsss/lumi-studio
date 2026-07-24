@@ -305,8 +305,17 @@ class AppLocalizationsEs extends AppLocalizations {
       'Ya completaste esta encuesta. Gracias, seguimos leyendo cada nota que envías.';
 
   @override
-  String get feedbackCapsuleTitle =>
-      'Dinos qué mejorar y llévate 10 looks gratis';
+  String get reengagementWallTitle => '¿Qué podemos mejorar?';
+
+  @override
+  String get reengagementWallBody =>
+      'Completa una encuesta de 1 minuto y llévate 10 looks gratis.';
+
+  @override
+  String get reengagementWallStartCta => 'Empezar';
+
+  @override
+  String get reengagementWallLaterCta => 'Quizás más tarde';
 
   @override
   String get resultFeedbackPrompt => '¿Te gusta este look?';

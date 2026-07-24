@@ -511,8 +511,9 @@ class EntitlementStore extends ChangeNotifier {
   int? get periodGensRemaining => _periodGensRemaining;
 
   /// Server's verdict on whether to fire the ONE automatic feedback prompt:
-  /// true once the user has consumed their first 2 generations and has never
-  /// submitted. Pair it with [firstFeedbackPromptShown] at the call site —
+  /// true once the user has generated at least once (after the first
+  /// generation) and has never submitted. Pair it with
+  /// [firstFeedbackPromptShown] at the call site —
   /// this getter says "the user qualifies", the latch says "we already
   /// asked". Never derive this from [trialGensRemaining]; the backend counts
   /// total generations, which is not the same series as trial remaining once

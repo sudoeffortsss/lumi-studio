@@ -92,6 +92,7 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     return MainShellController(
       switchToTab: switchToTab,
+      activeIndex: _activeIndex,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
@@ -148,9 +149,17 @@ class _MainShellState extends State<MainShell> {
 /// inter-tab routing affordance.
 class MainShellController extends InheritedWidget {
   final void Function(int) switchToTab;
+
+  /// The currently-visible tab index (0 Today / 1 Gallery / 2 Wardrobe /
+  /// 3 Profile). Exposed so descendants can react to becoming visible —
+  /// e.g. HomeScreen only auto-shows the re-engagement wall while Today
+  /// (index 0) is the active tab, never popping it over another tab.
+  final int activeIndex;
+
   const MainShellController({
     super.key,
     required this.switchToTab,
+    required this.activeIndex,
     required super.child,
   });
 
@@ -165,5 +174,5 @@ class MainShellController extends InheritedWidget {
 
   @override
   bool updateShouldNotify(MainShellController old) =>
-      switchToTab != old.switchToTab;
+      switchToTab != old.switchToTab || activeIndex != old.activeIndex;
 }

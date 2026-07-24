@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 
 /// Client model for the in-trial dissatisfaction survey.
@@ -11,6 +12,7 @@ import 'package:flutter/services.dart' show rootBundle;
 /// same seed-JSON-then-remote-overlay arc as templates/archetypes.
 class FeedbackSurvey {
   const FeedbackSurvey({
+    required this.schemaVersion,
     required this.intro,
     required this.submitCta,
     required this.thanks,
@@ -18,6 +20,11 @@ class FeedbackSurvey {
     required this.finalPrompt,
     required this.finalPlaceholder,
   });
+
+  /// Schema generation of this document. v1 was a flat `questions[]` survey;
+  /// v2 introduced categorised `categories[]`. Used to prevent a stale-schema
+  /// remote row from shadowing a newer bundled asset — see [load].
+  final int schemaVersion;
 
   final LocalizedText intro;
   final LocalizedText submitCta;
@@ -43,16 +50,22 @@ class FeedbackSurvey {
           ? categories.where((c) => c.isSuggestion).toList(growable: false)
           : categories;
 
-  /// Remote-first load with the bundled seed as fallback.
+  /// Remote-first load with the bundled seed as fallback, gated on schema.
   ///
   /// [fetchRemote] returns the `/api/feedback-survey` document (same shape
-  /// as the asset). When it succeeds the remote wins, so survey copy can
-  /// be edited in the DB and goes live without an App Store release. Any
-  /// failure — offline, 404 before the row is seeded, malformed payload —
-  /// degrades silently to the bundled asset, so the survey always opens.
+  /// as the asset). The remote wins ONLY when it is at least as new as the
+  /// bundled asset (`schemaVersion` >= bundled), so survey copy can be edited
+  /// in the DB and go live without an App Store release — but a stale v1 flat
+  /// remote row can never shadow a categorised v2 bundled asset again (the
+  /// 2026-07 uncategorised-questions bug). Any failure — offline, 404 before
+  /// the row is seeded, malformed payload — degrades silently to the bundled
+  /// asset, so the survey always opens.
   static Future<FeedbackSurvey> load({
     Future<Map<String, dynamic>?> Function()? fetchRemote,
   }) async {
+    // Load the bundled seed first so we know the shipped schemaVersion; the
+    // remote is only allowed to win if it is at least that new.
+    final bundled = await loadBundled();
     if (fetchRemote != null) {
       try {
         final j = await fetchRemote();
@@ -60,19 +73,26 @@ class FeedbackSurvey {
         // a truncated/garbage row must fall back, not render an empty form.
         //
         // Accepts BOTH shapes on purpose: v2 (`categories`) and the legacy
-        // v1 (`questions`). The remote row wins over the bundled asset, so a
-        // check that recognised only one shape would silently serve a stale
-        // survey with no error and no log the moment the two versions drift
-        // — which is exactly what happens between shipping a v2 client and
-        // re-seeding the DB. Tolerating both removes that lockstep entirely.
+        // v1 (`questions`). But a remote is REJECTED when its schemaVersion is
+        // older than the bundled asset's: otherwise a stale v1 flat remote
+        // silently shadows a newer categorised v2 bundle with no error and no
+        // log the moment the DB re-seed lags the client release.
         if (j != null && _looksLikeSurvey(j)) {
-          return FeedbackSurvey.fromJson(j);
+          final remoteVersion = j['schemaVersion'] as int? ?? 1;
+          if (remoteVersion >= bundled.schemaVersion) {
+            return FeedbackSurvey.fromJson(j);
+          }
+          debugPrint(
+            '[FeedbackSurvey] rejected remote survey: schemaVersion '
+            '$remoteVersion < bundled ${bundled.schemaVersion}; '
+            'serving bundled asset.',
+          );
         }
       } catch (_) {
         // fall through to the bundled seed
       }
     }
-    return loadBundled();
+    return bundled;
   }
 
   /// True when [j] carries at least one question, in either schema shape.
@@ -106,6 +126,7 @@ class FeedbackSurvey {
         : [SurveyCategory.legacy(_questionsFrom(j['questions']))];
 
     return FeedbackSurvey(
+      schemaVersion: j['schemaVersion'] as int? ?? 1,
       intro: LocalizedText.from(j['intro']),
       submitCta: LocalizedText.from(j['submitCta']),
       thanks: LocalizedText.from(j['thanks']),

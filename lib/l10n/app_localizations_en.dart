@@ -296,7 +296,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'You have already completed this survey. Thank you, we still read every note you send.';
 
   @override
-  String get feedbackCapsuleTitle => 'Tell us what to fix, get 10 free looks';
+  String get reengagementWallTitle => 'What can we improve?';
+
+  @override
+  String get reengagementWallBody =>
+      'Take a 1-minute survey and get 10 free looks.';
+
+  @override
+  String get reengagementWallStartCta => 'Start';
+
+  @override
+  String get reengagementWallLaterCta => 'Maybe later';
 
   @override
   String get resultFeedbackPrompt => 'Like this look?';

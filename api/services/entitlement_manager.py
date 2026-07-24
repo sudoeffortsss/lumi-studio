@@ -751,10 +751,11 @@ def _start_trial(user_id: str) -> None:
 
 
 def _should_prompt_feedback(user: Optional[dict]) -> bool:
-    """The user has generated at least twice and has never submitted the
-    full survey. Drives the one-time first-survey nudge (the top capsule
-    on FullLook / the Home suggestion entry). Once feedback_submitted_at
-    is set, the survey is still discoverable but no longer pushed.
+    """The user has generated at least once (after the first generation)
+    and has never submitted the full survey. Drives the one-time
+    first-survey nudge (the Home full-screen wall / the Home suggestion
+    entry). Once feedback_submitted_at is set, the survey is still
+    discoverable but no longer pushed.
 
     Deliberately does NOT count rows in feedback_submissions. State
     derived from a user-deletable table was the 2026-05-13 bug that let
@@ -764,7 +765,7 @@ def _should_prompt_feedback(user: Optional[dict]) -> bool:
     if not user:
         return False
     return (
-        int(user.get("total_generations") or 0) >= 2
+        int(user.get("total_generations") or 0) >= 1
         and user.get("feedback_submitted_at") is None
     )
 

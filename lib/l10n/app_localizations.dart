@@ -614,11 +614,29 @@ abstract class AppLocalizations {
   /// **'You have already completed this survey. Thank you, we still read every note you send.'**
   String get surveyAlreadyDone;
 
-  /// Top-of-screen invitation capsule shown once on FullLookScreen after the user has done a couple of generations and never completed the survey. Tapping it opens the full ~1-minute feedback survey, which grants +10 free looks one time on completion.
+  /// Headline on the full-screen re-engagement wall shown once on the Home tab after the user's first generation, inviting them into the one-time feedback survey.
   ///
   /// In en, this message translates to:
-  /// **'Tell us what to fix, get 10 free looks'**
-  String get feedbackCapsuleTitle;
+  /// **'What can we improve?'**
+  String get reengagementWallTitle;
+
+  /// Subline under the re-engagement wall headline. Promises the one-time +10-free-looks reward granted on completing the full survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a 1-minute survey and get 10 free looks.'**
+  String get reengagementWallBody;
+
+  /// Primary button on the re-engagement wall; opens the full feedback survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get reengagementWallStartCta;
+
+  /// Secondary text button on the re-engagement wall; dismisses it without opening the survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Maybe later'**
+  String get reengagementWallLaterCta;
 
   /// Prompt on the small quick-feedback capsule shown on the result page (FullLookScreen) after a generation. Followed by inline thumbs up/down. This is pure product feedback and grants NO reward.
   ///

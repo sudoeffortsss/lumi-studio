@@ -17,7 +17,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
-import 'feedback_survey_screen.dart';
 import '../models/look_bundle.dart';
 import '../services/watermark.dart';
 import '../state/entitlement_store.dart';
@@ -229,28 +228,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// jobs don't carry a stable id field.
   DateTime? _paywallPushedForJobAt;
 
-  /// In-session re-entrancy guard ONLY. The durable once-per-user guard
-  /// is [EntitlementStore.firstFeedbackPromptShown] (persisted) — this
-  /// bool exists purely so InheritedNotifier rebuilds inside ONE screen
-  /// can't double-stack the dialog during the async gap between deciding
-  /// to show and the persisted flag landing.
-  ///
-  /// It must never be the only guard: it is per-State, so it resets on
-  /// every fresh FullLookScreen and on relaunch. That leak used to be
-  /// masked by the one-shot `feedbackSubmitted` latch; now that the
-  /// survey is repeatable the mask is gone, so the persisted flag is
-  /// what actually prevents re-prompting.
-  bool _feedbackPromptInFlight = false;
-
-  /// A-line visibility: the one-time top capsule that invites the user into the
-  /// FULL feedback survey (+10 free looks). Flipped true once, a beat after the
-  /// generation completes, and only when the server says the user qualifies and
-  /// the persisted latch hasn't fired. Tapping it opens the survey; ✕ or tap
-  /// hides it. The durable once-per-user guard is
-  /// [EntitlementStore.firstFeedbackPromptShown] (persisted) — this bool only
-  /// drives whether the capsule is painted in THIS screen.
-  bool _feedbackCapsuleVisible = false;
-
   /// The live generation job **iff it belongs to the look on screen** —
   /// the one guarded handle every reader on this screen should use.
   ///
@@ -413,44 +390,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       }
     }
 
-    // One-time automatic survey prompt — the A-line top capsule (was a modal
-    // pre-2026-07-21; owner re-scope made it a non-blocking top capsule that
-    // taps through to the FULL survey).
-    //
-    // Trigger is the SERVER signal `shouldPromptFeedback` (true once the
-    // user has consumed 2 generations AND has never submitted). It is
-    // deliberately NOT derived from `trialGensRemaining`: earning a
-    // feedback bonus pushes that number back UP, so any client-side
-    // arithmetic on it would re-arm the trigger after a reward.
-    //
-    // Two guards, doing different jobs:
-    //   - `firstFeedbackPromptShown` (persisted, EntitlementStore) is the
-    //     durable once-per-user latch. Awaited BEFORE showing so a crash,
-    //     relaunch, or a second FullLookScreen can't re-prompt.
-    //   - `_feedbackPromptInFlight` (per-State) only stops rebuilds within
-    //     THIS screen from stacking a second capsule while the above is
-    //     being written.
-    // Delayed a beat so the user enjoys their result first.
-    if (job != null && job.isComplete && !_feedbackPromptInFlight) {
-      final entitlement = EntitlementScope.of(context);
-      if (entitlement.shouldPromptFeedback &&
-          !entitlement.firstFeedbackPromptShown) {
-        _feedbackPromptInFlight = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) async {
-          await Future<void>.delayed(const Duration(seconds: 3));
-          if (!mounted) return;
-          final store = EntitlementScope.of(context);
-          // Re-check after the delay — another surface (Home entry,
-          // Settings) may have shown or submitted it in the meantime.
-          if (store.firstFeedbackPromptShown) return;
-          // Latch BEFORE showing: if the user backgrounds/kills the app
-          // with the capsule up, the prompt must still not come back.
-          await store.markFirstFeedbackPromptShown();
-          if (!mounted) return;
-          setState(() => _feedbackCapsuleVisible = true);
-        });
-      }
-    }
+    // The one-time first-survey prompt is NOT shown here any more — it
+    // moved to the full-screen re-engagement wall on Home (see
+    // [ReengagementWall] + HomeScreen). Only the B-line result-page quick-
+    // feedback capsule (no reward) still lives on this screen, below.
 
     if (selfiePath == null || selfiePath.isEmpty) return;
     if (selfiePath == _signedForPath) return;
@@ -843,15 +786,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // the 2026-06-06 contamination is structurally unrepresentable now.
     final bool isFavorite = liveHist?.isFavorite ?? job?.isFavorite ?? false;
 
-    // B-line quick-feedback capsule (pure product feedback, NO reward).
+    // Result-page quick-feedback capsule (pure product feedback, NO reward).
     // Auto-shows on each result the user can act on, until they dismiss it
     // once — then the persisted `resultFeedbackCapsuleDismissed` latch stops
-    // the auto-show (Home stays the manual path). Suppressed while the A-line
-    // one-time survey capsule is up so the two never stack at the top.
+    // the auto-show (Home stays the manual path). The one-time first-survey
+    // invite no longer lives on this screen (it moved to the Home wall), so
+    // there's nothing to stack against here.
     final entitlement = EntitlementScope.of(context);
-    final bool showQuickFeedback = canAct &&
-        !entitlement.resultFeedbackCapsuleDismissed &&
-        !_feedbackCapsuleVisible;
+    final bool showQuickFeedback =
+        canAct && !entitlement.resultFeedbackCapsuleDismissed;
     // The completed generation's DB row id, when one backs this result.
     final String? generationId = liveHist?.id ?? job?.generationId;
 
@@ -1049,31 +992,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           ),
         ),
 
-        // Feedback capsules — top-center, using the LumiCapsule material.
-        // Only ever one at a time: the A-line one-time survey invite takes the
-        // slot when visible; otherwise the B-line quick-feedback capsule shows.
-        if (_feedbackCapsuleVisible)
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            left: 12,
-            right: 12,
-            child: SafeArea(
-              bottom: false,
-              child: Center(
-                child: LumiCapsule(
-                  icon: Icons.auto_awesome_rounded,
-                  message: AppLocalizations.of(context)!.feedbackCapsuleTitle,
-                  onTap: () {
-                    setState(() => _feedbackCapsuleVisible = false);
-                    FeedbackSurveyScreen.show(context);
-                  },
-                  onDismiss: () =>
-                      setState(() => _feedbackCapsuleVisible = false),
-                ),
-              ),
-            ),
-          )
-        else if (showQuickFeedback)
+        // Result-page quick-feedback capsule — top-center. The one-time
+        // first-survey invite that used to share this slot now lives on the
+        // Home re-engagement wall, so this is the only capsule here.
+        if (showQuickFeedback)
           Positioned(
             top: MediaQuery.of(context).padding.top + 8,
             left: 12,
