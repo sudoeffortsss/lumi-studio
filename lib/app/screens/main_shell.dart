@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../app_route_observer.dart';
 import '../state/entitlement_store.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_nav_bar.dart';
@@ -33,7 +34,7 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with RouteAware {
   late int _activeIndex = widget.initialTab.clamp(0, 3);
 
   /// Field-initialised (no `late`) so hot reload — which reuses the
@@ -55,8 +56,8 @@ class _MainShellState extends State<MainShell> {
   //
   // Trigger = server signal `shouldPromptFeedback` (true once the user
   // has generated ≥1 time AND never submitted) AND the persisted
-  // `firstFeedbackPromptShown` latch is still false. Two arming paths,
-  // both funnelling into [_maybeShowWall]:
+  // `firstFeedbackPromptShown` latch is still false. Three arming paths,
+  // all funnelling into [_maybeShowWall]:
   //   1. a post-frame callback in [initState] — catches the case where
   //      entitlement is already refreshed when the shell mounts (the new
   //      user who just generated and landed on Gallery).
@@ -67,6 +68,12 @@ class _MainShellState extends State<MainShell> {
   // Guards: [_wallInFlight] stops rebuilds/notifies from double-opening;
   // `markFirstFeedbackPromptShown()` is awaited BEFORE showing so a
   // kill/relaunch with the wall up can't re-prompt.
+  //
+  //   3. [didPopNext] via [appRouteObserver] — fires when a route pushed
+  //      OVER the shell (the result page / FullLookScreen) is popped back,
+  //      so "exit the result page -> wall" holds even when the shell was
+  //      never remounted (an existing user backing out of a look they
+  //      opened from Gallery), not just on the fresh-flow push-and-remove.
 
   /// The EntitlementStore we're subscribed to. Read WITHOUT registering a
   /// build dependency (via `getElementForInheritedWidgetOfExactType`) so
@@ -113,16 +120,32 @@ class _MainShellState extends State<MainShell> {
       _entitlement = e;
       _entitlement?.addListener(_onEntitlementChanged);
     }
+    // Subscribe to route changes so [didPopNext] fires when the result page
+    // (pushed over the shell) is popped back. Safe to call repeatedly — the
+    // observer dedupes by (subscriber, route).
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) {
+      appRouteObserver.subscribe(this, route);
+    }
   }
 
   @override
   void dispose() {
+    appRouteObserver.unsubscribe(this);
     _entitlement?.removeListener(_onEntitlementChanged);
     _pageController.dispose();
     super.dispose();
   }
 
   void _onEntitlementChanged() => _maybeShowWall();
+
+  /// A route pushed over the shell (the result page / FullLookScreen) was
+  /// popped and the shell is topmost again — "exit the result page -> wall".
+  @override
+  void didPopNext() {
+    super.didPopNext();
+    _maybeShowWall();
+  }
 
   /// Arm the one-time wall if every condition holds, regardless of which
   /// tab is active — the wall is a fullscreen route over the whole shell,

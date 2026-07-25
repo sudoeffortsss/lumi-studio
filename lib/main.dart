@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app/app_route_observer.dart';
 import 'app/data/api_client.dart';
 import 'app/data/archetype_repository.dart';
 import 'app/data/env.dart';
@@ -408,6 +409,10 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
                         onGenerateTitle: (context) =>
                             AppLocalizations.of(context)!.appTitle,
                         debugShowCheckedModeBanner: false,
+                        // MainShell subscribes to this so the one-time feedback
+                        // wall re-arms when the result page is popped back to
+                        // the shell (see app_route_observer.dart).
+                        navigatorObservers: [appRouteObserver],
                         theme: buildBrandTheme(),
                         // Live locale. null when the user hasn't picked a
                         // language explicitly — MaterialApp then resolves
