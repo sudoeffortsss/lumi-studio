@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../state/entitlement_store.dart';
 import '../ui/edge_fade_mask.dart';
 import '../ui/glass_nav_bar.dart';
+import '../ui/reengagement_wall.dart';
 import '../ui/tokens.dart';
 import 'gallery_screen.dart';
 import 'home_screen.dart';
@@ -41,6 +43,43 @@ class _MainShellState extends State<MainShell> {
   /// first post-frame callback once the PageView has clients.
   final PageController _pageController = PageController();
 
+  // ── One-time re-engagement wall (first-survey nudge) ───────────────
+  //
+  // The +10-free-looks survey is pitched by a full-screen wall shown
+  // ONCE, the moment the user lands in the shell after qualifying —
+  // regardless of which tab is active. The trigger lives HERE (not on
+  // any single tab) precisely because the two cohorts land on different
+  // tabs: a new user drops on Gallery after their first generation
+  // (fresh flow), an existing user opens on Today. A tab-gated trigger
+  // silently skipped the new-user Gallery landing (the bug this fixes).
+  //
+  // Trigger = server signal `shouldPromptFeedback` (true once the user
+  // has generated ≥1 time AND never submitted) AND the persisted
+  // `firstFeedbackPromptShown` latch is still false. Two arming paths,
+  // both funnelling into [_maybeShowWall]:
+  //   1. a post-frame callback in [initState] — catches the case where
+  //      entitlement is already refreshed when the shell mounts (the new
+  //      user who just generated and landed on Gallery).
+  //   2. the [_onEntitlementChanged] listener — catches the flip to true
+  //      landing AFTER the shell mounted (GenerationsStore refreshes
+  //      entitlement on generation success, which can notify late).
+  //
+  // Guards: [_wallInFlight] stops rebuilds/notifies from double-opening;
+  // `markFirstFeedbackPromptShown()` is awaited BEFORE showing so a
+  // kill/relaunch with the wall up can't re-prompt.
+
+  /// The EntitlementStore we're subscribed to. Read WITHOUT registering a
+  /// build dependency (via `getElementForInheritedWidgetOfExactType`) so
+  /// entitlement notifies don't rebuild the whole shell — only the
+  /// targeted [_onEntitlementChanged] listener runs.
+  EntitlementStore? _entitlement;
+
+  /// Per-State re-entry guard. The durable once-per-user latch is the
+  /// persisted `firstFeedbackPromptShown`; this only stops a burst of
+  /// rebuilds / notifies from stacking a second wall in the async gap
+  /// before that latch lands.
+  bool _wallInFlight = false;
+
   @override
   void initState() {
     super.initState();
@@ -50,12 +89,76 @@ class _MainShellState extends State<MainShell> {
         _pageController.jumpToPage(_activeIndex);
       });
     }
+    // Arm the wall once the first frame settles — covers the case where
+    // entitlement is already qualifying at mount (new user landing on
+    // Gallery straight after their first generation).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowWall());
+  }
+
+  EntitlementStore? _readEntitlement() {
+    final scope = context
+        .getElementForInheritedWidgetOfExactType<EntitlementScope>()
+        ?.widget as EntitlementScope?;
+    return scope?.notifier;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Attach the entitlement listener once (and re-attach only if the
+    // store instance ever swaps, which it doesn't in practice).
+    final e = _readEntitlement();
+    if (!identical(e, _entitlement)) {
+      _entitlement?.removeListener(_onEntitlementChanged);
+      _entitlement = e;
+      _entitlement?.addListener(_onEntitlementChanged);
+    }
   }
 
   @override
   void dispose() {
+    _entitlement?.removeListener(_onEntitlementChanged);
     _pageController.dispose();
     super.dispose();
+  }
+
+  void _onEntitlementChanged() => _maybeShowWall();
+
+  /// Arm the one-time wall if every condition holds, regardless of which
+  /// tab is active — the wall is a fullscreen route over the whole shell,
+  /// so the tab behind it is irrelevant. Cheap + heavily guarded, so it's
+  /// safe to call from both the entitlement listener and the initState
+  /// post-frame.
+  void _maybeShowWall() {
+    if (!mounted || _wallInFlight) return;
+    final e = _entitlement ?? _readEntitlement();
+    if (e == null) return;
+    if (!e.shouldPromptFeedback || e.firstFeedbackPromptShown) return;
+    _wallInFlight = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _wallInFlight = false;
+        return;
+      }
+      // Re-check after the frame: another surface may have shown /
+      // submitted it in the gap.
+      if (!e.shouldPromptFeedback || e.firstFeedbackPromptShown) {
+        _wallInFlight = false;
+        return;
+      }
+      // Latch BEFORE showing so a kill/relaunch with the wall up can't
+      // re-prompt.
+      await e.markFirstFeedbackPromptShown();
+      if (!mounted) {
+        _wallInFlight = false;
+        return;
+      }
+      // MainShell's own context sits under EntitlementScope / LocaleScope
+      // (both wrap MaterialApp.home), which the survey opened from the
+      // wall's Start button needs.
+      await ReengagementWall.show(context);
+      _wallInFlight = false;
+    });
   }
 
   /// Nav-bar tap → jump straight to the requested page. We
@@ -92,7 +195,6 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     return MainShellController(
       switchToTab: switchToTab,
-      activeIndex: _activeIndex,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
@@ -150,16 +252,9 @@ class _MainShellState extends State<MainShell> {
 class MainShellController extends InheritedWidget {
   final void Function(int) switchToTab;
 
-  /// The currently-visible tab index (0 Today / 1 Gallery / 2 Wardrobe /
-  /// 3 Profile). Exposed so descendants can react to becoming visible —
-  /// e.g. HomeScreen only auto-shows the re-engagement wall while Today
-  /// (index 0) is the active tab, never popping it over another tab.
-  final int activeIndex;
-
   const MainShellController({
     super.key,
     required this.switchToTab,
-    required this.activeIndex,
     required super.child,
   });
 
@@ -174,5 +269,5 @@ class MainShellController extends InheritedWidget {
 
   @override
   bool updateShouldNotify(MainShellController old) =>
-      switchToTab != old.switchToTab || activeIndex != old.activeIndex;
+      switchToTab != old.switchToTab;
 }
