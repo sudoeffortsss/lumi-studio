@@ -617,13 +617,13 @@ abstract class AppLocalizations {
   /// Headline on the full-screen re-engagement wall shown once on the Home tab after the user's first generation, inviting them into the one-time feedback survey.
   ///
   /// In en, this message translates to:
-  /// **'What can we improve?'**
+  /// **'Get 10 free looks'**
   String get reengagementWallTitle;
 
   /// Subline under the re-engagement wall headline. Promises the one-time +10-free-looks reward granted on completing the full survey.
   ///
   /// In en, this message translates to:
-  /// **'Take a 1-minute survey and get 10 free looks.'**
+  /// **'Answer a few quick questions about what we can improve, and they are on us.'**
   String get reengagementWallBody;
 
   /// Primary button on the re-engagement wall; opens the full feedback survey.
