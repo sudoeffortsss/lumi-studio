@@ -232,6 +232,9 @@ class EntitlementStore extends ChangeNotifier {
           await _readFirstPromptShown(prefs);
       _resultFeedbackCapsuleDismissed =
           prefs.getBool(_kResultFeedbackCapsuleDismissedKey) ?? false;
+      _resultFeedbackActedIds
+        ..clear()
+        ..addAll(prefs.getStringList(_kResultFeedbackActedKey) ?? const []);
     } catch (e) {
       debugPrint('trial_announce_floor load failed: $e');
     } finally {
@@ -320,6 +323,38 @@ class EntitlementStore extends ChangeNotifier {
       await prefs.setBool(_kResultFeedbackCapsuleDismissedKey, true);
     } catch (e) {
       debugPrint('result_feedback_capsule_dismissed persist failed: $e');
+    }
+  }
+
+  // A result is "acted on" the moment the user gives it ANY quick feedback
+  // (thumb up/down or a note). Keyed by the result identity — the generation
+  // id, or the look id when browsing without a generation — and PERSISTED, so
+  // re-opening that exact result never re-shows its capsule. Distinct from the
+  // global dismiss latch above: an action silences THAT one result; the ✕
+  // silences ALL results. (The old bug: only the ✕ persisted, so re-entering a
+  // result the user had liked/noted showed the prompt again.)
+  static const String _kResultFeedbackActedKey = 'result_feedback_acted_ids';
+  final Set<String> _resultFeedbackActedIds = <String>{};
+
+  /// Whether the user has already given quick feedback on [resultKey], so its
+  /// capsule must not auto-show again.
+  bool isResultFeedbackActed(String resultKey) =>
+      _resultFeedbackActedIds.contains(resultKey);
+
+  /// Record that the user acted on [resultKey]'s capsule. Idempotent + persisted.
+  /// Deliberately does NOT notify: the capsule owns its thanks->gone animation
+  /// for the current view, and a notify could unmount it mid-confirmation; the
+  /// suppression only needs to hold on the NEXT open of that result.
+  Future<void> markResultFeedbackActed(String resultKey) async {
+    if (!_resultFeedbackActedIds.add(resultKey)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _kResultFeedbackActedKey,
+        _resultFeedbackActedIds.toList(growable: false),
+      );
+    } catch (e) {
+      debugPrint('result_feedback_acted persist failed: $e');
     }
   }
 

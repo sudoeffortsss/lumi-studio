@@ -21,18 +21,21 @@ import 'tokens.dart';
 /// opacity tone, so it never forks the notification language or stacks one
 /// frosted layer on another when it floats over the photo.
 ///
-/// Lifecycle: the parent decides whether to mount this at all (auto-show on
-/// each result until the persisted [EntitlementStore.resultFeedbackCapsuleDismissed]
-/// latch is set). Within its own lifetime the capsule owns three phases —
-/// prompt → thanks → gone — so once the user answers it collapses itself for
-/// the current result; a fresh instance re-appears on the next result unless
-/// the persistent latch was set by tapping ✕ (which calls [onDismissPersistent]).
+/// Lifecycle: the parent decides whether to mount this at all. It auto-shows on
+/// each result the user can act on, suppressed by TWO persisted latches:
+///   - a per-result one — once the user acts on a result (👍/👎/note, via
+///     [onActed]), THAT result never re-shows its capsule;
+///   - a global one — tapping ✕ ([onDismissPersistent]) stops the capsule on
+///     ALL future results (the Home entry stays the manual path).
+/// Within its own lifetime the capsule owns three phases — prompt → thanks →
+/// gone — so once the user answers it collapses itself for the current view.
 class ResultFeedbackCapsule extends StatefulWidget {
   const ResultFeedbackCapsule({
     super.key,
     required this.templateId,
     this.generationId,
     required this.onDismissPersistent,
+    this.onActed,
     this.onLike,
   });
 
@@ -47,6 +50,11 @@ class ResultFeedbackCapsule extends StatefulWidget {
   /// [EntitlementStore.markResultFeedbackCapsuleDismissed] so the capsule stops
   /// auto-showing on future results (the Home entry stays the manual path).
   final VoidCallback? onDismissPersistent;
+
+  /// Called when the user takes ANY action (thumb up/down or a note) on THIS
+  /// result. The parent persists it per-result so this exact result never
+  /// re-shows the capsule, while other results still can.
+  final VoidCallback? onActed;
 
   /// Optional convenience: called on 👍 to also favorite the look. Wired by the
   /// parent to favorite only when the look is not already saved, so the thumb
@@ -81,6 +89,8 @@ class _ResultFeedbackCapsuleState extends State<ResultFeedbackCapsule> {
       sentiment: _sentiment,
       message: message,
     );
+    // Persist that this result has been acted on so it never re-prompts.
+    widget.onActed?.call();
     _toThanks();
   }
 

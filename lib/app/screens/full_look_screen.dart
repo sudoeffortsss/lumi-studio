@@ -793,10 +793,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // invite no longer lives on this screen (it moved to the Home wall), so
     // there's nothing to stack against here.
     final entitlement = EntitlementScope.of(context);
-    final bool showQuickFeedback =
-        canAct && !entitlement.resultFeedbackCapsuleDismissed;
     // The completed generation's DB row id, when one backs this result.
     final String? generationId = liveHist?.id ?? job?.generationId;
+    // Per-result identity (matches the capsule's ValueKey): the generation id,
+    // or the look id when browsing without a generation. Used to suppress the
+    // capsule on a result the user has already acted on.
+    final String resultKey = generationId ?? widget.look.id;
+    final bool showQuickFeedback = canAct &&
+        !entitlement.resultFeedbackCapsuleDismissed &&
+        !entitlement.isResultFeedbackActed(resultKey);
 
     return Stack(
       fit: StackFit.expand,
@@ -1007,11 +1012,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   // Key by the result identity so a new result mounts a fresh
                   // capsule (re-appears), while rebuilds of the same result
                   // preserve its answered/collapsed phase.
-                  key: ValueKey('quick-feedback-${generationId ?? widget.look.id}'),
+                  key: ValueKey('quick-feedback-$resultKey'),
                   templateId: widget.look.id,
                   generationId: generationId,
                   onDismissPersistent: () =>
                       entitlement.markResultFeedbackCapsuleDismissed(),
+                  // Any action (👍/👎/note) persists this result as done, so
+                  // re-opening it never re-shows the capsule.
+                  onActed: () => entitlement.markResultFeedbackActed(resultKey),
                   // 👍 convenience-favorite only when there's something to save
                   // and it isn't already saved — never un-favorites. Sentiment
                   // itself is recorded via submitQuickFeedback inside the capsule.
