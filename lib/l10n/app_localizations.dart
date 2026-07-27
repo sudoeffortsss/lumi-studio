@@ -1352,23 +1352,29 @@ abstract class AppLocalizations {
   /// **'FOR CREATORS'**
   String get creatorSheetEyebrow;
 
-  /// Title of the permanent suggestion-box card on the Home tab, directly above the 'For creators' card. Tapping it opens the short daily suggestion form (not the long diagnostic survey). Same wording in both the reward and no-reward states — only the body line changes.
+  /// Title of the Home reward card, shown directly above the suggestion box while the one-time +10-free-looks survey reward is still claimable. Matches the re-engagement wall title. Tapping opens the full survey.
+  ///
+  /// In en, this message translates to:
+  /// **'Get 10 free looks'**
+  String get homeEarnLooksCardTitle;
+
+  /// Body of the Home reward card. Promises the one-time +10 free looks in exchange for completing the survey. Echoes the re-engagement wall body.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer a few quick questions, and they are on us.'**
+  String get homeEarnLooksCardBody;
+
+  /// Title of the permanent suggestion-box card on the Home tab, directly above the 'For creators' card. Tapping it opens the short daily suggestion form (not the long diagnostic survey).
   ///
   /// In en, this message translates to:
   /// **'What should Lumi build next?'**
   String get homeSuggestionCardTitle;
 
-  /// Body of the Home suggestion-box card in the NEUTRAL state: shown once the user has completed the full survey (the one-time bonus is already earned). Must NOT promise free looks, because none can be granted in this state.
+  /// Body of the Home suggestion-box card. This card is always the neutral suggestion box now (the +10 reward ask moved to the separate homeEarnLooks card), so this copy must NOT promise free looks.
   ///
   /// In en, this message translates to:
   /// **'Tell us what to build next. We read every note.'**
   String get homeSuggestionCardBody;
-
-  /// Body of the Home suggestion-box card in the REWARD state: shown only before the user has completed the full survey. This is the only variant allowed to promise the one-time +10 free looks; tapping opens the full survey.
-  ///
-  /// In en, this message translates to:
-  /// **'Take a 1-minute survey and get 10 free looks.'**
-  String get homeSuggestionCardBodyReward;
 
   /// Title of the soft, dismissible 'For creators' card on the Home tab. A self-selecting question so creators tap and non-creators scroll past.
   ///

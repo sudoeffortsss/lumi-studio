@@ -722,15 +722,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get creatorSheetEyebrow => 'FOR CREATORS';
 
   @override
+  String get homeEarnLooksCardTitle => 'Get 10 free looks';
+
+  @override
+  String get homeEarnLooksCardBody =>
+      'Answer a few quick questions, and they are on us.';
+
+  @override
   String get homeSuggestionCardTitle => 'What should Lumi build next?';
 
   @override
   String get homeSuggestionCardBody =>
       'Tell us what to build next. We read every note.';
-
-  @override
-  String get homeSuggestionCardBodyReward =>
-      'Take a 1-minute survey and get 10 free looks.';
 
   @override
   String get creatorCardTitle => 'Are you a creator?';
