@@ -1,6 +1,7 @@
 """
-上传模板预览图到 Supabase Storage 并更新 templates 表。
-用法: python -m api.admin_tools.upload_template_image <图片路径> <template_id>
+Upload a template preview image to Supabase Storage and write the URL back
+to the templates row.
+Usage: python -m api.admin_tools.upload_template_image <image_path> <template_id>
 """
 
 import sys
@@ -13,22 +14,22 @@ BUCKET = "templates"
 
 
 def upload_template_image(image_path: str, template_id: str):
-    """上传图片到 templates 桶，更新数据库 URL"""
+    """Upload to the templates bucket, then update the row that points at it."""
     path = Path(image_path)
     if not path.exists():
-        print(f"❌ 文件不存在: {image_path}")
+        print(f"file not found: {image_path}")
         return
 
-    # 确认模板存在
+    # The row has to exist before we upload anything for it.
     result = supabase.table("templates").select("id, display_name").eq("id", template_id).execute()
     if not result.data:
-        print(f"❌ 模板不存在: {template_id}")
+        print(f"no such template: {template_id}")
         return
 
     template = result.data[0]
-    print(f"📦 模板: {template['display_name']} ({template_id})")
+    print(f"template: {template['display_name']} ({template_id})")
 
-    # 读取文件
+    # Read the file
     with open(path, "rb") as f:
         file_bytes = f.read()
 
@@ -41,29 +42,29 @@ def upload_template_image(image_path: str, template_id: str):
     }.get(suffix, "image/jpeg")
 
     storage_path = f"{template_id}{suffix}"
-    print(f"⬆️  上传 {path.name} → {BUCKET}/{storage_path} ...")
+    print(f"uploading {path.name} to {BUCKET}/{storage_path}")
 
-    # 上传（upsert 覆盖已有文件）
+    # upsert, so re-running replaces rather than erroring
     supabase.storage.from_(BUCKET).upload(
         storage_path,
         file_bytes,
         {"content-type": content_type, "upsert": "true"},
     )
 
-    # 获取公开 URL
+    # Public URL
     public_url = supabase.storage.from_(BUCKET).get_public_url(storage_path)
     print(f"🔗 URL: {public_url}")
 
-    # 更新数据库
+    # Point the row at it
     supabase.table("templates").update(
         {"image_url": public_url}
     ).eq("id", template_id).execute()
-    print(f"✅ 已更新 templates 表")
+    print(f"templates row updated")
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        print("用法: python -m api.admin_tools.upload_template_image <图片路径> <template_id>")
+        print("Usage: python -m api.admin_tools.upload_template_image <image_path> <template_id>")
         sys.exit(1)
 
     upload_template_image(sys.argv[1], sys.argv[2])

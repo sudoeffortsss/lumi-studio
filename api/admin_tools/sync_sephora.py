@@ -1,6 +1,10 @@
 """
-这个脚本扮演“进货员”的角色，负责遍历写死在下面的购物清单（SHOPPING_LIST），调用 RapidAPI 
-抓取 Sephora 的最新商品信息（剔除价格），并将其自动同步更新到你的 Supabase products 数据库中。
+Restocks the products table.
+
+Walks the hardcoded shopping list below, searches Sephora through RapidAPI for
+each category, and upserts what comes back into Supabase. Price is deliberately
+dropped: it goes stale faster than anything else here, and a wrong price shown
+next to a recommendation is worse than no price at all.
 """
 
 import time
@@ -8,17 +12,17 @@ import requests
 from api.core.database import supabase_admin as supabase
 from api.core.config import settings
 
-# 🛒 进货清单 (The Master List)
+# The master list
 
-# Key: 对应数据库 products 表里的 category_tag (必须与 Template 表一致)
-# Value: 发给 Sephora 的搜索指令
+# Key: the category_tag on products. Must match what templates ask for.
+# Value: the search term sent to Sephora.
 
-# 1. 进货清单 (The Master List)
-# 这里的 Key 严格对应templates 表中的 product_tags
-# 这里的 Value 是去 Sephora 搜索的关键词
+# The master list
+# Keys correspond exactly to product_tags on the templates table.
+# Values are the Sephora search terms.
 
 SHOPPING_LIST = {
-    # --- 完全吻合template表中product_tag列的所有关键字，进行相对应搜索 ---
+    # One entry per product_tag currently used by a template.
     
     # Row 1
     "lip_liner": "lip liner pencil",
@@ -33,12 +37,12 @@ SHOPPING_LIST = {
     # Row 3
     "berry_blush": "berry cream blush",
     "highlighter": "liquid highlighter glow",
-    "blurred_lip": "soft matte lipstick", # 模拟模糊唇妆效果
+    "blurred_lip": "soft matte lipstick", # approximates the blurred-lip look
     
     # Row 4
     "pastel_pink_blush": "pastel pink blush",
-    "mascara": "volumizing mascara black", # 通用睫毛膏
-    # highlighter 已在上面定义
+    "mascara": "volumizing mascara black", # generic
+    # highlighter is defined above
     
     # Row 5
     "glitter_shadow": "liquid glitter eyeshadow",
@@ -68,7 +72,7 @@ SHOPPING_LIST = {
     # Row 10
     "smokey_eye_shadow": "smokey eyeshadow palette",
     "nude_lipstick": "nude lipstick matte",
-    # mascara 已在上面定义
+    # mascara is defined above
     
     # Row 11
     "cream_blush": "liquid cream blush",
@@ -78,9 +82,9 @@ SHOPPING_LIST = {
     # Row 12
     "dark_lipstick": "dark burgundy black lipstick matte",
 
-    # --- 🟡 第二批：保留的常用备用 (以防未来用到) ---
+    # Kept for tags a future template might ask for.
     "setting_spray": "setting spray matte",
-    "mascara_volume": "volumizing mascara", # 有些模板可能用了带后缀的
+    "mascara_volume": "volumizing mascara", # some templates use the suffixed form
     "eyeliner_black": "black eyeliner",
 
     # --- Brows shade-bearing products (added 2026-05-11 for palette
@@ -95,35 +99,34 @@ SHOPPING_LIST = {
 
 def fetch_and_sync_products():
     """
-    每周运行一次的任务：
-    遍历清单 -> 搜索 Sephora -> 清洗数据 -> 更新 Supabase (不含价格)
+    Runs weekly: walk the list, search, clean, upsert. No price is stored.
     """
-    # 1. 从 settings 中获取配置 (Key 和 Host)
+    # Credentials
     api_key = settings.RAPID_API_KEY
     api_host = settings.RAPID_API_HOST
     
-    # 简单的配置检查
+
     if not api_key:
-        print("❌ 错误: 未能在 settings 中找到 RAPID_API_KEY，请检查 .env 配置。")
+        print("RAPID_API_KEY is not set; check api/.env")
         return
     if not api_host:
-        print("❌ 错误: 未能在 settings 中找到 RAPID_API_HOST，请检查 .env 配置。")
+        print("RAPID_API_HOST is not set; check api/.env")
         return
 
-    print(f"🚀 开始执行选品同步任务 (Target: {api_host})...")
+    print(f"[Sephora] syncing against {api_host}")
     
     total_synced_count = 0
 
     for db_tag, search_term in SHOPPING_LIST.items():
-        print(f"🔎 [进货中] Tag: {db_tag} | 搜索词: '{search_term}'...")
+        print(f"[Sephora] {db_tag}: searching '{search_term}'")
         
         try:
-            # 2. 构造请求 (使用 v2 API endpoint)
+            # v2 endpoint
             url = f"https://{api_host}/us/products/v2/search"
             
             querystring = {
                 "q": search_term,
-                "pageSize": "5",   # 每种品类取前 5 个最相关的
+                "pageSize": "5",   # top 5 per category
                 "currentPage": "1"
             }
             
@@ -132,64 +135,65 @@ def fetch_and_sync_products():
                 "X-RapidAPI-Host": api_host
             }
             
-            # 3. 发送请求
+
             response = requests.get(url, headers=headers, params=querystring)
             
             if response.status_code != 200:
-                print(f"⚠️ API 请求失败 ({response.status_code}): {response.text}")
+                print(f"[Sephora] request failed ({response.status_code}): {response.text}")
                 continue
                 
             data = response.json()
             products_to_insert = []
             
-            # 4. 数据清洗
+            # Clean what came back
             items = data.get("products", [])
             if not items:
-                print(f"   ⚠️ 未找到相关商品")
+                print("   nothing found")
                 continue
 
             for item in items:
-                # 获取唯一 ID
+
                 product_id = item.get("productId") or item.get("skuId")
                 
-                # 获取图片 (尝试获取不同尺寸，没有则跳过)
+                # Image, whichever size is present
                 image_url = item.get("image450") or item.get("heroImage") or item.get("image")
                 
-                # 获取跳转链接
+
                 target_url = item.get("targetUrl")
                 full_buy_link = f"https://www.sephora.com{target_url}" if target_url else None
 
-                # 只有当 ID、名字和链接都存在时才入库
+                # Skip anything missing an id, a name or a link: a card that
+                # cannot be tapped is worse than one fewer card.
                 if product_id and item.get("displayName") and full_buy_link:
                     product_payload = {
-                        "id": str(product_id),  # 确保转为字符串
+                        "id": str(product_id),  # ids arrive as ints sometimes
                         "name": item.get("displayName"),
                         "brand": item.get("brandName"),
                         "image_url": image_url,
-                        "purchase_link": full_buy_link,  # DB 字段名是 purchase_link
+                        "purchase_link": full_buy_link,  
 
-                        # 核心：打上我们的分类标签
+                        # The tag is what joins this to a template.
                         "category_tag": db_tag,
 
-                        # 不包含 price 字段
+                        # No price. See the module docstring.
                     }
                     products_to_insert.append(product_payload)
 
-            # 5. 入库 (Upsert)
+
             if products_to_insert:
-                # Upsert: 如果 ID 存在则更新，不存在则插入
+                # Upsert on id, so a re-run refreshes rather than duplicates.
                 supabase.table("products").upsert(products_to_insert).execute()
                 count = len(products_to_insert)
                 total_synced_count += count
-                print(f"   ✅ 同步成功: {count} 个商品")
+                print(f"   upserted {count} products")
             
-            # 6. 礼貌休眠 (防止触发 API 速率限制, Basic plan 需要更长间隔)
+            # Sleep between categories. The Basic plan rate-limits hard.
             time.sleep(3)
 
         except Exception as e:
-            print(f"❌ 同步出错 [{db_tag}]: {str(e)}")
+            print(f"[Sephora] {db_tag} failed: {e}")
 
-    print(f"\n🎉 任务完成！总计更新/插入商品: {total_synced_count} 个")
+    print(f"\n[Sephora] done, {total_synced_count} products upserted")
 
 if __name__ == "__main__":
     fetch_and_sync_products()

@@ -1,6 +1,6 @@
 """
-清空 Supabase Storage 中 templates 桶的所有文件。
-用法: CONFIRM_CLEAR_ALL=1 python api/admin_tools/clear_templates_bucket.py
+Empties the templates bucket in Supabase Storage.
+Usage: CONFIRM_CLEAR_ALL=1 python api/admin_tools/clear_templates_bucket.py
 """
 
 import os
@@ -11,52 +11,57 @@ BUCKET = "templates"
 
 
 def _require_env_guard():
-    """必须设置 CONFIRM_CLEAR_ALL=1 才能执行全量删除，防止误调用"""
+    """Requires CONFIRM_CLEAR_ALL=1 in the environment.
+
+    The gate is here because this script deletes everything in a bucket and it
+    can be run by name without anyone noticing what that means. An env
+    var is something a caller has to set deliberately; a filename is not.
+    """
     if os.environ.get("CONFIRM_CLEAR_ALL") != "1":
         raise RuntimeError(
-            "⛔ 安全锁: 需要设置环境变量 CONFIRM_CLEAR_ALL=1 才能执行全量删除。"
-            "\n用法: CONFIRM_CLEAR_ALL=1 python api/admin_tools/clear_templates_bucket.py"
+            "Refusing to run: set CONFIRM_CLEAR_ALL=1 to delete every file in the bucket."
+            "\nUsage: CONFIRM_CLEAR_ALL=1 python api/admin_tools/clear_templates_bucket.py"
         )
 
 
 def clear_bucket(prefix=""):
-    """递归删除桶内所有文件（包括子文件夹）"""
+    """Delete every file in the bucket, walking into subfolders."""
     if not prefix:
         _require_env_guard()
     items = supabase.storage.from_(BUCKET).list(path=prefix)
 
     if not items:
-        print(f"  桶 '{BUCKET}' 为空，无需清理。" if not prefix else f"  文件夹 '{prefix}' 为空。")
+        print(f"  bucket '{BUCKET}' is already empty" if not prefix else f"  folder '{prefix}' is empty")
         return 0
 
-    # 分离文件和文件夹
+    # Split files from folders.
     files = []
     folders = []
     for item in items:
         full_path = f"{prefix}/{item['name']}" if prefix else item["name"]
         if item.get("id") is None:
-            # 没有 id 的是文件夹
+            # An entry with no id is a folder.
             folders.append(full_path)
         else:
             files.append(full_path)
 
-    # 递归处理子文件夹
+    # Recurse first, so a folder is empty by the time we get back to it.
     for folder in folders:
         clear_bucket(prefix=folder)
 
-    # 批量删除文件
+    # Delete this level.
     deleted = 0
     if files:
         supabase.storage.from_(BUCKET).remove(files)
         deleted = len(files)
         for f in files:
-            print(f"  ✓ 已删除: {f}")
+            print(f"  deleted: {f}")
 
     return deleted
 
 
 def count_files(prefix=""):
-    """统计桶内文件总数"""
+    """Count files in the bucket."""
     items = supabase.storage.from_(BUCKET).list(path=prefix)
     total = 0
     for item in items or []:
@@ -70,11 +75,11 @@ def count_files(prefix=""):
 
 if __name__ == "__main__":
     file_count = count_files()
-    print(f"⚠️  即将删除 Storage 桶 '{BUCKET}' 中的 {file_count} 个文件")
-    confirm = input("输入 YES 确认执行: ")
+    print(f"About to delete {file_count} files from the '{BUCKET}' bucket")
+    confirm = input("Type YES to proceed: ")
     if confirm != "YES":
-        print("已取消。")
+        print("Cancelled.")
         exit()
 
     total = clear_bucket()
-    print(f"\n完成！共删除 {total} 个文件。")
+    print(f"\nDone. Deleted {total} files.")

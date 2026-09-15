@@ -1,7 +1,8 @@
 # api/admin_tools/db_schema.py
 """
-数据库 Schema 查询工具，返回当前数据库所有表结构
-用法: python -m api.admin_tools.db_schema
+Dumps the current table structure straight from the database, so a question
+about the schema gets answered by the schema rather than by a document.
+Usage: python -m api.admin_tools.db_schema
 """
 
 import requests
@@ -10,8 +11,8 @@ from api.core.config import settings
 
 def get_all_table_definitions() -> dict:
     """
-    通过 Supabase REST API 获取所有表的定义
-    返回: {表名: {字段名: 字段定义}}
+    Read every table definition through the Supabase REST API.
+    Returns {table: {column: definition}}.
     """
     url = f"{settings.SUPABASE_URL}/rest/v1/"
     headers = {
@@ -30,40 +31,40 @@ def get_all_table_definitions() -> dict:
 
 
 def print_schema():
-    """打印格式化的数据库 Schema"""
+    """Print the schema in readable form."""
     definitions = get_all_table_definitions()
 
     print("=" * 60)
-    print("📊 Supabase 数据库表结构")
+    print("Supabase table structure")
     print("=" * 60)
 
     for table_name, schema in definitions.items():
-        print(f"\n🗂️  表: {table_name}")
+        print(f"\ntable: {table_name}")
         print("-" * 40)
 
         properties = schema.get("properties", {})
         required = schema.get("required", [])
 
         for col_name, col_def in properties.items():
-            # 类型
+            # type
             col_type = col_def.get("format", col_def.get("type", "unknown"))
 
-            # 是否可空
+            # nullability
             nullable = "NOT NULL" if col_name in required else "NULL"
 
-            # 默认值
+            # default
             default = col_def.get("default", "")
             default_str = f" DEFAULT {default}" if default else ""
 
-            # 描述 (包含 PK/FK 信息)
+            # description, which carries the PK and FK markers
             desc = col_def.get("description", "")
 
-            # 解析 PK/FK 标记
+            # parse those markers
             extra = ""
             if "<pk/>" in desc:
                 extra = " [PK]"
             if "<fk " in desc:
-                # 提取外键信息
+                # pull the foreign key target out
                 import re
                 fk_match = re.search(r"<fk table='(\w+)' column='(\w+)'/>", desc)
                 if fk_match:
@@ -74,8 +75,8 @@ def print_schema():
 
 def get_schema_as_dict() -> dict:
     """
-    返回简化的 Schema 字典，便于程序使用
-    格式: {
+    Simplified schema, for callers that want to work with it rather than read it.
+    Shape: {
         "table_name": {
             "columns": {
                 "col_name": {
@@ -101,7 +102,7 @@ def get_schema_as_dict() -> dict:
         for col_name, col_def in properties.items():
             desc = col_def.get("description", "")
 
-            # 解析外键
+            # foreign key
             fk = None
             fk_match = re.search(r"<fk table='(\w+)' column='(\w+)'/>", desc)
             if fk_match:
