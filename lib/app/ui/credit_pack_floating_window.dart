@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
-import '../data/subscription_manager.dart';
 import '../screens/paywall_screen.dart';
 import '../state/entitlement_store.dart';
 import 'glass_chip.dart';

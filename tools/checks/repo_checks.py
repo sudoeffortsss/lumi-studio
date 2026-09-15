@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Static repository checks, one per class of defect this project has actually shipped.
+
+Every check below exists because something in this class already went wrong here, and
+every one of them names that incident. Checks that would need a running database, a
+network call or a real device are deliberately out of scope: this file must stay fast
+enough that `make check` is run without thinking about it.
+
+Standard library only. No dependency may be added to make a check possible; if a check
+needs one, it belongs in a test instead.
+
+Usage:  python3 tools/checks/repo_checks.py [all|assets|fonts|i18n|migrations|secrets|deploy]
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+GREEN, RED, DIM, OFF = "\033[32m", "\033[31m", "\033[2m", "\033[0m"
+
+
+class Result:
+    def __init__(self, name: str, why: str) -> None:
+        self.name, self.why, self.problems = name, why, []
+
+    def fail(self, msg: str) -> None:
+        self.problems.append(msg)
+
+    def report(self) -> bool:
+        if self.problems:
+            print(f"{RED}FAIL{OFF} {self.name}  {DIM}({self.why}){OFF}")
+            for p in self.problems:
+                print(f"       {p}")
+            return False
+        print(f"{GREEN}ok{OFF}   {self.name}  {DIM}({self.why}){OFF}")
+        return True
+
+
+# ----------------------------------------------------------------------------- assets
+
+def check_assets() -> Result:
+    """Registered asset paths must exist.
+
+    Prevents: archaeology #45. look_bundles.json was registered in pubspec.yaml and
+    shipped empty, so every CTA that resolved a look was dead, with no error anywhere.
+    """
+    r = Result("assets", "prevents #45, registered asset missing or empty")
+    text = (ROOT / "pubspec.yaml").read_text()
+    block = re.search(r"^  assets:\n((?:    - .*\n)+)", text, re.M)
+    if not block:
+        r.fail("no assets: block found in pubspec.yaml")
+        return r
+    for line in block.group(1).splitlines():
+        rel = line.strip()[2:].strip()
+        p = ROOT / rel
+        if rel.endswith("/"):
+            if not p.is_dir():
+                r.fail(f"{rel} registered but directory does not exist")
+            elif not any(p.iterdir()):
+                r.fail(f"{rel} registered but directory is empty")
+        elif not p.is_file():
+            r.fail(f"{rel} registered but file does not exist")
+        elif p.suffix == ".json":
+            try:
+                data = json.loads(p.read_text())
+            except json.JSONDecodeError as e:
+                r.fail(f"{rel} is not valid JSON: {e}")
+            else:
+                if not data:
+                    r.fail(f"{rel} is registered but parses to empty, this is #45")
+    return r
+
+
+# ------------------------------------------------------------------------------ fonts
+
+def check_fonts() -> Result:
+    """Every registered font file must exist, and every family must declare weights.
+
+    Prevents: FINDINGS F5. Three font-delivery architectures in one month, all of them
+    failing only on a real device. A missing .ttf does not raise; the platform silently
+    substitutes, and the simulator hides it.
+    """
+    r = Result("fonts", "prevents F5, silent font substitution on device")
+    text = (ROOT / "pubspec.yaml").read_text()
+    assets = re.findall(r"^\s+- asset: (assets/fonts/\S+)$", text, re.M)
+    if not assets:
+        r.fail("no font assets registered")
+        return r
+    for rel in assets:
+        if not (ROOT / rel).is_file():
+            r.fail(f"{rel} registered but file does not exist")
+    # Every static instance must carry an explicit weight, or CoreText picks the
+    # file's default instance on device. That is the F5 failure mode exactly.
+    for block in re.findall(r"^\s+- asset: assets/fonts/\S+\n(?:\s+\w+: .*\n)*", text, re.M):
+        if "weight:" not in block:
+            name = re.search(r"assets/fonts/(\S+)", block).group(1)
+            r.fail(f"{name} has no explicit weight:, device will use the default instance")
+    return r
+
+
+# ------------------------------------------------------------------------------- i18n
+
+def check_i18n() -> Result:
+    """Translation keys must be aligned, and the generated file must not lag the ARBs.
+
+    Prevents: archaeology #49. The generated AppLocalizations drifted from the ARB
+    files, so a key that existed in the source of truth was absent at runtime.
+    """
+    r = Result("i18n", "prevents #49, generated localizations drifting from the ARBs")
+    l10n = ROOT / "lib" / "l10n"
+    arbs = sorted(l10n.glob("app_*.arb"))
+    if len(arbs) < 2:
+        r.fail(f"expected at least two .arb files, found {len(arbs)}")
+        return r
+
+    def keys(p: Path) -> set[str]:
+        return {k for k in json.loads(p.read_text()) if not k.startswith("@")}
+
+    template = l10n / "app_en.arb"
+    base = keys(template)
+    for arb in arbs:
+        if arb == template:
+            continue
+        missing = base - keys(arb)
+        if missing:
+            sample = ", ".join(sorted(missing)[:5])
+            more = f" and {len(missing) - 5} more" if len(missing) > 5 else ""
+            r.fail(f"{arb.name} is missing {len(missing)} keys: {sample}{more}")
+
+    generated = l10n / "app_localizations.dart"
+    if not generated.is_file():
+        r.fail("app_localizations.dart is absent, run flutter gen-l10n")
+    else:
+        newest_arb = max(a.stat().st_mtime for a in arbs)
+        if generated.stat().st_mtime < newest_arb:
+            r.fail("app_localizations.dart is older than an .arb file, run flutter gen-l10n")
+    return r
+
+
+# ------------------------------------------------------------------------- migrations
+
+def check_migrations() -> Result:
+    """Migration filenames must be unique and monotonic.
+
+    Related to: FINDINGS F2, where bookkeeping claimed a migration had run and the
+    ALTER never executed. This check cannot see the database, so it cannot catch F2
+    itself. What it does catch is the thing that makes F2 harder to reason about: two
+    migrations claiming the same slot, or a file dated before the one it follows.
+    """
+    r = Result("migrations", "related to F2, ordering and uniqueness only, not applied state")
+    d = ROOT / "supabase" / "migrations"
+    names = sorted(p.name for p in d.glob("*.sql"))
+    if not names:
+        r.fail("no migrations found")
+        return r
+    seen: dict[str, str] = {}
+    prev = ""
+    for n in names:
+        m = re.match(r"^(\d{14})_", n)
+        if not m:
+            r.fail(f"{n} does not start with a 14-digit timestamp")
+            continue
+        stamp = m.group(1)
+        if stamp in seen:
+            r.fail(f"{n} shares its timestamp with {seen[stamp]}")
+        seen[stamp] = n
+        if stamp < prev:
+            r.fail(f"{n} sorts before the migration preceding it")
+        prev = stamp
+    return r
+
+
+# ---------------------------------------------------------------------------- secrets
+
+# Only credentials that must NEVER reach a client build. Deliberately not listed:
+# the Supabase anon key and the RevenueCat public SDK key (appl_...). Both are
+# designed to ship inside the app, the anon key is guarded by RLS rather than by
+# secrecy, and flagging them would make this check noisy. A check with false
+# positives gets learned-around within two weeks, which is F9 in another costume.
+#
+# Also not listed: the bare string "service_role". It is a Postgres role name and
+# appears legitimately in RLS policies, in setup docs, and in this file. What is
+# actually dangerous is a JWT whose role claim is service_role, and that is caught
+# by decoding the token below rather than by matching a word.
+SECRET_PATTERNS = [
+    (r"\bsk-[A-Za-z0-9]{20,}", "an sk- API key"),
+    (r"\bsk_[A-Za-z0-9]{20,}", "a RevenueCat secret key"),
+    (r"\bAIza[0-9A-Za-z_-]{30,}", "a Google API key"),
+    (r"\bsbp_[0-9a-f]{40,}", "a Supabase personal access token"),
+]
+
+SCAN_SUFFIXES = {".dart", ".py", ".yaml", ".yml", ".json", ".sql", ".sh", ".md"}
+SKIP_DIRS = {".git", "build", ".dart_tool", "node_modules", ".venv", "Pods"}
+
+
+def check_secrets() -> Result:
+    """No credential-shaped literal may sit in a tracked source file.
+
+    Preventive rather than historical: no key has leaked from this repo. It is here
+    because a leak is the one failure in this project that cannot be undone. A push
+    reverts, a deploy rolls back, a key that has been read cannot be un-read.
+
+    .env files are skipped: that is where credentials are supposed to live, and
+    .gitignore keeps them out of the repository.
+    """
+    r = Result("secrets", "preventive, a leaked credential is the only irreversible failure")
+    for p in ROOT.rglob("*"):
+        if not p.is_file() or p.suffix not in SCAN_SUFFIXES:
+            continue
+        if any(part in SKIP_DIRS for part in p.parts):
+            continue
+        if p.name.startswith(".env"):
+            continue
+        try:
+            text = p.read_text(errors="ignore")
+        except OSError:
+            continue
+        rel = p.relative_to(ROOT)
+        for pattern, label in SECRET_PATTERNS:
+            m = re.search(pattern, text)
+            if m:
+                line = text[: m.start()].count("\n") + 1
+                r.fail(f"{rel}:{line} looks like {label}")
+        # A Supabase JWT is only a problem when its role is not anon. Decode the
+        # payload and read the role rather than matching the token shape.
+        for m in re.finditer(r"eyJ[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{10,})", text):
+            payload = m.group(1)
+            payload += "=" * (-len(payload) % 4)
+            try:
+                role = json.loads(base64.urlsafe_b64decode(payload)).get("role")
+            except Exception:
+                continue
+            if role and role != "anon":
+                line = text[: m.start()].count("\n") + 1
+                r.fail(f"{rel}:{line} is a JWT with role={role!r}, that must not ship")
+    return r
+
+
+# ----------------------------------------------------------------------------- deploy
+
+def check_deploy() -> Result:
+    """No development bypass flag may be set to true in a deploy configuration.
+
+    Prevents: FINDINGS F1. MOCK_AI=true shipped to Cloud Run and stayed live. Every
+    request returned 200, latency looked better than usual because no model was being
+    called, and every generation handed the user back their own selfie. There is no log
+    line for returning the wrong thing successfully.
+    """
+    r = Result("deploy", "prevents F1, a dev bypass flag shipping true")
+    cb = ROOT / "cloudbuild.yaml"
+    if not cb.is_file():
+        r.fail("cloudbuild.yaml is absent")
+        return r
+    for i, line in enumerate(cb.read_text().splitlines(), 1):
+        code = line.split("#", 1)[0]
+        for flag in ("MOCK_AI", "SKIP_AUTH", "DEBUG"):
+            if re.search(rf"\b{flag}\s*=\s*(true|1|True)\b", code):
+                r.fail(f"cloudbuild.yaml:{i} sets {flag} to a truthy value")
+    return r
+
+
+# ------------------------------------------------------------------------------- main
+
+CHECKS = {
+    "assets": check_assets,
+    "fonts": check_fonts,
+    "i18n": check_i18n,
+    "migrations": check_migrations,
+    "secrets": check_secrets,
+    "deploy": check_deploy,
+}
+
+
+def main(argv: list[str]) -> int:
+    which = argv[1] if len(argv) > 1 else "all"
+    if which == "all":
+        selected = list(CHECKS.values())
+    elif which in CHECKS:
+        selected = [CHECKS[which]]
+    else:
+        print(f"unknown check: {which}", file=sys.stderr)
+        print(f"available: all, {', '.join(CHECKS)}", file=sys.stderr)
+        return 2
+    ok = all([c().report() for c in selected])
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

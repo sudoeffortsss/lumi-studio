@@ -574,8 +574,9 @@ class _BannerSlot extends StatelessWidget {
 /// into [_BannerSlot] (see [GlobalAppBanner.build]).
 class _AutoDismissCapsule extends StatefulWidget {
   final Widget child;
-  final Duration duration;
-
+  // Fixed at three seconds. It was an optional parameter that no call site
+  // ever passed, which is a dead interface rather than a configuration point.
+  static const Duration duration = Duration(seconds: 3);
   /// Fired once when the auto-dismiss timer collapses the capsule. Used by the
   /// trial-countdown pill to persist that this count has been announced (so it
   /// won't re-appear on restart). Called on dismiss — not on show — so the
@@ -586,7 +587,6 @@ class _AutoDismissCapsule extends StatefulWidget {
     super.key,
     required this.child,
     this.onDismissed,
-    this.duration = const Duration(seconds: 3),
   });
 
   @override
@@ -600,7 +600,7 @@ class _AutoDismissCapsuleState extends State<_AutoDismissCapsule> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(widget.duration, () {
+    _timer = Timer(_AutoDismissCapsule.duration, () {
       if (!mounted) return;
       setState(() => _visible = false);
       widget.onDismissed?.call();

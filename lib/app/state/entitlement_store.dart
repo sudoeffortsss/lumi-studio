@@ -468,11 +468,6 @@ class EntitlementStore extends ChangeNotifier {
 
   bool _loaded = false;
   bool _refreshing = false;
-  // Separate lock from _refreshing so a sync (which is heavier — extra
-  // RC REST round-trip) doesn't pile up if RC SDK fires CustomerInfo
-  // updates rapidly (e.g. listener storms during a quick background-
-  // foreground bounce).
-  bool _syncing = false;
 
   // Shared in-flight futures for coalescing concurrent callers.
   //
@@ -769,17 +764,12 @@ class EntitlementStore extends ChangeNotifier {
   }
 
   Future<void> _doSyncAndRefresh() async {
-    _syncing = true;
     try {
-      try {
-        await _api.postJson('/api/subscription/sync', body: const {});
-      } catch (e) {
-        debugPrint('EntitlementStore.syncSubscriptionAndRefresh sync failed: $e');
-      }
-      await refresh();
-    } finally {
-      _syncing = false;
+      await _api.postJson('/api/subscription/sync', body: const {});
+    } catch (e) {
+      debugPrint('EntitlementStore.syncSubscriptionAndRefresh sync failed: $e');
     }
+    await refresh();
   }
 
   /// Defense-in-depth check at any tap-site about to push
@@ -997,7 +987,7 @@ class EntitlementStore extends ChangeNotifier {
     //   - successful purchase / restore (post-2026-05-14 PaywallScreen
     //     already calls syncSubscriptionAndRefresh explicitly before
     //     control returns, but doing it again here is harmless via
-    //     the _syncing lock)
+    //     _syncFuture coalescing)
     //   - app foreground after the SDK's 5-min cache TTL has elapsed
     //     (RC SDK auto-refreshes CustomerInfo from RC cloud, then
     //     fires this listener)
@@ -1015,8 +1005,8 @@ class EntitlementStore extends ChangeNotifier {
     //
     // Cost: ~200ms extra per CustomerInfo update (one POST to
     // /api/subscription/sync triggers one backend RC REST call).
-    // Throttled by _syncing lock, so rapid SDK listener storms
-    // collapse to one round-trip.
+    // Coalesced by _syncFuture, so rapid SDK listener storms join
+    // one in-flight round-trip instead of queueing behind each other.
     notifyListeners(); // immediate UI flip via [isPro] / [allowed]
     unawaited(syncSubscriptionAndRefresh());
   }

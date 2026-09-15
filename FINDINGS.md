@@ -7,7 +7,7 @@ Everything here was observed. Nothing here was reasoned into existence.
 
 **F1 through F8** come out of building the product between April and July 2026,
 reconstructed from commit history, code comments and the fix attempts recorded against
-each defect. **F9 through F10** come from rebuilding this repository's checks on
+each defect. **F9 through F11** come from rebuilding this repository's checks on
 2026-09-15.
 
 Two worth reading if you read only two:
@@ -27,6 +27,7 @@ against the defect, not elapsed effort.
 
 | | Finding | When | Cost |
 | --- | --- | --- | --- |
+| [**F11**](#f11--the-throttle-was-renamed-and-three-comments-kept-pointing-at-the-old-name) | The throttle was renamed and three comments kept the old name | 2026-09-15 | 4 months unread |
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
 | [**F9**](#f9--the-suite-had-been-red-for-114-days-and-nothing-reported-it) | The suite had been red for 114 days | 2026-09-15 | 114 days unseen |
 | [**F8**](#f8--the-framework-picked-its-behavior-by-reference-identity-and-half-an-override-turned-it-off-silently) | Reference identity, and half an override turned it off silently | 06-06 → 07-09 | 8 attempts · 3 recurrences · 5 weeks |
@@ -37,6 +38,58 @@ against the defect, not elapsed effort.
 | [**F3**](#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing) | ★ Four independent breaks behind one screen | 05-12 → 05-14 | 8 attempts · 4 recurrences · 3 days |
 | [**F2**](#f2--the-migration-was-recorded-as-applied-and-its-alter-had-never-run) | Recorded as applied, and the ALTER had never run | 05-11 → 05-12 | 2 attempts · 1 recurrence |
 | [**F1**](#f1--a-dev-bypass-flag-shipped-to-production-and-returned-200-the-whole-time) | A dev bypass flag shipped to production, returning 200 | 04-25 → 04-27 | 3 attempts |
+
+---
+
+## F11 · The throttle was renamed, and three comments kept pointing at the old name
+
+**2026-09-15** · verification layer · found by the first analyzer run that was allowed to fail the build
+
+**What was believed.** `EntitlementStore` throttles subscription syncs with a `_syncing`
+lock. Three comments in the file say so, including the one explaining why it is safe for
+the RevenueCat listener to fire `syncSubscriptionAndRefresh()` on every CustomerInfo
+update.
+
+**What was found.** `flutter analyze` reported `_syncing` as an unused field. The field
+was declared and assigned in two places and **never read anywhere**.
+
+The first reading of that is alarming and wrong: it looks like the throttle was deleted
+and the comments were left behind. It was not. The throttle was **replaced**, and
+improved, on 2026-05-14:
+
+```dart
+Future<void> syncSubscriptionAndRefresh() async {
+  final pending = _syncFuture;
+  if (pending != null) return pending;   // concurrent callers join this
+  ...
+```
+
+The old `if (_syncing) return;` was a silent no-op: a caller awaiting the sync got an
+immediately-resolved future and read stale state on the next line. The replacement
+coalesces instead, so a second caller joins the in-flight future and actually waits.
+That upgrade is correctly documented where it happened.
+
+**So the mechanism was never missing. The attribution was wrong.** Two comments
+elsewhere in the file still credited `_syncing`, and the dead field kept those
+references looking live.
+
+**Why that is worse than a plain stale comment.** The next person to read
+`_onSubscriptionChanged` learns that listener storms are "throttled by the `_syncing`
+lock", goes looking for where `_syncing` is read, finds nothing, and has two ways to be
+wrong: conclude there is no throttle and add a redundant one, or conclude the comment is
+noise and stop trusting the other comments in a 1,174-line file that is the most
+defect-dense in the repo.
+
+**What changed.** The field and both assignments are gone, along with the outer
+`try/finally` that existed only to reset it. The two comments now name `_syncFuture` and
+describe coalescing rather than locking. The comment at the definition of
+`syncSubscriptionAndRefresh`, which records the 2026-05-14 upgrade, was accurate and was
+left alone.
+
+**Why it surfaced today and not in May.** The warning had been in every `flutter analyze`
+run since the refactor. Nothing ever failed a build on it, because until today nothing
+ran analyze as a gate (F9). It took making the analyzer able to say no for a four month
+old warning to be read.
 
 ---
 
