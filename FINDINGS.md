@@ -26,7 +26,7 @@ Two worth reading if you read only two:
 against the defect, not elapsed effort.
 
 | | Finding | When | Cost |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
 | [**F9**](#f9--the-suite-had-been-red-for-114-days-and-nothing-reported-it) | The suite had been red for 114 days | 2026-09-15 | 114 days unseen |
 | [**F8**](#f8--the-framework-picked-its-behavior-by-reference-identity-and-half-an-override-turned-it-off-silently) | Reference identity, and half an override turned it off silently | 06-06 → 07-09 | 8 attempts · 3 recurrences · 5 weeks |
@@ -142,7 +142,7 @@ and debited the entitlement bucket again. Three layers of client-side guard each
 narrower case than the last and none of them closed it:
 
 | Attempt | Guard | Why it was not enough |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Per-screen UI boolean | Cross-screen re-entry bypassed a screen-local flag |
 | 2 | Store-level `_isDuplicateInFlight` | Transport and proxy replays still reached the server twice |
 | 3 | Retry policy excluding POST | Prevents self-inflicted duplicates only |
