@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help check analyze test test-api static baseline preview lint-debt
+.PHONY: help check analyze test test-api static baseline preview lint-debt lock
 
 help:  ## show this list
 	@printf "\n  \033[1mmake <target>\033[0m\n\n"
@@ -68,6 +68,21 @@ baseline:  ## what every gate reports today, without failing
 	@-flutter analyze 2>&1 | tail -3
 	@-flutter test 2>&1 | tail -3
 	@-.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings 2>&1 | tail -2
+
+# Regenerates api/requirements.lock.txt inside the image the backend actually
+# ships in, rather than in whatever Python happens to be on this laptop. The
+# resolver reads python_requires, so the interpreter doing the resolving has to
+# be the one that will run the result. Requires a container runtime.
+#
+# Checked on 2026-09-15: 3.11 and 3.12 resolved an identical set, 54 packages
+# with identical versions. That is a result, not a guarantee, and it is exactly
+# the kind of thing that stops being true without announcing itself.
+lock:  ## regenerate api/requirements.lock.txt inside python:3.11-slim
+	@printf "\n\033[1m--- resolving dependencies in python:3.11-slim (linux/amd64) ---\033[0m\n"
+	@docker run --rm --platform linux/amd64 -v "$$PWD/api:/w" -w /w python:3.11-slim \
+		sh -c "pip install --quiet pip-tools && pip-compile requirements.txt \
+		       -o requirements.lock.txt --strip-extras --quiet"
+	@printf "wrote api/requirements.lock.txt\n"
 
 lint-debt:  ## infos analyze does not fail on, with the ones that are real bugs marked
 	@printf "\n\033[1m--- analyzer infos, not gating ---\033[0m\n"
