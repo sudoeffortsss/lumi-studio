@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help check analyze test static check-api baseline preview lint-debt
+.PHONY: help check analyze test test-api static baseline preview lint-debt
 
 help:  ## show this list
 	@printf "\n  \033[1mmake <target>\033[0m\n\n"
@@ -18,11 +18,12 @@ help:  ## show this list
 	@printf "\n  \033[2mRun one repository check on its own:\033[0m\n"
 	@printf "  \033[2m  python3 tools/checks/repo_checks.py [assets|fonts|i18n|migrations|secrets|deploy]\033[0m\n\n"
 
-check: static analyze test  ## the gate. run this before saying you verified something
-	@printf "\n\033[32mOK\033[0m  all wired gates passed\n"
-	@printf "\033[33m!\033[0m   api/ has 5,073 lines of Python and \033[1mzero tests\033[0m.\n"
-	@printf "    The two money-path invariants (FINDINGS F4, F7) are uncovered.\n"
-	@printf "    'make check' cannot see a regression in either. Wire pytest to close this.\n\n"
+check: static analyze test test-api  ## the gate. run this before saying you verified something
+	@printf "\n\033[32mOK\033[0m  all gates passed\n"
+	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
+	@printf "    Covered: the PSR scoring logic, and the at-most-once guarantee on\n"
+	@printf "    /api/generate (FINDINGS F7). Not covered: the purchase-grant guard\n"
+	@printf "    (F4), and every other path through 5,073 lines of Python.\n\n"
 
 static:  ## repository checks, one per class of defect already shipped here
 	@printf "\033[1m--- repository checks ---\033[0m\n"
@@ -41,23 +42,32 @@ test:  ## flutter test
 	@printf "\n\033[1m--- flutter test ---\033[0m\n"
 	@flutter test
 
-# Not part of `check` yet, and it fails on purpose until pytest exists.
-# It used to be inside `check`, which made the whole gate permanently red; a gate
-# that is always red gets ignored within two weeks, which is F9 wearing a different
-# hat. `check` now reports the gap in words every single run instead of blocking on
-# it, so the hole stays visible without training anyone to skip the light.
-check-api:  ## backend tests. FAILS ON PURPOSE until pytest is wired
-	@printf "\n\033[1m--- api tests ---\033[0m\n"
-	@printf "\033[31mNOT WIRED\033[0m  api/ is 5,073 lines of Python with 0 tests.\n"
-	@printf "          First test to write: the same client_request_id posted twice\n"
-	@printf "          debits once (FINDINGS F7). Production has 784 such keys and\n"
-	@printf "          zero duplicates, and nothing in this repo proves it stays that way.\n"
-	@exit 1
+# .venv is a real directory, so it is NOT in .PHONY. make checks whether it
+# exists and only runs this rule when it does not, which means the first
+# `make test-api` provisions the environment and later ones skip it.
+#
+# Python note: production is 3.11-slim (Dockerfile); this venv is 3.12, the
+# closest version on the dev machine. See api/tests/conftest.py.
+.venv:
+	@printf "\033[2mprovisioning .venv (first run only)\033[0m\n"
+	@/opt/anaconda3/bin/python3.12 -m venv .venv
+	@.venv/bin/pip install --quiet --upgrade pip
+	@.venv/bin/pip install --quiet -r api/requirements.txt pytest
+
+# Characterization tests, not correctness tests. They pin what the handler
+# does today, including the parts that are uncomfortable, so that a change in
+# behavior registers as a failure and somebody decides on purpose whether it
+# was wanted. Both were deliberately broken once and observed to fail before
+# being committed.
+test-api: .venv  ## backend characterization tests for the money path
+	@printf "\n\033[1m--- api characterization tests ---\033[0m\n"
+	@.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings
 
 baseline:  ## what every gate reports today, without failing
 	@-python3 tools/checks/repo_checks.py all
 	@-flutter analyze 2>&1 | tail -3
 	@-flutter test 2>&1 | tail -3
+	@-.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings 2>&1 | tail -2
 
 lint-debt:  ## infos analyze does not fail on, with the ones that are real bugs marked
 	@printf "\n\033[1m--- analyzer infos, not gating ---\033[0m\n"
