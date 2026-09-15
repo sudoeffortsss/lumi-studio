@@ -84,7 +84,7 @@ Future<Uint8List> watermarkImageBytes(Uint8List source) async {
             ui.MaskFilter.blur(ui.BlurStyle.normal, fontSize * 0.30),
     );
 
-    // 毛玻璃 frost: blur the photo behind the capsule, then a
+    // Frosted-glass effect: blur the photo behind the capsule, then a
     // translucent white fill on top.
     canvas.save();
     canvas.clipRRect(capsule);

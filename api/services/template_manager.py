@@ -1,39 +1,38 @@
 '''
-它的工作是：拿着 template_id (比如 strawberry_girl_001) 去 Supabase 问：“对应的 Prompt 是什么？”
+Resolves a template_id into the Gemini prompt stored on that row.
 '''
 from api.core.database import supabase
 
 class TemplateManager:
     """
-    专门负责管理提示词和模板数据
+    Prompt and template lookups.
     """
     
     def get_prompt_by_id(self, template_id: str) -> str:
         """
-        根据 ID 去 Supabase 查 prompt
+        Fetch the prompt for one template id.
         """
         try:
-            # 1. 去 'templates' 表查询
-            # .select("ai_prompt") 只查我们需要的那一列，节省流量
-            # .eq("id", template_id) 相当于 WHERE id = template_id
-            # .single() 告诉 Supabase 我只要一条数据，别给我返回列表
+            # .single() is deliberate: a missing row should raise here
+            # rather than return an empty list that reads as "no prompt".
             response = supabase.table("templates")\
                 .select("ai_prompt")\
                 .eq("id", template_id)\
                 .single()\
                 .execute()
             
-            # 2. 检查结果
+
             if not response.data:
                 raise ValueError(f"Template '{template_id}' not found in database.")
             
-            # 3. 返回 prompt 文本
+
             return response.data["ai_prompt"]
             
         except Exception as e:
             print(f"Error fetching template: {e}")
-            # 如果查库失败，可以用一个保底的 Prompt，防止程序崩溃
+            # Fall back to a generic prompt rather than failing the whole
+            # generation on a lookup error.
             return "Apply a natural daily makeup look."
 
-# 实例化一个管理员，供 ai_painter.py 调用
+# Module-level singleton, imported by ai_painter.
 template_manager = TemplateManager()

@@ -236,7 +236,7 @@ class CreditPackFloatingWindow {
       } else {
         debugPrint(
           '[PAYG]   MISSING product=$productId not in RC offering. '
-          'Check (1) ASC product status is "准备提交" or higher, '
+          'Check (1) ASC product status is "Prepare for Submission" or higher, '
           '(2) RC dashboard credit_packs offering has a package bound '
           'to this product, (3) Apple sandbox 15-30 min propagation.',
         );
@@ -686,7 +686,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
           Container(
             decoration: BoxDecoration(
               // V1.0.1 (2026-05-15): cream-tinted off-white.
-              // Lighter than bg1 (#EFE9E0, "太黄"); warmer than pure
+              // Lighter than bg1 (#EFE9E0, which read too yellow); warmer than pure
               // card #FFFFFF. Sweet spot at #F8F5EE.
               color: const Color(0xFFF8F5EE),
               borderRadius: BorderRadius.circular(AppRadius.lg),

@@ -524,7 +524,7 @@ class _MarketingScreenState extends State<_MarketingScreen> {
   }
 }
 
-/// Before/after marketing page — an "出血式" (bleed) composition: two
+/// Before/after marketing page, a full-bleed composition: two
 /// LARGE phones, each running off its own outer canvas edge. The
 /// bareface selfie sits lower-left and bleeds off the LEFT edge; the
 /// made-up result sits higher-right and bleeds off the RIGHT edge.
@@ -587,7 +587,7 @@ class _BeforeAfterScreenState extends State<_BeforeAfterScreen> {
     final capTop = size.height * 0.06;
     final deviceBottom = size.height * 0.06;
 
-    // ── "出血式" bleed composition ─────────────────────────────────
+    // == full-bleed composition ─────────────────────────────────
     // Two LARGE phones, each running off its own outer canvas edge:
     // the bareface phone (lower-left) bleeds off the LEFT edge, the
     // made-up phone (higher-right) bleeds off the RIGHT edge. Each

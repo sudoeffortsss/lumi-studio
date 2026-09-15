@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
-/// 一个视觉风格的完整描述。改一个 spec,整屏瞬间换皮。
+/// One visual style, described completely. Swap the active spec and the
+/// whole surface re-skins. Specs are archival: add a variant, never edit
+/// one in place.
 class StyleSpec {
   final String code; // A / B / C / D / E
-  final String name; // 中文名
-  final String englishName; // 英文副标
-  final String tagline; // 一句话感觉
-  final String verticalTitle; // 左侧竖排大字
+  final String name; // display name, in Chinese
+  final String englishName; // English subtitle
+  final String tagline; // the feel, in one line
+  final String verticalTitle; // large vertical type down the left edge
 
   final Color bg1;
   final Color bg2;
@@ -23,11 +25,11 @@ class StyleSpec {
   // when a more on-palette error tone matters.
   final Color error;
 
-  final String displayFont; // 标题衬线字体
-  final String bodyFont; // 正文字体
+  final String displayFont; // serif, for headings
+  final String bodyFont; // body copy
   final Brightness brightness;
 
-  // 背景渐晕三色(可选,不传就 fallback 到 bg2/accentHi/accent)
+  // Three ambient gradient colors. Optional; falls back to bg2/accentHi/accent.
   final Color? ambient1;
   final Color? ambient2;
   final Color? ambient3;

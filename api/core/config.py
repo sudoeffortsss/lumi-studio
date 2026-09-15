@@ -1,17 +1,18 @@
 '''
-它是全自动的配置搬运工：在程序启动时把 .env 里的密钥读进内存并检查有没有少填，
-让其他代码能安全、方便地直接调用，而不用每次都去读文件。
+Loads api/.env into typed settings at import time and fails fast on a
+missing key, so nothing downstream has to read the file or guess.
 '''
 from pathlib import Path
 from pydantic_settings import BaseSettings
 
-# 定位到 api/.env 文件 (无论从哪里运行脚本)
+# Resolve api/.env relative to this file, so the working directory the
+# process was started from does not matter.
 ENV_FILE = Path(__file__).parent.parent / ".env"
 
 class Settings(BaseSettings):
     SUPABASE_URL: str
-    SUPABASE_KEY: str  # anon key, 用于普通读写
-    SUPABASE_SERVICE_ROLE_KEY: str | None = None  # service role key, 绕过 RLS
+    SUPABASE_KEY: str  # anon key, RLS-enforced request paths
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None  # service role key, bypasses RLS
 
     # Google Gemini (AI image generation)
     GOOGLE_API_KEY: str | None = None
@@ -34,7 +35,8 @@ class Settings(BaseSettings):
     # entitlement grants from spoofed requests in dev.
     REVENUECAT_WEBHOOK_AUTH: str | None = None
 
-    # 测试模式：跳过 Gemini 生图，返回假图
+    # Dev bypass: skip the model and return the input image.
+    # Must never be true in a deploy config. See FINDINGS F1.
     MOCK_AI: bool = False
 
     # Dev/staging: skip entitlement_manager gate on /api/generate (all allowed).

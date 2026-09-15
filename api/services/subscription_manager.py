@@ -7,20 +7,21 @@ from api.core.config import settings
 
 class SubscriptionManager:
     """
-    [会员管家] RevenueCat 的后端代理人。
+    Backend proxy for RevenueCat.
     
-    职责：
-    1. check_status_local: 极速查本地数据库 (用于生图阻断)。
-    2. sync_with_revenuecat: 去 RevenueCat 查最新收据并同步回本地 (用于 App 启动或恢复购买)。
+    check_status_local reads our own database and is what gates a generation.
+    sync_with_revenuecat goes out to RevenueCat and writes the answer back; it
+    runs on app start and on restore-purchases, not on the hot path.
     """
 
     def check_status_local(self, user_id: str) -> bool:
         """
-        [被动查验] main.py 生图时调用。
-        只查数据库，速度快。包含 'Lazy Update' 机制处理过期状态。
+        Called by main.py before a generation.
+        Database only, no network. Expiry is handled lazily: a row that has
+        passed its date is corrected here rather than by a sweep.
         """
         try:
-            # 1. 查 users 表
+            # Read the users row.
             response = supabase.table("users")\
                 .select("is_subscribed, subscription_end_date")\
                 .eq("id", user_id)\
@@ -34,31 +35,35 @@ class SubscriptionManager:
             is_sub = user_data.get("is_subscribed", False)
             end_date_str = user_data.get("subscription_end_date")
 
-            # 2. 如果标记已经是 False，直接拒
+            # Already marked inactive: done.
             if not is_sub:
                 return False
 
-            # 3. 如果标记是 True，再检查一下日期 (双重保险)
+            # Marked active. Check the date too, because the flag can be
+            # stale if a RevenueCat expiry webhook was dropped.
             if end_date_str:
                 try:
-                    # 解析时间字符串 (兼容 Z 结尾的 UTC 格式)
+                    # Accepts the Z-suffixed UTC form RevenueCat sends.
                     vip_end = datetime.fromisoformat(end_date_str.replace('Z', '+00:00'))
                     
-                    # 检查是否过期
+
                     if vip_end < datetime.now(timezone.utc):
                         print(f"User {user_id} VIP expired locally. Updating DB.")
-                        # 过期了，顺手更新一下 DB (Lazy Update)
+                        # Expired. Correct the row on the way past.
                         self._update_local_db(user_id, False, None)
                         return False
                 except ValueError:
-                    # 如果时间格式烂了，为了安全起见，先放行或拒绝（这里选择放行，依靠下一次 sync 修正）
+                    # Unparseable date: fail OPEN, let the user through and
+                    # let the next sync correct it. A paying user locked out
+                    # by our own parse bug is worse than one free generation.
                     pass
 
             return True
 
         except Exception as e:
             print(f"⚠️ Local VIP check failed: {e}")
-            # 数据库连不上时，为了止损，通常默认为 False
+            # Database unreachable: fail CLOSED. Unlike the parse case above,
+            # here we know nothing at all, so we do not hand out access.
             return False
 
     def sync_with_revenuecat(self, user_id: str) -> dict:
@@ -619,5 +624,5 @@ class SubscriptionManager:
                 f"granted on a prior sync"
             )
 
-# 单例导出
+# Module-level singleton.
 subscription_manager = SubscriptionManager()

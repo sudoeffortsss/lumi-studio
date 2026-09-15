@@ -779,7 +779,7 @@ class _QueenMascotHero extends StatelessWidget {
 // Top bar — close (X) on the left, then Restore + Terms + Privacy
 // as compact text links on the right. All chrome lives here so the
 // carousel lands flush with the screen bottom (2026-05-03 —
-// 卡片完全落地). Apple Guideline 3.1.2 requires Terms of Use +
+// the card lands flush). Apple Guideline 3.1.2 requires Terms of Use +
 // Privacy Policy links on the paywall; they live here instead of
 // the (deleted) bottom legal footer.
 // ────────────────────────────────────────────────────────────────────

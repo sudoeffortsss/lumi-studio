@@ -35,11 +35,10 @@ class UserPayload(BaseModel):
 
 security = HTTPBearer(auto_error=False)
 
-# 1. 构造 JWKS 地址 (这是公钥的自动下载地址)
-# 格式通常是: https://<project>.supabase.co/auth/v1/.well-known/jwks.json
+# JWKS endpoint. Supabase publishes its public keys here.
 JWKS_URL = f"{settings.SUPABASE_URL}/auth/v1/.well-known/jwks.json"
 
-# 2. 初始化客户端 (它会自动缓存公钥，不会每次都去下载，性能没问题)
+# Caches keys internally, so this is not a per-request fetch.
 jwks_client = PyJWKClient(JWKS_URL)
 
 def get_current_user(
@@ -62,12 +61,12 @@ def get_current_user(
     token_head = token[:10]
 
     try:
-        # --- 核心变化：自动拿锁匙开锁 ---
         
-        # 1. 告诉客户端：根据 Token 头部的 Key ID (kid) 去找对应的公钥
+        
+        # Pick the signing key named by the token's own kid header.
         signing_key = jwks_client.get_signing_key_from_jwt(token)
 
-        # 2. 使用拿到的公钥 (signing_key.key) 进行验证
+        # Verify with that key.
         payload = jwt.decode(
             token,
             signing_key.key,

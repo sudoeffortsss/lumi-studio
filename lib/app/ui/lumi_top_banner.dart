@@ -447,7 +447,7 @@ class _BannerSlot extends StatelessWidget {
     // History: this was `_TrialCreditBanner`, a StatelessWidget scoped to
     // TryOnSelfieScreen, so it vanished on navigation. 3ff81f5 promoted it to
     // this global host and it became always-on (272b42c made cap-hit transient
-    // but left this one persistent — the "胶囊一直停留" regression).
+    // but left this one persistent — the "capsule never goes away" regression).
     final entitlement = EntitlementScope.of(context);
     if (entitlement.isInTrial) {
       final remaining = entitlement.trialGensRemaining;
