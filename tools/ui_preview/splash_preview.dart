@@ -1,16 +1,24 @@
-// Renders SplashScreen and writes a PNG snapshot to
-// preview/splash.png. Faster than `flutter run` + hot restart for
-// iterating on the wordmark / crown / layout — run after each edit:
+// Screenshot tool. NOT a test: it has no assertions.
 //
-//   flutter test test/splash_preview_test.dart
+// Renders SplashScreen and writes a PNG to preview/splash.png. Faster
+// than `flutter run` + hot restart when iterating on the wordmark,
+// crown or layout.
 //
-// Then open `preview/splash.png` (Finder, VS Code, etc.).
+//   make preview
 //
-// Caveat: GoogleFonts fetches over network on first paint. We wrap
-// the pump in `tester.runAsync(...)` and pump several frames so the
-// font has a chance to resolve. If you see Roboto-fallback text in
-// the PNG, run the test once more — the second invocation hits the
-// google_fonts disk cache and the real font lands.
+// Then open `preview/splash.png`.
+//
+// Why this lives in tools/ and not test/:
+//   It asserts nothing, so it must not get a vote on whether the build
+//   is green. It sat in test/ until 2026-09-15, and had been failing to
+//   compile since 590444d (2026-05-24), when SplashScreen gained a
+//   required `bootstrap` param. That single failure dragged the whole
+//   suite red for 114 days while all 15 real assertions passed the
+//   entire time. Nothing ever ran the suite, so nobody saw it.
+//
+//   It still runs through the `flutter test` runner because it needs a
+//   WidgetTester to pump a frame. The runner is a test runner; this
+//   file is not a test.
 
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -38,16 +46,22 @@ void main() {
           key: boundaryKey,
           child: ProfileScope(
             store: store,
-            child: const MaterialApp(
-              home: SplashScreen(),
+            child: MaterialApp(
+              home: SplashScreen(bootstrap: Future<void>.value()),
               debugShowCheckedModeBanner: false,
             ),
           ),
         ),
       );
-      // Pump a few frames so async font loads can resolve.
-      // Stay below the 1500ms splash → onboarding timer so we capture
-      // the splash, not the next route.
+      // Pump a few frames so async asset loads can resolve.
+      // Stay below SplashScreen._minDisplay, which is 2s as of 590444d,
+      // so we capture the splash and not the route it pushes next.
+      // 8 x 100ms = 800ms.
+      //
+      // Historical note: this block used to say google_fonts fetched
+      // over the network on first paint. Fonts became bundled static
+      // assets in May 2026 (see pubspec.yaml). The runAsync wrapper and
+      // the pump count are kept as-is; they have not been re-measured.
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

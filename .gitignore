@@ -69,7 +69,7 @@ devtools_options.yaml
 dart_devtools_*.json
 
 
-# Local widget-test snapshots (regenerable; see test/splash_preview_test.dart)
+# Screenshot output from tools/ui_preview/splash_preview.dart (regenerable)
 preview/
 
 # Legal site (separate lumistudio-legal GitHub repo)
