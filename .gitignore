@@ -77,3 +77,6 @@ legal_site/
 
 # pytest
 .pytest_cache/
+
+# Jupyter interactive-window cache
+**/.virtual_documents/
