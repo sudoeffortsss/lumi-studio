@@ -74,3 +74,6 @@ preview/
 
 # Legal site (separate lumistudio-legal GitHub repo)
 legal_site/
+
+# pytest
+.pytest_cache/
