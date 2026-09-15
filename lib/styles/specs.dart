@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'style_spec.dart';
 
-/// A · 焦糖布丁 — 当前版本,温暖治愈、韩系护肤感
+// Spec names and taglines stay in Chinese on purpose. They are the archival
+// identifiers of each design revision, referenced by the commits that
+// introduced them, and renaming one would cut the trail back to why it exists.
+// Every spec also carries englishName, which is what any surface actually
+// renders. Only F7 ships; see brand in lib/app/ui/tokens.dart.
+
+/// A · CARAMEL PUDDING. The original: warm, soothing, Korean-skincare feel.
 const styleA = StyleSpec(
   code: 'A',
   name: '焦糖布丁',
@@ -21,7 +27,7 @@ const styleA = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// B · 莫兰迪雾霭 — 鼠尾草绿 / 烟灰 / 云杏
+/// B · MORANDI MIST. Sage green, smoke grey, clouded apricot.
 const styleB = StyleSpec(
   code: 'B',
   name: '莫兰迪雾霭',
@@ -41,7 +47,7 @@ const styleB = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// C · 黑金曜石 — 深夜大牌柜台感,暗色模式
+/// C · OBSIDIAN GOLD. Late-night department-store counter, in dark mode.
 const styleC = StyleSpec(
   code: 'C',
   name: '黑金曜石',
@@ -61,7 +67,7 @@ const styleC = StyleSpec(
   brightness: Brightness.dark,
 );
 
-/// D · 奶油玫瑰 — 法式粉调,少女但不甜腻
+/// D · CREAM ROSE. French pinks, young without tipping into sweet.
 const styleD = StyleSpec(
   code: 'D',
   name: '奶油玫瑰',
@@ -81,7 +87,7 @@ const styleD = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// E · 森系茶灰 — Aesop 风,深绿 + 米白
+/// E · FOREST TEA. Aesop-adjacent: deep green against off-white.
 const styleE = StyleSpec(
   code: 'E',
   name: '森系茶灰',
@@ -101,7 +107,8 @@ const styleE = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F · 杏光科技 — Urbanist + 鲜橘,Apple Health 风的现代护肤感
+/// F · APRICOT TECH. Urbanist with a bright orange, closer to Apple Health
+/// than to a beauty counter.
 const styleF = StyleSpec(
   code: 'F',
   name: '杏光科技',
@@ -147,9 +154,10 @@ const styleF2 = StyleSpec(
   ambient3: Color(0xFFE5E5E0), // = bg2, essentially invisible
 );
 
-/// F3 · APRICOT GLOW (neutral) — 移除 warm glow 图层,底板改为纯白→浅灰。
-/// 按 2026-04-17 定的色卡纪律:white FFFFFF / gray 999999 / black 010101,
-/// 橘色 (FC822C / FFA83E) 只在 accent 元素上出现,不再浸染背景。
+/// F3 · APRICOT GLOW (neutral). Warm-glow layer removed; the ground becomes
+/// white to light grey. Follows the palette discipline set on 2026-04-17:
+/// white FFFFFF, grey 999999, black 010101, with orange (FC822C / FFA83E)
+/// appearing only on accent elements and never soaking the background.
 const styleF3 = StyleSpec(
   code: 'F3',
   name: 'APRICOT GLOW · Neutral',
@@ -169,9 +177,10 @@ const styleF3 = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F4 · APRICOT GLOW (flat grey) — 底板从渐变收紧为纯平 `#BEBEBC`,
-/// 采样自 docs/ui_reference/background_grey.png(2026-04-17)。
-/// 背景零暖调,橘色仅在 accent 处出现。bg1 === bg2,LinearGradient 退化为 flat。
+/// F4 · APRICOT GLOW (flat grey). The gradient tightens into a flat `#BEBEBC`,
+/// sampled from docs/ui_reference/background_grey.png (2026-04-17). Zero warmth
+/// in the background; orange only on accents. bg1 equals bg2, so the
+/// LinearGradient degenerates to flat.
 const styleF4 = StyleSpec(
   code: 'F4',
   name: 'APRICOT GLOW · Flat Grey',
@@ -191,11 +200,14 @@ const styleF4 = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F5 · APRICOT GLOW (frosted light) — 磨砂玻璃 + 背后橘光源的三层结构:
-///   • 底 ~2/3 是 flat 灰 `#BEBEBC`(延续 F4);
-///   • 上 ~1/3 过渡到奶油米白 `#EFE9E0`(采样自 docs/ui_reference/grey_orange_gradient.png);
-///   • 屏幕中上位置有个橘色光源,alpha 压低模拟"透过玻璃糊出来的暖光"。
-/// 色卡依然严格白/灰/黑/橘四色,橘光源直接复用 accent。
+/// F5 · APRICOT GLOW (frosted light). Frosted glass with a light source behind
+/// it, in three layers:
+///   the bottom two thirds stay flat `#BEBEBC`, carried over from F4;
+///   the top third fades to cream `#EFE9E0`, sampled from
+///   docs/ui_reference/grey_orange_gradient.png;
+///   an orange source sits high on the screen at low alpha, standing in for warm
+///   light diffusing through glass.
+/// Still the same four-colour palette; the light source reuses accent directly.
 const styleF5 = StyleSpec(
   code: 'F5',
   name: 'APRICOT GLOW · Frosted Light',
@@ -215,12 +227,12 @@ const styleF5 = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F6 · APRICOT GLOW (deep) — 同 F5 的三层 frosted glass 结构,但把整个
-/// 橘色语言整体推深一档:accent 原来的 `#FC822C` 变成 accentHi,新 accent
-/// 是 `#B8571A`(原 deepAccent 的值),deepAccent 再推到更深的 `#7A3B10`。
-/// 结果:PillButton gradient 从 orange → deep orange-red 收尾在深色;所有
-/// 用 `brand.accent` 的地方(dots / 进度条 / backdrop glow)同步变深,
-/// 页面橘红感更"烤"而不是"糖"。
+/// F6 · APRICOT GLOW (deep). Same three-layer structure as F5, with the whole
+/// orange language pushed one step darker: the old accent `#FC822C` becomes
+/// accentHi, accent takes the old deepAccent value `#B8571A`, and deepAccent
+/// goes darker still to `#7A3B10`. The PillButton gradient now ends dark rather
+/// than bright, and everything reading `brand.accent` (dots, progress bars,
+/// backdrop glow) darkens with it. The page reads baked rather than candied.
 const styleF6 = StyleSpec(
   code: 'F6',
   name: 'APRICOT GLOW · Deep',
@@ -240,10 +252,11 @@ const styleF6 = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F7 · APRICOT GLOW · Slate Cool — 在 F6 基础上把底部 bg2 从纯中性灰
-/// `#BEBEBC` 推到 `#B8BCBF` —— 轻微冷调但饱和度收回来,主调仍然是
-/// 灰,只是带一丝冷。理由:apricot bloom 是暖色,底色稍冷一点 warm-
-/// cool 对比就够了,饱和过头会变成"蓝灰"而不是"灰"。
+/// F7 · APRICOT GLOW · Slate Cool. On top of F6, bg2 moves from neutral grey
+/// `#BEBEBC` to `#B8BCBF`: slightly cool, with saturation pulled back so it
+/// still reads grey rather than blue-grey. The reasoning: the apricot bloom is
+/// warm, so a touch of cool underneath is enough to carry the contrast, and
+/// more saturation than that stops looking like grey at all.
 const styleF7 = StyleSpec(
   code: 'F7',
   name: 'APRICOT GLOW · Slate Cool',
@@ -263,7 +276,8 @@ const styleF7 = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// G · 紫晶灵感 — 深茄紫 + 粉桃紫三色渐晕 + Archivo 大写,创意机构感
+/// G · AMETHYST. Deep aubergine into peach-violet across three stops, with
+/// Archivo in caps. Reads like a creative agency rather than a skincare brand.
 const styleG = StyleSpec(
   code: 'G',
   name: '紫晶灵感',
