@@ -140,14 +140,20 @@ const String fontUrbanist = 'Urbanist';
 const String fontPlayfair = 'PlayfairDisplay';
 const String fontLora = 'Lora';
 
-/// Build a TextStyle that explicitly drives the variable-font `wght`
-/// axis via [fontVariations]. Without this, iOS CoreText on real
-/// device ignores the requested [fontWeight] for VF declarations like
-/// `Urbanist[wght].ttf` and renders at the file's intrinsic default
-/// (often Bold/SemiBold), making thin text look heavy. Simulators
-/// run macOS CoreText which handles VF axes correctly, so the bug
-/// only shows on real iPhones. Always go through this helper for any
-/// text rendered with one of our bundled VF families.
+/// Build a TextStyle that explicitly drives the `wght` axis via
+/// [fontVariations].
+///
+/// **Written for variable fonts, which this repository no longer ships.**
+/// It exists because iOS CoreText on a real device ignored the requested
+/// [fontWeight] for a variable-font declaration and rendered the file's
+/// intrinsic default (often Bold/SemiBold), so thin text looked heavy.
+/// Simulators run macOS CoreText, which handles the axis correctly, so it
+/// only ever showed on real iPhones. In May 2026 the variable files were
+/// replaced by nine instanced static `.ttf` faces, one per weight
+/// (FINDINGS F5); not one of them carries an `fvar` table, so the
+/// variation set below has no axis left to select. It was kept rather than
+/// unwound across every call site. Use this helper for uniform call sites,
+/// not for the axis.
 ///
 /// **`inherit: false` is load-bearing (2026-05-21).** The `Text`
 /// widget, when given an `inherit: true` style, merges it with the
@@ -188,15 +194,18 @@ TextStyle appText(
       textBaseline: TextBaseline.alphabetic,
     );
 
-/// Re-syncs a bundled variable font's `wght` axis to the style's own
-/// `fontWeight`.
+/// Re-syncs a `wght` variation to the style's own `fontWeight`.
 ///
-/// **Why this is needed.** Our three families (Urbanist / Playfair /
-/// Lora) ship as single `[wght].ttf` variable fonts. iOS CoreText on
-/// a real device does NOT infer the `wght` axis from `fontWeight` —
-/// it renders the file's default instance unless an explicit
+/// **Why this was needed.** Our three families (Urbanist / Playfair /
+/// Lora) used to ship as single `[wght].ttf` variable fonts. iOS CoreText
+/// on a real device does NOT infer the `wght` axis from `fontWeight` — it
+/// renders the file's default instance unless an explicit
 /// `FontVariation('wght', …)` is supplied. (The simulator runs macOS
-/// CoreText, which does infer it, so the bug is invisible there.)
+/// CoreText, which does infer it, so the bug was invisible there.)
+///
+/// **Since May 2026 the bundled faces are nine static instances with no
+/// `fvar` table**, so the variation no longer selects anything. The
+/// extension is kept so that call sites stay uniform.
 ///
 /// `appText()` already sets the variation, but any `.copyWith(
 /// fontWeight: …)` that lands a *different* weight leaves the

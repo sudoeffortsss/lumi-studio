@@ -10,6 +10,13 @@
 
 .PHONY: help check analyze test test-api static baseline preview lint-debt lock
 
+# Counted, not typed. The figure written here on 2026-09-15 was exact that day and
+# 8 lines stale the next. A number with nothing forcing it to keep up is a number
+# that will be wrong on the screen it is read from.
+API_PY_LINES := $(shell git ls-files 'api/*.py' | grep -v '^api/tests/' | xargs wc -l \
+	| awk 'END {n=$$1; s=""; while (n>999) {s=sprintf(",%03d",n%1000) s; n=int(n/1000)}; print n s}')
+
+
 help:  ## show this list
 	@printf "\n  \033[1mmake <target>\033[0m\n\n"
 	@grep -E '^[a-z][a-z-]*:.*?##' $(MAKEFILE_LIST) \
@@ -23,7 +30,7 @@ check: static analyze test test-api  ## the gate. run this before saying you ver
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
 	@printf "    Covered: the PSR scoring logic, and the at-most-once guarantee on\n"
 	@printf "    /api/generate (FINDINGS F7). Not covered: the purchase-grant guard\n"
-	@printf "    (F4), and every other path through 5,073 lines of Python.\n\n"
+	@printf "    (F4), and every other path through $(API_PY_LINES) lines of Python.\n\n"
 
 static:  ## repository checks, one per class of defect already shipped here
 	@printf "\033[1m--- repository checks ---\033[0m\n"

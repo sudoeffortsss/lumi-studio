@@ -60,7 +60,7 @@ improved, on 2026-05-14:
 ```dart
 Future<void> syncSubscriptionAndRefresh() async {
   final pending = _syncFuture;
-  if (pending != null) return pending;   // concurrent callers join this
+  if (pending != null) return pending;
   ...
 ```
 
@@ -77,7 +77,7 @@ references looking live.
 `_onSubscriptionChanged` learns that listener storms are "throttled by the `_syncing`
 lock", goes looking for where `_syncing` is read, finds nothing, and has two ways to be
 wrong: conclude there is no throttle and add a redundant one, or conclude the comment is
-noise and stop trusting the other comments in a 1,174-line file that is the most
+noise and stop trusting the other comments in a file of roughly 1,160 lines that is the most
 defect-dense in the repo.
 
 **What changed.** The field and both assignments are gone, along with the outer
@@ -103,12 +103,13 @@ and what it was called.
 **What was found.** It contains no assertions. It renders `SplashScreen` and writes a PNG to
 `preview/splash.png`, as a faster substitute for `flutter run` when iterating on layout. Its
 own header says so. Because it sat in `test/`, `flutter test` compiled it, and its compile
-failure (F9) turned the whole suite red while the fifteen real assertions passed throughout.
+failure (F9) turned the whole suite red while the fifteen real test cases passed throughout.
 
 **What changed.** Moved to `tools/ui_preview/splash_preview.dart`, reachable through
 `make preview`. It was not repaired into a passing test, because a file that asserts nothing
 should not get a vote on whether the build is green. After the move, a green `make check`
-means fifteen assertions passed, not fourteen plus a screenshot.
+means fifteen test cases and forty-three assertions passed, with nothing left in `test/` that
+cannot fail.
 
 Its header also claimed `google_fonts` fetches over the network on first paint. Fonts became
 bundled static assets in May 2026 (F5). That note had been wrong for four months.
@@ -135,9 +136,10 @@ lib/app/screens/splash_screen.dart:36:9: Context:
 The file was last touched on 2026-05-06, eighteen days before the parameter was added. It
 stayed broken for **114 days**.
 
-**Why nobody saw it.** There was no command that ran the suite. Not in CI (there is no CI),
-not in a script, not in a documented workflow. The check existed as files on disk and was
-never executed.
+**Why nobody saw it.** Nothing ran the suite unless someone chose to. `flutter test` was
+documented the whole time, so the command existed; what did not exist was
+anything that ran it without being asked. The only pipeline in the repository is a Cloud
+Build deploy that runs no tests. The check sat as files on disk and was never executed.
 
 **What changed.** The signature was fixed, the file was moved out of `test/` (F10), and
 `make check` now runs `flutter analyze` and `flutter test` as one gate.
@@ -173,9 +175,10 @@ Cupertino's secondary slide directly on MainShell patched the symptom without to
 route type (`837130e`). Making splash push a Cupertino subclass fixed one entry point while
 the go-home buttons still pushed Material (`225c419`).
 
-**What changed.** `0789768` funnels every MainShell push through a single `ShellRoute` whose
-`delegatedTransition` is one distinct static reference, with the invariant written in the
-file next to it.
+**What changed.** `0789768` funnels five of the seven MainShell pushes through a single
+`ShellRoute` whose `delegatedTransition` is one distinct static reference, with the invariant
+written in the file next to it. `onboarding_selfie_screen.dart`'s two pushes were converted
+later the same day in `fcf13a6`, which `0789768`'s own commit body says it was deferring.
 
 **Lesson.** When a framework selects behavior by reference identity, every entry point has to
 push through one route class. Funnel it; do not patch each caller.
@@ -199,11 +202,21 @@ narrower case than the last and none of them closed it:
 | 1 | Per-screen UI boolean | Cross-screen re-entry bypassed a screen-local flag |
 | 2 | Store-level `_isDuplicateInFlight` | Transport and proxy replays still reached the server twice |
 | 3 | Retry policy excluding POST | Prevents self-inflicted duplicates only |
-| 4 | **Server-side idempotency key** | **Held** |
+| 4 | **Server-side idempotency key** | **Holds for a replay that arrives after the first request finished** |
 
-**What changed.** `aba6e96` plus a migration: a nullable `client_request_id` with a partial
-unique index on `(user_id, client_request_id)`. The handler dedups on it and returns the
-existing generation with a fresh signed URL and no charge.
+**What changed.** `aba6e96`, which carries the migration inside it: a nullable
+`client_request_id` with a partial unique index on `(user_id, client_request_id)`. The handler
+dedups on it and returns the existing generation with a fresh signed URL and no charge.
+
+**What it does not cover, and this is the part worth saying out loud.** The key is stamped on
+the row *after* the generation returns, and the dedup read at `api/main.py:306` takes no lock.
+Two requests carrying the same key that overlap in time both find no row, both call Gemini and
+both debit; the second stamp then violates the unique index, and the bare `except Exception:
+pass` around it swallows that. So this is at-most-once for **sequential** replay and not for
+**concurrent** replay, the window is as long as a Gemini call, and it is open today.
+`api/tests/test_generate_idempotency.py` has two tests: one pins the sequential replay, and
+one pins a second uncomfortable half on purpose, that a request omitting the key skips the
+duplicate lookup altogether. Neither covers the concurrent window.
 
 **The store-level guard was kept, not deleted.** Its comment still reads "the backend has no
 idempotency key", which was true when it was written in attempt 2. It stayed because it is
@@ -241,6 +254,14 @@ so all three agree on the key. `b2ad07a` downsamples full-bleed photos and paint
 placeholder as an always-present base. The final key is stable by construction: a generation
 id, or the URL with the token stripped.
 
+**Where it still stands.** The Profile avatar is in the list above and only half of it was
+converted. It *paints* on the stripped key (`profile_screen.dart:1182`,
+`cacheKey: signedUrl.split('?').first`) but it *pins* the full signed URL, token included
+(`profile_screen.dart:910`). Pin key and paint key therefore still disagree on that one
+surface, which is precisely the defect this finding is about.
+`grep -n '\.pin(' lib/app/screens/profile_screen.dart` finds it in one step, so it is named
+here rather than left to be found.
+
 **Lesson.** An image pin only protects the exact cache key that is painted. Thread the decode
 dimensions through display, pin and precache together, or you are protecting something nobody
 is looking at.
@@ -269,9 +290,13 @@ cold-cache weight bug. Bundled variable fonts with no weight metadata, which ren
 default instance on device. Then `f359898`: abandon variable fonts entirely and ship **nine
 instanced static `.ttf` files**, each registered with an explicit `weight:` and `style:`.
 
-**What changed.** One static file per weight, so the platform never has to interpolate. The
-fix still had to be applied site by site as each one was spotted, and the record notes that no
-systemic guard was added afterward.
+**What changed.** One static file per weight, so there is nothing left to interpolate. The
+helper still passes `FontVariation('wght', …)` (`tokens.dart:178`); against an instanced face
+that is a no-op, and it was never removed. `f359898` is the commit that both added that
+machinery and shipped the static files, which is why its subject line still reads "VF font wght
+fix" next to this finding's "abandon variable fonts entirely". The fix also had to be applied
+site by site as each one was spotted, and the record notes that no systemic guard was added
+afterward.
 
 **Lesson.** Stop fighting a platform text engine with workarounds. Remove the interpolation
 step instead of correcting for it.
@@ -342,7 +367,8 @@ duration-bucket period inference. Then `b90b591` made the backend's cached reaso
 on divergence, invalidate the RevenueCat SDK cache and refetch both sides in parallel, instead of
 trusting whichever cache answered first.
 
-**Evidence.** Nine commits over three days, `1156086` through `b90b591`, one of which (`804fdf7`)
+**Evidence.** Seventeen commits over three days, `1156086` through `b90b591`, sixteen of
+them on the subscription path, one of which (`804fdf7`)
 is a straight revert of the one before it.
 
 **Lesson.** Never guess a third-party response schema and never hardcode a mutable dashboard
@@ -352,42 +378,71 @@ string. Dump the raw payload from production and parse against what the API actu
 
 ## F2 · The migration was recorded as applied, and its ALTER had never run
 
-**2026-05-11 to 2026-05-12** · migrations · 2 attempts, 1 recurrence
+**2026-05-11** · migrations · one collision, one retry
 
 **What was believed.** A row in `schema_migrations` means that migration ran.
 
-**What was found.** Migration `20260511000002` was registered as applied while its
-`drop column free_credits` never executed. Nothing errored. The column survived, and every fresh
-insert kept re-creating it with a default of 3.
+**What was found.** `users.free_credits` was still there after a migration that drops it had been
+recorded as applied. Nothing errored, and every fresh insert kept re-creating the column with the
+base schema's default of 3 (`20260423000001_base_schema.sql:19`).
 
-**What changed.** `20260512000001` ships a fresh migration doing `drop column if exists`
-idempotently, rather than hand-correcting the bookkeeping to match reality.
+**Why it happened.** One commit (`d9c666d`, 16:57) added two migration files carrying the same
+14-digit version: `20260511000002_add_template_application_steps.sql` and
+`20260511000002_drop_users_free_credits.sql`. Supabase keys `schema_migrations` by that version,
+not by filename, so a single row claimed the slot for both files and only one of the two `ALTER`s
+ran. The `drop column` on `users` was the one that did not; the retry migration's own header says
+so.
+
+**What changed.** Four hours later (`196ae3f`, 21:18) the duplicate file was deleted and
+`20260512000001_drop_users_free_credits_retry.sql` shipped the same DDL as `drop column if
+exists`, idempotently, rather than hand-correcting the bookkeeping to match reality. Its filename
+says 05-12; both commits landed on 05-11.
 
 **Lesson.** Never hand-edit migration bookkeeping. Ship a fresh idempotent migration, because
 the bookkeeping is a claim about the schema and the schema is the only thing that can settle it.
+The collision that made it possible is the cheap half to prevent, and that is what the
+`migrations` gate refuses now: two files in one slot. Its label says what it still cannot do,
+which is see whether a migration actually ran.
 
 ---
 
 ## F1 · A dev bypass flag shipped to production and returned 200 the whole time
 
-**2026-04-25 to 2026-04-27** · config and deploy · 3 attempts
+**2026-04-25 to 2026-05-14** · config and deploy · two windows, two different mechanisms
 
 **What was believed.** `MOCK_AI` is a local development convenience. Production obviously calls
 the real model.
 
-**What was found.** `MOCK_AI=true` was baked into the `--set-env-vars` line of the Cloud Run
-deploy step (`beb57be`) and was live on the production service. **Every generation returned the
-user's own selfie back to them.** It was discovered incidentally, while dumping Cloud Run
-environment variables during an unrelated subscription investigation.
+**What was found, the first time.** `MOCK_AI=true` was baked into the `--set-env-vars` line of
+the Cloud Run deploy step (`beb57be`, 2026-04-25) and went live on the production service.
+**Every generation returned the caller's own selfie back.** `6c613bb` flipped it to false two
+days later.
+
+**What was found, the second time, by a different route.** `e0b0fe6` (2026-05-11) removed
+`MOCK_AI` from the deploy line altogether and changed `--set-env-vars` to `--update-env-vars`.
+That was deliberate: the comment it added says it is so that flags toggled by hand on the live
+service survive the next push to main. Three days later, while dumping Cloud Run environment
+variables during an unrelated subscription investigation, the flag was true in production again,
+set by hand to save Gemini cost during sandbox testing.
+
+**Who it reached.** Both windows closed before the earliest release build recorded here
+(2026-05-24), so what this reached was sandbox and TestFlight testing, not paying users. That is
+timing, not design.
 
 **Why nothing caught it.** The service was healthy. Requests returned 200. Latency looked
 better than usual, because no model was being called. There is no log line for "returned the
 wrong thing successfully".
 
-**What changed.** `6c613bb` flipped it to false. The follow-up was recorded as a manual
-pre-submission checklist item and **not enforced in code or deploy config**, which the record
-itself flags as the weak part of the fix.
+**What changed, and what did not.** `6c613bb` closed the first window. The second was recorded
+as a manual pre-submission checklist item and **not enforced in code or deploy config**; that
+checkbox is still unchecked, and no box in that document is checked. The real default lives in
+`api/core/config.py:40` (`MOCK_AI: bool = False`), and `cloudbuild.yaml` still carries no value
+for it, on purpose.
 
-**Lesson.** A dev bypass flag must default to off in the deploy configuration. A wrong value
-that still returns 200 is invisible in logs, so it cannot be caught by watching for errors; it
-can only be caught by not allowing the value.
+**Lesson, and the limit of the fix.** A wrong value that still returns 200 is invisible in logs,
+so it cannot be caught by watching for errors. The `deploy` gate in
+`tools/checks/repo_checks.py` greps `cloudbuild.yaml` for a truthy `MOCK_AI`, which catches the
+April shape exactly and cannot catch the May one: the value it would have to read lives in the
+running Cloud Run service. **A repository check cannot verify state that is not in the
+repository.** Closing the May shape needs a deploy-time or startup-time assertion, and there
+isn't one.

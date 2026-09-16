@@ -44,20 +44,47 @@ class Result:
 
 # ----------------------------------------------------------------------------- assets
 
+def _registered_assets(text: str) -> list[str] | None:
+    """Every `- ` entry under `  assets:`, skipping comments and blank lines.
+
+    This used to be a regex over consecutive `    - ` lines. That stops at the first
+    comment inside the block, so one documenting comment silently reduced what this
+    gate covered (four entries to one, measured) while it still printed ok. A check
+    that reports green while covering less is F9, so the block is walked by
+    indentation instead.
+    """
+    lines = text.splitlines()
+    start = next((i for i, l in enumerate(lines) if l == "  assets:"), None)
+    if start is None:
+        return None
+    out: list[str] = []
+    for l in lines[start + 1:]:
+        if not l.strip() or l.lstrip().startswith("#"):
+            continue
+        if not l.startswith("    "):
+            break
+        stripped = l.strip()
+        if stripped.startswith("- "):
+            out.append(stripped[2:].strip())
+    return out
+
+
 def check_assets() -> Result:
     """Registered asset paths must exist.
 
-    Prevents: archaeology #45. look_bundles.json was registered in pubspec.yaml and
-    shipped empty, so every CTA that resolved a look was dead, with no error anywhere.
+    Prevents: a registered asset that is missing or ships empty. look_bundles.json was
+    registered in pubspec.yaml and shipped empty, so every CTA that resolved a look was
+    dead, with no error anywhere.
     """
-    r = Result("assets", "prevents #45, registered asset missing or empty")
-    text = (ROOT / "pubspec.yaml").read_text()
-    block = re.search(r"^  assets:\n((?:    - .*\n)+)", text, re.M)
-    if not block:
+    r = Result("assets", "prevents a registered asset that is missing or parses empty")
+    entries = _registered_assets((ROOT / "pubspec.yaml").read_text())
+    if entries is None:
         r.fail("no assets: block found in pubspec.yaml")
         return r
-    for line in block.group(1).splitlines():
-        rel = line.strip()[2:].strip()
+    if not entries:
+        r.fail("assets: block is present but registers nothing")
+        return r
+    for rel in entries:
         p = ROOT / rel
         if rel.endswith("/"):
             if not p.is_dir():
@@ -73,7 +100,7 @@ def check_assets() -> Result:
                 r.fail(f"{rel} is not valid JSON: {e}")
             else:
                 if not data:
-                    r.fail(f"{rel} is registered but parses to empty, this is #45")
+                    r.fail(f"{rel} is registered but parses to empty")
     return r
 
 
@@ -109,10 +136,10 @@ def check_fonts() -> Result:
 def check_i18n() -> Result:
     """Translation keys must be aligned, and the generated file must not lag the ARBs.
 
-    Prevents: archaeology #49. The generated AppLocalizations drifted from the ARB
+    Prevents: generated localizations drifting from their source. AppLocalizations drifted from the ARB
     files, so a key that existed in the source of truth was absent at runtime.
     """
-    r = Result("i18n", "prevents #49, generated localizations drifting from the ARBs")
+    r = Result("i18n", "prevents generated localizations drifting from the ARBs")
     l10n = ROOT / "lib" / "l10n"
     arbs = sorted(l10n.glob("app_*.arb"))
     if len(arbs) < 2:
@@ -146,21 +173,26 @@ def check_i18n() -> Result:
 # ------------------------------------------------------------------------- migrations
 
 def check_migrations() -> Result:
-    """Migration filenames must be unique and monotonic.
+    """Migration filenames must carry a 14-digit stamp, and no two may share one.
 
-    Related to: FINDINGS F2, where bookkeeping claimed a migration had run and the
-    ALTER never executed. This check cannot see the database, so it cannot catch F2
-    itself. What it does catch is the thing that makes F2 harder to reason about: two
-    migrations claiming the same slot, or a file dated before the one it follows.
+    Related to: FINDINGS F2, where one commit added two files stamped 20260511000002
+    and only one of the two ALTERs ran, because Supabase keys schema_migrations by the
+    stamp and not by filename. This check cannot see the database, so it cannot catch
+    F2 itself; what it refuses is the collision that made F2 possible.
+
+    It deliberately does NOT claim to check ordering. Filename order is what Supabase
+    applies, and the names are sorted here before being walked, so a "sorts before its
+    predecessor" test can never fire and used to sit in this function pretending to.
+    The real uncovered case is filename order diverging from authoring order, which F2's
+    own retry file does: named 20260512, committed on 05-11.
     """
-    r = Result("migrations", "related to F2, ordering and uniqueness only, not applied state")
+    r = Result("migrations", "stamp present and unique; cannot see applied state or authoring order")
     d = ROOT / "supabase" / "migrations"
     names = sorted(p.name for p in d.glob("*.sql"))
     if not names:
         r.fail("no migrations found")
         return r
     seen: dict[str, str] = {}
-    prev = ""
     for n in names:
         m = re.match(r"^(\d{14})_", n)
         if not m:
@@ -170,9 +202,6 @@ def check_migrations() -> Result:
         if stamp in seen:
             r.fail(f"{n} shares its timestamp with {seen[stamp]}")
         seen[stamp] = n
-        if stamp < prev:
-            r.fail(f"{n} sorts before the migration preceding it")
-        prev = stamp
     return r
 
 
@@ -247,12 +276,19 @@ def check_secrets() -> Result:
 def check_deploy() -> Result:
     """No development bypass flag may be set to true in a deploy configuration.
 
-    Prevents: FINDINGS F1. MOCK_AI=true shipped to Cloud Run and stayed live. Every
-    request returned 200, latency looked better than usual because no model was being
-    called, and every generation handed the user back their own selfie. There is no log
-    line for returning the wrong thing successfully.
+    Prevents: the April 2026 shape of FINDINGS F1. MOCK_AI=true shipped to Cloud Run
+    and stayed live. Every request returned 200, latency looked better than usual
+    because no model was being called, and every generation handed the user back their
+    own selfie. There is no log line for returning the wrong thing successfully.
+
+    What it cannot prevent: the May shape. cloudbuild.yaml now carries no value for
+    MOCK_AI on purpose, so that a flag toggled by hand on the running service survives
+    the next deploy. This function greps a file in the repository; the value that
+    matters lives in the Cloud Run service. A repository check cannot verify state that
+    is not in the repository, and closing that needs a deploy-time or startup-time
+    assertion, which does not exist yet.
     """
-    r = Result("deploy", "prevents F1, a dev bypass flag shipping true")
+    r = Result("deploy", "prevents the April shape of F1, a bypass flag true in cloudbuild.yaml")
     cb = ROOT / "cloudbuild.yaml"
     if not cb.is_file():
         r.fail("cloudbuild.yaml is absent")

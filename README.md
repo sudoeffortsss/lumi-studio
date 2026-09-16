@@ -24,13 +24,15 @@ the default in `lib/app/data/env.dart` points at Cloud Run.
 ## Verify it
 
 ```bash
-make check     # 6 repository checks, the analyzer, 15 Dart assertions, 2 api tests
+make check     # 6 repository checks, the analyzer, 15 Dart tests, 2 api tests
 make help      # everything else
 ```
 
-Each of those six repository checks exists because this project already shipped
-that class of defect, and each was deliberately broken once and observed to fail
-before it was committed.
+Four of those six checks exist because this project already shipped that class of
+defect. The other two say so themselves when you run them: `secrets` is labelled
+preventive, and `migrations` only checks that every migration filename carries a
+unique stamp, not whether one actually ran. Each was deliberately broken once and
+observed to fail before it was committed.
 
 ## Layout
 
