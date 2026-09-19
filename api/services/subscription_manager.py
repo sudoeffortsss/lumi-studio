@@ -268,10 +268,21 @@ class SubscriptionManager:
         if active_item is None:
             return False, None, None
         if named_match is None and items:
+            # The count is also on the active_entitlement_count line above,
+            # but it is repeated here on purpose: this is the line somebody
+            # greps for when a subscription looks wrong, and on its own the
+            # old version could not distinguish "one active item, the pick
+            # was forced" from "several, the pick was arbitrary".
             print(
-                f"[Sync][V2] no 'pro' lookup_key match; using first active "
-                f"item as the pro entitlement (entitlement_id="
+                f"[Sync][V2] no 'pro' lookup_key match; using item[0] of "
+                f"{len(items)} active as the pro entitlement (entitlement_id="
                 f"{active_item.get('entitlement_id')})"
+                + (
+                    "; MORE THAN ONE ACTIVE ITEM, this pick is "
+                    "response-order dependent"
+                    if len(items) > 1
+                    else ""
+                )
             )
 
         expires_str = _ent_expires_iso(active_item)
