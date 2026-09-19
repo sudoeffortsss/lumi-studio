@@ -1,15 +1,33 @@
-"""Characterization tests for the at-most-once guarantee on POST /api/generate.
+"""Characterization tests for at-most-once on POST /api/generate, SEQUENTIAL only.
 
 These pin what the handler does today. They are not a claim that the behavior
 is correct, and a failure here does not mean a bug: it means the behavior
 changed, and somebody has to decide on purpose whether that change was wanted.
 
+Read the scope in the first line literally. The guarantee these tests cover is
+at-most-once for a replay that arrives AFTER the first request has finished.
+They do not cover two requests that overlap in time, and that case is not
+covered anywhere, because it is not held anywhere: the key is stamped on the
+row after the generation returns, the dedup read takes no lock, and the bare
+except around the stamp swallows the unique-index violation. The window is as
+wide as a Gemini call and it is open today. FINDINGS F7 has the mechanism.
+
+This header said "the at-most-once guarantee" and "the server-side key is the
+one that actually holds" until 2026-09-18, with no qualifier on either. FINDINGS
+F7 was corrected on 2026-09-16 and this file was not, so for two days the
+repository made the same claim at two different strengths. That is the defect
+class this project keeps hitting: a claim written somewhere with no mechanism
+forcing it to stay true.
+
 Why this path and not another: it is the only quota-consuming POST in the API,
 and getting it right took four attempts (FINDINGS F7). Three client-side guards
-each looked sufficient and each covered a narrower case than the last. The
-server-side key is the one that actually holds, and until now nothing in this
-repository proved it keeps holding. Production has 784 of these keys with zero
-duplicates.
+each looked sufficient and each covered a narrower case than the last.
+
+Production carried 784 of these keys with zero duplicates, plus 7 older rows
+with a null key. That is from a direct query against the production database on
+2026-09-13, not from anything in this repository, so it is evidence about the
+past rather than a check that keeps holding. These tests are the part that keeps
+holding.
 """
 
 import api.main as main
