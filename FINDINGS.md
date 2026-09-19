@@ -108,7 +108,8 @@ failure (F9) turned the whole suite red while the fifteen real test cases passed
 **What changed.** Moved to `tools/ui_preview/splash_preview.dart`, reachable through
 `make preview`. It was not repaired into a passing test, because a file that asserts nothing
 should not get a vote on whether the build is green. After the move, a green `make check`
-means fifteen test cases and forty-three assertions passed, with nothing left in `test/` that
+means fifteen test cases and forty-three written assertions passed (77 executed, because two
+of them sit inside loops), with nothing left in `test/` that
 cannot fail.
 
 Its header also claimed `google_fonts` fetches over the network on first paint. Fonts became

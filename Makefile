@@ -28,9 +28,13 @@ help:  ## show this list
 check: static analyze test test-api  ## the gate. run this before saying you verified something
 	@printf "\n\033[32mOK\033[0m  all gates passed\n"
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
-	@printf "    Covered: the PSR scoring logic, and the at-most-once guarantee on\n"
-	@printf "    /api/generate (FINDINGS F7). Not covered: the purchase-grant guard\n"
-	@printf "    (F4), and every other path through $(API_PY_LINES) lines of Python.\n\n"
+	@printf "    Covered: the PSR scoring logic; the at-most-once guarantee on\n"
+	@printf "    /api/generate for a SEQUENTIAL replay (FINDINGS F7); the two\n"
+	@printf "    counter resets in the subscription sync; and which entitlement\n"
+	@printf "    the V2 parser selects.\n"
+	@printf "    Not covered: the purchase-grant guard (F4); the CONCURRENT replay\n"
+	@printf "    window on /api/generate, which is open (F7); and every other path\n"
+	@printf "    through $(API_PY_LINES) lines of Python.\n\n"
 
 static:  ## repository checks, one per class of defect already shipped here
 	@printf "\033[1m--- repository checks ---\033[0m\n"

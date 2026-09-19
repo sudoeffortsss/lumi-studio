@@ -80,3 +80,7 @@ legal_site/
 
 # Jupyter interactive-window cache
 **/.virtual_documents/
+
+# JVM heap dumps. Gradle OOMs drop these in the repo root; one was cleaned
+# on 2026-09-15 and another appeared on 2026-09-16 because nothing stopped it.
+*.hprof

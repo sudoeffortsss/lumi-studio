@@ -24,7 +24,7 @@ the default in `lib/app/data/env.dart` points at Cloud Run.
 ## Verify it
 
 ```bash
-make check     # 6 repository checks, the analyzer, 15 Dart tests, 2 api tests
+make check     # 6 repository checks, the analyzer, 15 Dart tests, 10 api tests
 make help      # everything else
 ```
 
