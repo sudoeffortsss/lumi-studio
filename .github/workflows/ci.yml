@@ -1,0 +1,74 @@
+# Why this file exists (2026-09-25):
+#   `make check` was written on 2026-09-15 and until today had never run anywhere
+#   but one laptop. The venv recipe was an absolute path into /opt/anaconda3, so
+#   "all gates passed" was a statement about that machine, not about this repo.
+#
+#   A gate with no trigger is a gate somebody has to remember. FINDINGS F9 is
+#   exactly that failure: `flutter test` was documented from the first commit and
+#   the suite still sat red for 114 days, because nothing ran it without being
+#   asked. The Makefile closed the first half of F9. This file is the other half.
+#
+#   The gate itself is still `make check`. This file does not add a single check.
+#   It only runs the existing ones somewhere that is not this laptop.
+#
+# Why two jobs instead of one `make check`:
+#   `make check` stops at the first failure, which on a first run hides everything
+#   after it. Split, the backend and Flutter halves report independently, so the
+#   first run says as much as it can. `make check` stays the single command locally.
+#
+# Versions are pinned to what the repo already declares, not to "latest":
+#   Python  3.11   Dockerfile line 1 is python:3.11-slim
+#   Flutter 3.41.6 ships Dart 3.11.4; pubspec.yaml declares sdk ^3.11.4
+
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    name: repository checks + money-path tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # setup-python pins `python3` on PATH to 3.11, which is why the make
+      # override below says python3 rather than python3.11: the tool cache does
+      # not guarantee a version-suffixed binary, but it does guarantee python3.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Six repository checks, one per class of defect already shipped here.
+      # Runs on the plain `python3` that setup-python just pinned.
+      - name: make static
+        run: make static
+
+      # The characterization tests for the generate path. PYTHON is overridden so
+      # the venv matches production (3.11) instead of the dev machine's 3.12.
+      - name: make test-api
+        run: make PYTHON=python3 test-api
+
+  flutter:
+    name: analyze + flutter test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.6"
+          channel: stable
+
+      - name: flutter pub get
+        run: flutter pub get
+
+      # --no-fatal-infos is set inside the Makefile target: infos do not fail the
+      # build, warnings do. That choice is deliberate and lives with the gate, not
+      # here, so that running it locally and running it in CI cannot diverge.
+      - name: make analyze
+        run: make analyze
+
+      - name: make test
+        run: make test

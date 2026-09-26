@@ -57,11 +57,20 @@ test:  ## flutter test
 # exists and only runs this rule when it does not, which means the first
 # `make test-api` provisions the environment and later ones skip it.
 #
-# Python note: production is 3.11-slim (Dockerfile); this venv is 3.12, the
-# closest version on the dev machine. See api/tests/conftest.py.
+# Python note: production is 3.11-slim (Dockerfile). PYTHON is a variable so a
+# clean machine can pin the production version; the default is 3.12, the closest
+# version on this dev machine, whose bare `python3` is 3.14.
+# See api/tests/conftest.py.
+#
+# Until 2026-09-25 this recipe hardcoded /opt/anaconda3/bin/python3.12, an absolute
+# path that exists on exactly one laptop. So `make check` passing had never been
+# observed anywhere else. A gate that can only run in one place has not been
+# observed to fail; it has only been observed to be unavailable.
+PYTHON ?= python3.12
+
 .venv:
-	@printf "\033[2mprovisioning .venv (first run only)\033[0m\n"
-	@/opt/anaconda3/bin/python3.12 -m venv .venv
+	@printf "\033[2mprovisioning .venv with $(PYTHON) (first run only)\033[0m\n"
+	@$(PYTHON) -m venv .venv
 	@.venv/bin/pip install --quiet --upgrade pip
 	@.venv/bin/pip install --quiet -r api/requirements.txt pytest
 
