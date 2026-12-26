@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import Depends, Header
 
 from api.auth.security import UserPayload, get_current_user as verify_token
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 
 
 # ==================================================================
@@ -101,7 +101,7 @@ def ensure_user_exists(
     user: UserPayload = Depends(verify_token),
     accept_language: Optional[str] = Header(None),
 ) -> UserPayload:
-    db = supabase_admin or supabase
+    db = supabase_admin
     locale_raw, country = _locale_country(accept_language)
     res = db.table("users").select("id, country, locale_raw").eq("id", user.id).execute()
     if not res.data:
@@ -114,11 +114,10 @@ def ensure_user_exists(
             if country:
                 new_row["country"] = country
             try:
-                if supabase_admin:
-                    auth_user = supabase_admin.auth.admin.get_user_by_id(user.id)
-                    name = (auth_user.user.user_metadata or {}).get("display_name")
-                    if name:
-                        new_row["display_name"] = name
+                auth_user = supabase_admin.auth.admin.get_user_by_id(user.id)
+                name = (auth_user.user.user_metadata or {}).get("display_name")
+                if name:
+                    new_row["display_name"] = name
             except Exception:
                 pass
             db.table("users").insert(new_row).execute()

@@ -42,7 +42,7 @@ steps:
       #     revenuecat-webhook-auth --data-file=-
       #   echo -n "<value>" | gcloud secrets create \
       #     cron-token --data-file=-
-      - '--set-secrets=SUPABASE_KEY=supabase-key:latest,SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest,REVENUECAT_WEBHOOK_AUTH=revenuecat-webhook-auth:latest,CRON_TOKEN=cron-token:latest'
+      - '--set-secrets=SUPABASE_SERVICE_ROLE_KEY=supabase-service-role-key:latest,GOOGLE_API_KEY=google-api-key:latest,RAPID_API_KEY=rapid-api-key:latest,REVENUECAT_SECRET_KEY=revenuecat-secret-key:latest,REVENUECAT_WEBHOOK_AUTH=revenuecat-webhook-auth:latest,CRON_TOKEN=cron-token:latest'
       - '--quiet'
 
 images:

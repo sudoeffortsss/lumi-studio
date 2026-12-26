@@ -1,7 +1,7 @@
 '''
-Loads api/.env into typed settings at import time. Without the two
-Supabase keys, and a Gemini key unless MOCK_AI is on, the server does not
-start. Any other missing key turns off what needs it.
+Loads api/.env into typed settings at import time. Without Supabase's
+address and service key, and a Gemini key unless MOCK_AI is on, the server
+does not start. Any other missing key turns off what needs it.
 '''
 import os
 from pathlib import Path
@@ -15,8 +15,7 @@ ENV_FILE = Path(__file__).parent.parent / ".env"
 
 class Settings(BaseSettings):
     SUPABASE_URL: str
-    SUPABASE_KEY: str  # anon key, RLS-enforced request paths
-    SUPABASE_SERVICE_ROLE_KEY: str | None = None  # service role key, bypasses RLS
+    SUPABASE_SERVICE_ROLE_KEY: str  # bypasses RLS
 
     # Google Gemini (AI image generation)
     GOOGLE_API_KEY: str | None = None

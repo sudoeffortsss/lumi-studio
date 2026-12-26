@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.security import UserPayload
 from api.core.config import settings
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 from api.deps import ensure_user_exists
 from api.schemas import request as req_models
 from api.schemas import response as res_models
@@ -80,7 +80,7 @@ def generate_image(
     user: UserPayload = Depends(ensure_user_exists),
 ):
     user_id = user.id
-    db = supabase_admin or supabase
+    db = supabase_admin
     if not _is_own_photo(user_id, payload.user_image_path):
         raise HTTPException(status_code=403, detail="That photo is not yours.")
 

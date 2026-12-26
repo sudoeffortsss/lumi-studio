@@ -70,10 +70,10 @@ test:  ## flutter test
 	@printf "\n\033[1m--- flutter test ---\033[0m\n"
 	@cd app && flutter test
 
-# .venv is a real directory, so it is NOT in .PHONY. make checks whether it
-# exists and only runs this rule when it does not, which means the first
-# `make test-api` provisions the environment and later ones skip it. The versions
-# are the locked ones, which are the ones that ship.
+# .venv is a real directory, so it is NOT in .PHONY. make runs this rule when it is
+# not there or older than the lock file, so the first `make test-api` provisions the
+# environment and later ones skip it. The versions are the locked ones, which are the
+# ones that ship.
 #
 # Python note: production is 3.11-slim (api/Dockerfile), so 3.11 is tried first.
 # Set PYTHON to pin one.
@@ -85,11 +85,12 @@ test:  ## flutter test
 # observed to fail; it has only been observed to be unavailable.
 PYTHON ?= $(or $(shell command -v python3.11),$(shell command -v python3.12),$(shell command -v python3.13),python3)
 
-.venv:
-	@printf "\033[2mprovisioning .venv with $(PYTHON) (first run only)\033[0m\n"
-	@$(PYTHON) -m venv .venv
+.venv: api/requirements.lock.txt
+	@printf "\033[2mprovisioning .venv with $(PYTHON) (first run, or the lock has changed)\033[0m\n"
+	@$(PYTHON) -m venv --clear .venv
 	@.venv/bin/pip install --quiet --upgrade pip
 	@.venv/bin/pip install --quiet -r api/requirements.lock.txt pytest
+	@touch .venv
 
 # Mostly characterization tests, not correctness tests. They pin what the backend
 # does today, including the parts that are uncomfortable, so that a change in

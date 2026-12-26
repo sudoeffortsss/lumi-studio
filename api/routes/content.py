@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 
 from api.auth.security import UserPayload, get_current_user as verify_token
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 from api.deps import pick_jsonb, pick_text, resolve_locale
 from api.schemas import response as res_models
 from api.services.product_finder import product_finder
@@ -27,7 +27,7 @@ def get_archetype_bundles(
     from Accept-Language). Flutter's RemoteArchetypeSource consumes
     this; on failure the app falls back to the shipped seed (EN).
     """
-    db = supabase_admin or supabase
+    db = supabase_admin
     # Explicit column list (not SELECT *) so dropping legacy columns
     # (schema_version, focus, picks, template_id, image_prompt — see
     # migration 20260512000003) doesn't accidentally surface them.
@@ -77,7 +77,7 @@ def get_templates(
     keeps brand + product line + shade name as English trademarks; only
     the surrounding marketing copy gets translated.
     """
-    db = supabase_admin or supabase
+    db = supabase_admin
     try:
         # Named columns, because the row also holds ai_prompt. That one is for
         # the model, and a copy of it used to go to every phone.

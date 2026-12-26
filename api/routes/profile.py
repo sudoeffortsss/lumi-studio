@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth.security import UserPayload, get_current_user as verify_token
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 from api.deps import ensure_user_exists
 from api.schemas import request as req_models
 from api.schemas import response as res_models
@@ -22,7 +22,7 @@ router = APIRouter()
 def get_profile(user: UserPayload = Depends(ensure_user_exists)):
     """Fetch the two fields the onboarding flow sets. Both may be null if
     the user hasn't finished onboarding yet — splash routes accordingly."""
-    db = supabase_admin or supabase
+    db = supabase_admin
     res = (
         db.table("users")
         .select("display_name, onboarding_selfie_path")
@@ -55,7 +55,7 @@ def upsert_profile(
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
 
-    db = supabase_admin or supabase
+    db = supabase_admin
     db.table("users").update(updates).eq("id", user.id).execute()
 
     # Return the current full profile so the client has a single source of truth.
@@ -79,7 +79,7 @@ def update_display_name(
     user: UserPayload = Depends(ensure_user_exists),
 ):
     """Legacy endpoint kept for backward compat — use POST /api/profile."""
-    db = supabase_admin or supabase
+    db = supabase_admin
     db.table("users").update({"display_name": payload.display_name}).eq(
         "id", user.id
     ).execute()
@@ -114,7 +114,7 @@ def _norm_platform(value: Optional[str]) -> Optional[str]:
 def get_creator_handles(user: UserPayload = Depends(verify_token)):
     """Return the caller's stored creator platform + handle so the
     Settings sheet can pre-fill. Either value may be null."""
-    db = supabase_admin or supabase
+    db = supabase_admin
     res = (
         db.table("users")
         .select("social_platform, social_handle")
@@ -148,7 +148,7 @@ def update_creator_handles(
     platform = _norm_platform(payload.social_platform)
     if handle is None:
         platform = None
-    db = supabase_admin or supabase
+    db = supabase_admin
     db.table("users").update({
         "social_platform": platform,
         "social_handle": handle,

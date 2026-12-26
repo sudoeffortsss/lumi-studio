@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth.security import UserPayload, get_current_user as verify_token
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 from api.deps import ensure_user_exists
 from api.schemas import request as req_models
 from api.schemas import response as res_models
@@ -26,7 +26,7 @@ def get_feedback_survey(user: UserPayload = Depends(verify_token)):
     such row yet) or any failure here degrades to the shipped survey
     rather than blocking the user.
     """
-    db = supabase_admin or supabase
+    db = supabase_admin
     try:
         rows = (
             db.table("feedback_surveys")

@@ -48,7 +48,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -233,4 +233,4 @@ def get_balance(user_id: str) -> int:
 
 
 def _db():
-    return supabase_admin or supabase
+    return supabase_admin

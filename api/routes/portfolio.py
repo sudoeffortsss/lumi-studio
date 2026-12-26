@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth.security import UserPayload, get_current_user as verify_token
-from api.core.database import supabase, supabase_admin
+from api.core.database import supabase_admin
 from api.schemas import response as res_models
 
 router = APIRouter()
@@ -20,7 +20,7 @@ router = APIRouter()
          response_model=List[res_models.GenerationItem],
          tags=["Portfolio"])
 def get_generations(user: UserPayload = Depends(verify_token)):
-    db = supabase_admin or supabase
+    db = supabase_admin
     try:
         response = (
             db.table("generations")
@@ -94,7 +94,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
 @router.post("/api/generations/{generation_id}/favorite", tags=["Portfolio"])
 def toggle_favorite(generation_id: UUID, user: UserPayload = Depends(verify_token)):
     look_id = str(generation_id)
-    db = supabase_admin or supabase
+    db = supabase_admin
     res = (
         db.table("generations")
         .select("is_favorite")
@@ -122,7 +122,7 @@ def delete_generation(generation_id: UUID, user: UserPayload = Depends(verify_to
     (users FK cascade + _sweep_user_storage).
     """
     look_id = str(generation_id)
-    db = supabase_admin or supabase
+    db = supabase_admin
     res = (
         db.table("generations")
         .select("id, deleted_at")

@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from api.core.database import supabase_admin, supabase
+from api.core.database import supabase_admin
 
 # ─────────────────────────────────────────────────────────────────────
 # V1 policy constants — grep-able for any future tuning.
@@ -515,7 +515,7 @@ def get_state(user_id: str) -> dict:
 
 
 def _db():
-    return supabase_admin or supabase
+    return supabase_admin
 
 
 def _load_user(user_id: str) -> Optional[dict]:

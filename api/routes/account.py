@@ -68,24 +68,14 @@ def delete_account(user: UserPayload = Depends(verify_token)):
     That also works when only the answer got lost and the user is gone.
     """
     user_id = user.id
-    admin = supabase_admin
-    if admin is None:
-        # Without the service-role client we can neither delete the
-        # auth user nor bypass RLS for the storage sweep. Fail loud —
-        # never report a delete as done when nothing was removed.
-        raise HTTPException(
-            status_code=500,
-            detail="Account deletion is unavailable. Please try again later.",
-        )
-
     try:
-        buckets = [admin.storage.from_(name) for name in ("generations", "user_uploads")]
+        buckets = [supabase_admin.storage.from_(name) for name in ("generations", "user_uploads")]
         photos = sum(_sweep(bucket, user_id) for bucket in buckets)
         # Cascades through public.users to generations / quiz_results /
         # referral_codes; credit_pack_purchases.user_id is SET NULL
         # (ledger preserved).
         try:
-            admin.auth.admin.delete_user(user_id)
+            supabase_admin.auth.admin.delete_user(user_id)
         except AuthApiError as e:
             if e.status != 404:  # 404 is an earlier try whose answer got lost
                 raise

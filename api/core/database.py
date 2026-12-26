@@ -1,13 +1,10 @@
 '''
-Shared Supabase client singletons.
-
-`supabase_admin`  — service-role client, bypasses RLS. Every read and write.
-`supabase`        — anon-key client, the same key the app ships with. The
-                    tables are closed to it (docs/findings.md F12), so where
-                    it stands in for a missing service key, calls fail.
+The shared Supabase client, for every read and write. It uses the service
+role, which bypasses RLS: the tables are closed to every other key
+(docs/findings.md F12).
 
 Single instance per process so we don't spin up a fresh connection pool
-on every request. Both wrap their own internal httpx.Client.
+on every request.
 
 ----- HTTP/1.1 enforcement (2026-05-25) -----
 
@@ -32,7 +29,7 @@ upstream guidance) is to use HTTP/1.1 for server-side calls. supabase-
 py's `ClientOptions` doesn't expose `http2`, and both postgrest and
 storage3 construct their own internal httpx.Clients, so we patch
 `httpx.Client.__init__` at module load to coerce `http2=False`. This
-runs ONCE before the supabase clients are created below, and stays in
+runs ONCE before the supabase client is created below, and stays in
 effect for the process lifetime. The Gemini client uses httpx too, and
 works the same over HTTP/1.1.
 
@@ -70,12 +67,6 @@ httpx.AsyncClient.__init__ = _force_http11_async_init  # type: ignore[method-ass
 from supabase import create_client, Client  # noqa: E402
 from api.core.config import settings  # noqa: E402
 
-# Anon-key client. No table is open to it.
-supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
-
-# Service-role client. Bypasses RLS.
-supabase_admin: Client | None = None
-if settings.SUPABASE_SERVICE_ROLE_KEY:
-    supabase_admin = create_client(
-        settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY
-    )
+supabase_admin: Client = create_client(
+    settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY
+)
