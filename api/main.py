@@ -734,7 +734,7 @@ def get_feedback_survey(user: UserPayload = Depends(verify_token)):
     The client treats its bundled asset as the fallback, so a 404 (not
     seeded yet) or any failure here degrades to the shipped survey
     rather than blocking the user. Seed/refresh with
-    `python scripts/seed_feedback_survey.py`.
+    `python supabase/seed/seed_feedback_survey.py`.
     """
     db = supabase_admin or supabase
     try:

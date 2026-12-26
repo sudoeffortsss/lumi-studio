@@ -1,14 +1,14 @@
 // Screenshot tool. NOT a test: it has no assertions.
 //
-// Renders SplashScreen and writes a PNG to preview/splash.png. Faster
+// Renders SplashScreen and writes a PNG to app/preview/splash.png. Faster
 // than `flutter run` + hot restart when iterating on the wordmark,
 // crown or layout.
 //
 //   make preview
 //
-// Then open `preview/splash.png`.
+// Then open `app/preview/splash.png`.
 //
-// Why this lives in tools/ and not test/:
+// Why this lives in tool/ and not test/:
 //   It asserts nothing, so it must not get a vote on whether the build
 //   is green. It sat in test/ until 2026-09-15, and had been failing to
 //   compile since 590444d (2026-05-24), when SplashScreen gained a

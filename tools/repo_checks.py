@@ -9,7 +9,7 @@ enough that `make check` is run without thinking about it.
 Standard library only. No dependency may be added to make a check possible; if a check
 needs one, it belongs in a test instead.
 
-Usage:  python3 tools/checks/repo_checks.py [all|assets|fonts|i18n|migrations|secrets|deploy]
+Usage:  python3 tools/repo_checks.py [all|assets|fonts|i18n|migrations|secrets|deploy]
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app"
 
 GREEN, RED, DIM, OFF = "\033[32m", "\033[31m", "\033[2m", "\033[0m"
 
@@ -77,7 +78,7 @@ def check_assets() -> Result:
     dead, with no error anywhere.
     """
     r = Result("assets", "prevents a registered asset that is missing or parses empty")
-    entries = _registered_assets((ROOT / "pubspec.yaml").read_text())
+    entries = _registered_assets((APP / "pubspec.yaml").read_text())
     if entries is None:
         r.fail("no assets: block found in pubspec.yaml")
         return r
@@ -85,7 +86,7 @@ def check_assets() -> Result:
         r.fail("assets: block is present but registers nothing")
         return r
     for rel in entries:
-        p = ROOT / rel
+        p = APP / rel
         if rel.endswith("/"):
             if not p.is_dir():
                 r.fail(f"{rel} registered but directory does not exist")
@@ -114,13 +115,13 @@ def check_fonts() -> Result:
     substitutes, and the simulator hides it.
     """
     r = Result("fonts", "prevents F5, silent font substitution on device")
-    text = (ROOT / "pubspec.yaml").read_text()
+    text = (APP / "pubspec.yaml").read_text()
     assets = re.findall(r"^\s+- asset: (assets/fonts/\S+)$", text, re.M)
     if not assets:
         r.fail("no font assets registered")
         return r
     for rel in assets:
-        if not (ROOT / rel).is_file():
+        if not (APP / rel).is_file():
             r.fail(f"{rel} registered but file does not exist")
     # Every static instance must carry an explicit weight, or CoreText picks the
     # file's default instance on device. That is the F5 failure mode exactly.
@@ -140,7 +141,7 @@ def check_i18n() -> Result:
     files, so a key that existed in the source of truth was absent at runtime.
     """
     r = Result("i18n", "prevents generated localizations drifting from the ARBs")
-    l10n = ROOT / "lib" / "l10n"
+    l10n = APP / "lib" / "l10n"
     arbs = sorted(l10n.glob("app_*.arb"))
     if len(arbs) < 2:
         r.fail(f"expected at least two .arb files, found {len(arbs)}")
@@ -289,15 +290,15 @@ def check_deploy() -> Result:
     assertion, which does not exist yet.
     """
     r = Result("deploy", "prevents the April shape of F1, a bypass flag true in cloudbuild.yaml")
-    cb = ROOT / "cloudbuild.yaml"
+    cb = ROOT / "api" / "cloudbuild.yaml"
     if not cb.is_file():
-        r.fail("cloudbuild.yaml is absent")
+        r.fail("api/cloudbuild.yaml is absent")
         return r
     for i, line in enumerate(cb.read_text().splitlines(), 1):
         code = line.split("#", 1)[0]
         for flag in ("MOCK_AI", "SKIP_AUTH", "DEBUG"):
             if re.search(rf"\b{flag}\s*=\s*(true|1|True)\b", code):
-                r.fail(f"cloudbuild.yaml:{i} sets {flag} to a truthy value")
+                r.fail(f"api/cloudbuild.yaml:{i} sets {flag} to a truthy value")
     return r
 
 

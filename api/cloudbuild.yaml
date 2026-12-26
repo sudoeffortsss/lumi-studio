@@ -2,7 +2,7 @@ steps:
   # Build Docker image
   - name: 'gcr.io/cloud-builders/docker'
     # $BUILD_ID is always set (local `gcloud builds submit` has no $COMMIT_SHA).
-    args: ['build', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID', '.']
+    args: ['build', '-f', 'api/Dockerfile', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID', '.']
 
   # Push to Artifact Registry
   - name: 'gcr.io/cloud-builders/docker'

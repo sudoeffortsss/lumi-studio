@@ -1,13 +1,13 @@
 """Push the bundled feedback survey into Supabase as the remote override.
 
-The client bundles `assets/feedback_survey.json` as an offline/first-launch
+The client bundles `app/assets/feedback_survey.json` as an offline/first-launch
 fallback; the `feedback_surveys` row is authoritative once present (see
 migration 20260718000002 and GET /api/feedback-survey). This script keeps
 the two in sync in the bundled -> DB direction.
 
 Usage:
-    python scripts/seed_feedback_survey.py            # push bundled JSON
-    python scripts/seed_feedback_survey.py --check    # diff only, no write
+    python supabase/seed/seed_feedback_survey.py            # push bundled JSON
+    python supabase/seed/seed_feedback_survey.py --check    # diff only, no write
 
 Idempotent: upserts a single row (id='v1'). Safe to re-run. After this,
 survey copy can be edited directly in the DB `definition` column and goes
@@ -22,8 +22,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
-ASSET = REPO / "assets" / "feedback_survey.json"
+REPO = Path(__file__).resolve().parents[2]
+ASSET = REPO / "app" / "assets" / "feedback_survey.json"
 SURVEY_ID = "v1"
 
 EXPECTED_LABELS_KEYS = {"en", "es"}

@@ -3,7 +3,7 @@
 #   but one laptop. The venv recipe was an absolute path into /opt/anaconda3, so
 #   "all gates passed" was a statement about that machine, not about this repo.
 #
-#   A gate with no trigger is a gate somebody has to remember. FINDINGS F9 is
+#   A gate with no trigger is a gate somebody has to remember. docs/findings.md F9 is
 #   exactly that failure: `flutter test` was documented from the first commit and
 #   the suite still sat red for 114 days, because nothing ran it without being
 #   asked. The Makefile closed the first half of F9. This file is the other half.
@@ -17,7 +17,7 @@
 #   first run says as much as it can. `make check` stays the single command locally.
 #
 # Versions are pinned to what the repo already declares, not to "latest":
-#   Python  3.11   Dockerfile line 1 is python:3.11-slim
+#   Python  3.11   api/Dockerfile line 1 is python:3.11-slim
 #   Flutter 3.41.6 ships Dart 3.11.4; pubspec.yaml declares sdk ^3.11.4
 
 name: check
@@ -62,6 +62,7 @@ jobs:
           channel: stable
 
       - name: flutter pub get
+        working-directory: app
         run: flutter pub get
 
       # --no-fatal-infos is set inside the Makefile target: infos do not fail the

@@ -30,8 +30,8 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
-/build/
-/coverage/
+app/build/
+app/coverage/
 
 # Symbolication related
 app.*.symbols
@@ -40,9 +40,9 @@ app.*.symbols
 app.*.map.json
 
 # Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
+/app/android/app/debug
+/app/android/app/profile
+/app/android/app/release
 
 
 # Backend
@@ -56,24 +56,13 @@ api/**/__pycache__/
 .env
 **/.env
 
-# Content pipeline (large regenerable API/image cache)
-tools/archetypes/cache/
-tools/look_library/output/
-tools/look_library/__pycache__/
-tools/look_pipeline/__pycache__/
-tools/look_pipeline/.cache/
-tools/look_pipeline/pilot_heroes/
-
 # Flutter DevTools (local, per-session artifacts)
 devtools_options.yaml
 dart_devtools_*.json
 
 
-# Screenshot output from tools/ui_preview/splash_preview.dart (regenerable)
-preview/
-
-# Legal site (separate lumistudio-legal GitHub repo)
-legal_site/
+# Output of `make preview`
+app/preview/
 
 # pytest
 .pytest_cache/

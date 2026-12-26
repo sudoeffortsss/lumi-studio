@@ -19,7 +19,7 @@ Prereq:
 Usage:
   export SUPABASE_URL=https://<ref>.supabase.co
   export SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
-  python scripts/backfill_thumb_preview.py
+  python api/admin_tools/backfill_thumb_preview.py
 """
 from __future__ import annotations
 

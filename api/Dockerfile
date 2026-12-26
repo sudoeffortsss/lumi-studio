@@ -1,3 +1,4 @@
+# Build from the repository root: docker build -f api/Dockerfile .
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
