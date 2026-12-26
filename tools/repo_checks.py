@@ -165,9 +165,13 @@ def check_i18n() -> Result:
     if not generated.is_file():
         r.fail("app_localizations.dart is absent, run flutter gen-l10n")
     else:
-        newest_arb = max(a.stat().st_mtime for a in arbs)
-        if generated.stat().st_mtime < newest_arb:
-            r.fail("app_localizations.dart is older than an .arb file, run flutter gen-l10n")
+        # Compare keys, not file times: git does not keep times, so a fresh clone
+        # could fail or pass here by the order its files happened to be written.
+        text = generated.read_text()
+        declared = set(re.findall(r"^  String (?:get )?(\w+)(?=;|\()", text, re.M))
+        for gap, where in ((base - declared, "missing from"), (declared - base, "stale in")):
+            if gap:
+                r.fail(f"{', '.join(sorted(gap)[:5])} {where} app_localizations.dart, run flutter gen-l10n")
     return r
 
 
