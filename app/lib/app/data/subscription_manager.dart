@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:purchases_flutter/purchases_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
 
 import 'env.dart';
 
@@ -101,6 +103,30 @@ class SubscriptionManager extends ChangeNotifier {
     if (Platform.isAndroid) return Env.revenueCatAndroidKey;
     return '';
   }
+
+  String? _customer;
+  Future<void> _customerIsSet = Future.value();
+  StreamSubscription<AuthState>? _signIns;
+
+  /// Keeps RevenueCat on the user who is signed in. An app that was opened
+  /// offline signs in later, and the server can refuse an old user while the
+  /// app runs. If RevenueCat stayed on another user, Apple would charge, and
+  /// the server would look for the purchase in the wrong account.
+  void follow(Stream<AuthState> signIns) {
+    _signIns = signIns.listen(
+      (change) {
+        final user = change.session?.user.id;
+        if (user == null || user == _customer) return;
+        _customer = user;
+        _customerIsSet =
+            _customerIsSet.then((_) => configure(appUserId: user));
+      },
+      onError: (_) {}, // a refresh that failed. The library has logged it.
+    );
+  }
+
+  /// Done once RevenueCat knows the user who is signed in now.
+  Future<void> get customerIsSet => _customerIsSet;
 
   /// Configure RevenueCat. Safe to call multiple times — only the
   /// first call wires the SDK; subsequent calls just refresh
@@ -356,6 +382,7 @@ class SubscriptionManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    _signIns?.cancel();
     if (_configured) {
       try {
         Purchases.removeCustomerInfoUpdateListener(_onCustomerInfoUpdate);

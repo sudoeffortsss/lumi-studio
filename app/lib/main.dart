@@ -157,7 +157,8 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     );
     _results = ResultsStore(api: _api);
     _profile = ProfileStore(api: _api);
-    _subscription = SubscriptionManager();
+    _subscription = SubscriptionManager()
+      ..follow(Supabase.instance.client.auth.onAuthStateChange);
     _entitlement = EntitlementStore(api: _api, subscription: _subscription);
     // After a successful generation the backend bumps trial_generations_used;
     // refresh the entitlement cache so the next tap-site gate sees accurate
@@ -226,16 +227,10 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
   }
 
   Future<void> _refreshContentAfterLaunch() async {
-    // 2026-05-03: configure RevenueCat with the Supabase user UUID
-    // before entitlement refresh so backend and client agree on the
-    // same customer id. Safe-no-op when keys are absent in dev.
-    final supaUserId = Supabase.instance.client.auth.currentSession?.user.id;
-    if (supaUserId != null) {
-      await _safeBoot(
-        'subscription.configure',
-        () => _subscription.configure(appUserId: supaUserId),
-      );
-    }
+    // 2026-05-03: RevenueCat gets the Supabase user UUID before the
+    // entitlement refresh, so backend and client agree on the same
+    // customer id. Safe-no-op when keys are absent in dev.
+    await _subscription.customerIsSet;
 
     // Drain any quiz result that failed to persist on a previous offline
     // session before re-loading history from the backend.
