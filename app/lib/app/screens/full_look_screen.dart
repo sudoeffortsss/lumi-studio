@@ -558,14 +558,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   /// Make the look again, after a tap on the failed photo or a payment.
-  /// [GenerationsStore.retry] sends the same request, with the selfie that is
-  /// already uploaded.
+  /// [GenerationsStore.retry] sends the same request with the same selfie.
   void _retryGeneration() {
     if (!mounted) return;
     // Null when another look was started in the meantime.
     final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
-    if ((failedJob.storagePath ?? '').isEmpty) return;
     // The new photo has a new URL, so earlier load failures do not count.
     _heroRetryCount = 0;
     GenerationsScope.of(context).retry(failedJob);

@@ -295,9 +295,8 @@ class HeroPhoto extends StatelessWidget {
   /// can re-mint the live-job signed URL via the history fallback.
   final VoidCallback? onLoadFailed;
 
-  /// Tapped on the failed photo. Sends the same request again, with the
-  /// selfie that is already uploaded.
-  final VoidCallback? onRetry;
+  /// Tapped on the failed photo.
+  final VoidCallback onRetry;
 
   /// Stable-key salt: bumped by the screen on load failure
   /// so the CachedNetworkImage cacheKey rotates and the package retries
@@ -309,7 +308,7 @@ class HeroPhoto extends StatelessWidget {
     this.job,
     required this.fallbackAsset,
     this.onLoadFailed,
-    this.onRetry,
+    required this.onRetry,
     this.retryEpoch = 0,
   });
 
@@ -373,13 +372,11 @@ class HeroPhoto extends StatelessWidget {
       // again. After a refusal for payment too: the user may have paid
       // since, and if not, the payment window opens again.
       final l10n = AppLocalizations.of(context)!;
-      final hasUpload = (job!.storagePath ?? '').isNotEmpty;
-      final canRetry = hasUpload && onRetry != null;
       content = _ShimmerPlaceholder(
         tone: _PlaceholderTone.error,
         message: l10n.fullLookGenerationFailed,
-        secondaryMessage: canRetry ? l10n.fullLookGenerationFailedRetry : null,
-        onTap: canRetry ? onRetry : null,
+        secondaryMessage: l10n.fullLookGenerationFailedRetry,
+        onTap: onRetry,
       );
     } else {
       // uploading / generating — actively in progress, the only state

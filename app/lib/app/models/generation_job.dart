@@ -54,11 +54,10 @@ class GenerationJob {
   /// before the Supabase upload even starts — so the Compare "BEFORE"
   /// photo can render the *exact* selfie being generated instantly,
   /// without waiting on [storagePath] + a signed-URL round-trip. Null
-  /// for the reuse-path flow ([startGenerationFromPath]: onboarding,
-  /// retry), where the file was already uploaded and only [storagePath]
-  /// is known. The file lives in a temp dir and is valid for the
-  /// session; historical re-viewing uses the signed `originalImageUrl`
-  /// instead.
+  /// for the saved selfie ([startGenerationFromPath]), where only
+  /// [storagePath] is known. The file lives in a temp dir and is valid
+  /// for the session; historical re-viewing uses the signed
+  /// `originalImageUrl` instead.
   String? localImagePath;
 
   String? storagePath;   // the selfie path in user_uploads, filled after upload

@@ -417,23 +417,46 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
-  /// Store-boundary backstop against a double charge: a re-tap or
-  /// cross-screen re-entry for the SAME template while a job is already
-  /// running would fire a second /api/generate = a second credit/trial
-  /// charge. The backend cannot tell, because every tap makes its own
-  /// client_request_id. Per-screen UI booleans are the first line; this
-  /// makes the store self-protecting regardless.
-  bool _isDuplicateInFlight(String templateId) {
-    final job = _current;
-    if (job != null && job.isInFlight && job.templateId == templateId) {
-      debugPrint(
-        '[Generations] in-flight guard: $templateId already generating — '
-        'ignoring duplicate start',
-      );
-      return true;
-    }
-    return false;
-  }
+  /// Make a look from a photo on the phone, which is uploaded first.
+  Future<void> startGeneration({
+    required String templateId,
+    String? archetypeId,
+    required File selfie,
+  }) =>
+      _make(GenerationJob(
+        templateId: templateId,
+        archetypeId: archetypeId,
+        clientRequestId: _newClientRequestId(templateId),
+        startedAt: DateTime.now(),
+        localImagePath: selfie.path,
+      ));
+
+  /// Make a look from a photo that is already uploaded, such as the saved
+  /// selfie.
+  Future<void> startGenerationFromPath({
+    required String templateId,
+    String? archetypeId,
+    required String userImagePath,
+  }) =>
+      _make(GenerationJob(
+        templateId: templateId,
+        archetypeId: archetypeId,
+        clientRequestId: _newClientRequestId(templateId),
+        startedAt: DateTime.now(),
+        storagePath: userImagePath,
+      ));
+
+  /// Try a failed job again with the same photo and the same request id.
+  /// The phone may have stopped waiting while the server went on and made
+  /// the look. Then the server returns that one, and charges nothing.
+  Future<void> retry(GenerationJob failed) => _make(GenerationJob(
+        templateId: failed.templateId,
+        archetypeId: failed.archetypeId,
+        clientRequestId: failed.clientRequestId,
+        startedAt: DateTime.now(),
+        localImagePath: failed.localImagePath,
+        storagePath: failed.storagePath,
+      ));
 
   /// Idempotency key for /api/generate, one for each job. A resend by the
   /// network and a second try by the user both send the job's own key, and
@@ -442,144 +465,36 @@ class GenerationsStore extends ChangeNotifier {
   String _newClientRequestId(String templateId) =>
       '$templateId-${DateTime.now().microsecondsSinceEpoch}';
 
-  /// Reuse-existing-selfie path: the user's stored upload path is fed
-  /// straight to `/api/generate`, no fresh upload step. Used by the
-  /// "Use my saved selfie" affordance on the Gallery try-on screen
-  /// and by the post-quiz Result CTA.
-  Future<void> startGenerationFromPath({
-    required String templateId,
-    String? archetypeId,
-    required String userImagePath,
-    String? clientRequestId,
-  }) async {
-    if (_isDuplicateInFlight(templateId)) return;
-    prefetchProductsForTemplate(templateId);
-    final job = GenerationJob(
-      templateId: templateId,
-      archetypeId: archetypeId,
-      clientRequestId: clientRequestId ?? _newClientRequestId(templateId),
-      startedAt: DateTime.now(),
-      status: GenerationStatus.generating,
-      storagePath: userImagePath,
-    );
+  /// Backstop against a double charge. A second tap, also from another
+  /// screen, starts a job with a key of its own, so the server could not tell.
+  /// The same look from another photo is not a second tap.
+  bool _isAlreadyMaking(GenerationJob job) {
+    final current = _current;
+    return current != null &&
+        current.isInFlight &&
+        current.templateId == job.templateId &&
+        (current.localImagePath ?? current.storagePath) ==
+            (job.localImagePath ?? job.storagePath);
+  }
+
+  Future<void> _make(GenerationJob job) async {
+    if (_isAlreadyMaking(job)) return;
+    prefetchProductsForTemplate(job.templateId);
     _current = job;
     notifyListeners();
 
     try {
-      final body = await _api.postJson(
-        '/api/generate',
-        body: {
-          'user_image_path': userImagePath,
-          'template_id': templateId,
-          if (archetypeId != null) 'archetype_id': archetypeId,
-          'client_request_id': job.clientRequestId,
-        },
-      );
-      job.signedUrl = body['signed_url'] as String?;
-      job.generationId = body['generation_id'] as String?;
-      job.isFavorite = body['is_favorite'] as bool? ?? false;
-      job.recommendations = _filterRenderable(
-        (body['recommendations'] as List? ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map(ProductRecommendation.fromJson)
-            .toList(),
-      );
-      job.status = GenerationStatus.complete;
-      if (job.recommendations.isNotEmpty) {
-        _recentRecommendations = job.recommendations;
-        await _persistRecentRecommendations(job.recommendations);
-      }
-      notifyListeners();
-      // Refresh entitlement so the cached trial-counter that drives
-      // tap-site paywall gates (Gallery/Home/Profile) reflects the
-      // just-incremented backend state.
-      onGenerationSuccess?.call();
-      // Fire-and-forget refresh so the new row shows up in Wardrobe
-      // without waiting for the next app boot.
-      unawaited(loadHistory());
-      _scheduleCompleteAutoDismiss(job);
-    } catch (e, st) {
-      debugPrint('🔥 generation failed: $e');
-      debugPrint('$st');
-      job.status = GenerationStatus.failed;
-      // DEV-ONLY: raw exception text for diagnostics. NEVER bind this to a
-      // user-facing Text — it's an untranslated stack-y string. The UI
-      // shows generic failure copy; PaywallScreen routing keys off
-      // `paywallReason` set just below.
-      job.errorMessage = e.toString();
-      _annotatePaywallReason(job, e);
-      notifyListeners();
-    }
-  }
-
-  /// Try a failed job again with the same photo and the same request id.
-  /// The phone may have stopped waiting while the server went on and made
-  /// the look. Then the server returns that one, and charges nothing.
-  Future<void> retry(GenerationJob failed) => startGenerationFromPath(
-        templateId: failed.templateId,
-        archetypeId: failed.archetypeId,
-        userImagePath: failed.storagePath!,
-        clientRequestId: failed.clientRequestId,
-      );
-
-  /// Auto-dismiss the "Your look is ready" capsule after 3 seconds.
-  /// The user shouldn't have to manually tap the close X each time —
-  /// completion is a momentary event, not a persistent state.
-  ///
-  /// Identity check on `startedAt`: if a new generation kicked off
-  /// during the 3-second window, `_current` will be that new job
-  /// (with a different `startedAt`) and the dismiss is skipped so we
-  /// don't accidentally cancel the new job's banner. `dismiss()` is
-  /// also internally idempotent — it only nulls `_current` when the
-  /// job is not in-flight.
-  void _scheduleCompleteAutoDismiss(GenerationJob job) {
-    final completedAt = job.startedAt;
-    Timer(const Duration(seconds: 3), () {
-      if (_current?.startedAt == completedAt &&
-          _current?.status == GenerationStatus.complete) {
-        dismiss();
-      }
-    });
-  }
-
-  /// Fresh-capture path: takes a selfie File from the picker, uploads
-  /// it to user_uploads, then fires `/api/generate`. Used by the
-  /// onboarding selfie screen ("first selfie ever") and the Gallery
-  /// try-on's "Take a new photo" affordance.
-  Future<void> startGeneration({
-    required String templateId,
-    String? archetypeId,
-    required File selfie,
-  }) async {
-    if (_isDuplicateInFlight(templateId)) return;
-    prefetchProductsForTemplate(templateId);
-    final job = GenerationJob(
-      templateId: templateId,
-      archetypeId: archetypeId,
-      clientRequestId: _newClientRequestId(templateId),
-      startedAt: DateTime.now(),
-      // The on-device file is known immediately — bind it so the
-      // Compare "BEFORE" photo shows the selfie being generated right
-      // now, even before the upload fills storagePath. Without this the
-      // BEFORE falls back to the onboarding selfie during the upload
-      // window (the 2026-06-06 "before shows look-one's selfie" bug).
-      localImagePath: selfie.path,
-    );
-    _current = job;
-    notifyListeners();
-
-    try {
-      final path = await uploadSelfieToSupabase(selfie);
-      job.storagePath = path;
+      job.storagePath ??=
+          await uploadSelfieToSupabase(File(job.localImagePath!));
       job.status = GenerationStatus.generating;
       notifyListeners();
 
       final body = await _api.postJson(
         '/api/generate',
         body: {
-          'user_image_path': path,
-          'template_id': templateId,
-          if (archetypeId != null) 'archetype_id': archetypeId,
+          'user_image_path': job.storagePath,
+          'template_id': job.templateId,
+          if (job.archetypeId != null) 'archetype_id': job.archetypeId,
           'client_request_id': job.clientRequestId,
         },
       );
@@ -618,6 +533,26 @@ class GenerationsStore extends ChangeNotifier {
       _annotatePaywallReason(job, e);
       notifyListeners();
     }
+  }
+
+  /// Auto-dismiss the "Your look is ready" capsule after 3 seconds.
+  /// The user shouldn't have to manually tap the close X each time —
+  /// completion is a momentary event, not a persistent state.
+  ///
+  /// Identity check on `startedAt`: if a new generation kicked off
+  /// during the 3-second window, `_current` will be that new job
+  /// (with a different `startedAt`) and the dismiss is skipped so we
+  /// don't accidentally cancel the new job's banner. `dismiss()` is
+  /// also internally idempotent — it only nulls `_current` when the
+  /// job is not in-flight.
+  void _scheduleCompleteAutoDismiss(GenerationJob job) {
+    final completedAt = job.startedAt;
+    Timer(const Duration(seconds: 3), () {
+      if (_current?.startedAt == completedAt &&
+          _current?.status == GenerationStatus.complete) {
+        dismiss();
+      }
+    });
   }
 
   /// If the failure was a 402 from /api/generate (entitlement gate
