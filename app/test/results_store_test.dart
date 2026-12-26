@@ -75,6 +75,21 @@ void main() {
     expect(nextLaunch.latest?.archetypeId, 'psr_lll');
   });
 
+  test('a result says how long it has waited', () async {
+    final server = _Server();
+    await ResultsStore(api: server).add(
+      PersonaResult(
+        id: 'new',
+        takenAt: DateTime.now().subtract(const Duration(hours: 1)),
+        archetypeId: 'psr_hhh',
+        presence: 1,
+        softness: 1,
+        refinement: 1,
+      ),
+    );
+    expect(server.saved.single['taken_seconds_ago'], closeTo(3600, 5));
+  });
+
   test(
     'a quiz finished while an older one is being sent is not lost',
     () async {

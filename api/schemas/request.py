@@ -112,6 +112,11 @@ class SaveQuizResultRequest(BaseModel):
     taken_at: AwareDatetime | None = Field(
         None, description="When it was taken, by the phone's clock. Absent means now"
     )
+    taken_seconds_ago: float | None = Field(
+        None, ge=0,
+        description="How long ago that was when it is sent. Counts before taken_at, "
+                    "because the phone's clock can be wrong.",
+    )
 
 
 # --- 5. PAYG credit pack purchase (V1.0.1) ---

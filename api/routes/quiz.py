@@ -1,6 +1,6 @@
 """Quiz results."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -11,6 +11,8 @@ from api.schemas import request as req_models
 from api.schemas import response as res_models
 
 router = APIRouter()
+
+TEN_YEARS = 10 * 365 * 24 * 60 * 60
 
 
 # ==================================================================
@@ -24,16 +26,20 @@ def save_quiz_result(
     user: UserPayload = Depends(ensure_user_exists),
 ):
     db = supabase_admin
+    # A result can be sent later, so the phone says when it was taken. The newest one is
+    # what the app shows, and a phone's clock can be ahead.
     now = datetime.now(timezone.utc)
+    if payload.taken_seconds_ago is None:
+        taken_at = min(payload.taken_at or now, now)
+    else:
+        taken_at = now - timedelta(seconds=min(payload.taken_seconds_ago, TEN_YEARS))
     row = {
         "user_id": user.id,
         "archetype_id": payload.archetype_id,
         "presence": payload.presence,
         "softness": payload.softness,
         "refinement": payload.refinement,
-        # The phone says when, because a result can be sent later. But its clock can be
-        # ahead, and that result would then stay the newest, which is the one the app shows.
-        "taken_at": min(payload.taken_at or now, now).isoformat(),
+        "taken_at": taken_at.isoformat(),
     }
     res = db.table("quiz_results").insert(row).execute()
     inserted = res.data[0] if res.data else None

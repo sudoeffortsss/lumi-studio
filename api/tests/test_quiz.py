@@ -17,8 +17,8 @@ def db(monkeypatch):
     return database
 
 
-def saved_time(client, db, taken_at):
-    answer = client.post("/api/quiz-results", json=RESULT | {"taken_at": taken_at})
+def saved_time(client, db, taken_at, **more):
+    answer = client.post("/api/quiz-results", json=RESULT | {"taken_at": taken_at} | more)
     assert answer.status_code == 200
     return datetime.fromisoformat(db.tables["quiz_results"][-1]["taken_at"])
 
@@ -33,6 +33,14 @@ def test_no_result_comes_from_the_future(client, db):
     tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
     first = saved_time(client, db, tomorrow.isoformat())
     assert first < saved_time(client, db, None) < tomorrow
+
+
+def test_a_result_that_waited_does_not_pass_a_newer_one(client, db):
+    """The clock is a day ahead. The first result did not get through and is sent last."""
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    newer = saved_time(client, db, tomorrow, taken_seconds_ago=0)
+    assert saved_time(client, db, tomorrow, taken_seconds_ago=60) < newer
+    assert saved_time(client, db, tomorrow, taken_seconds_ago=1e300) < newer
 
 
 @pytest.mark.parametrize("taken_at", ["not a time", "2026-12-26T10:00:00"])

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -63,9 +64,13 @@ class ResultsStore extends ChangeNotifier {
 
   Future<void> _send(String item) async {
     try {
+      final result = jsonDecode(item) as Map<String, dynamic>;
+      // How long it has waited is right even when the phone's clock is wrong.
+      final taken = DateTime.parse(result['taken_at'] as String);
+      final waited = DateTime.now().difference(taken).inSeconds;
       final row = await _api.postJson(
         '/api/quiz-results',
-        body: jsonDecode(item),
+        body: {...result, 'taken_seconds_ago': max(0, waited)},
       );
       // Only this one goes. Another quiz may have been finished meanwhile.
       final prefs = await SharedPreferences.getInstance();
