@@ -868,6 +868,8 @@ class EntitlementStore extends ChangeNotifier {
         break;
       case PurchaseResultKind.cancelled:
         return CreditPackPurchaseOutcome.cancelled;
+      case PurchaseResultKind.notAsked:
+        return CreditPackPurchaseOutcome.notAsked;
       case PurchaseResultKind.awaitingApproval:
         // RevenueCat's SDK hears about it when it is approved, and
         // [_onSubscriptionChanged] then asks the server.
@@ -1049,6 +1051,9 @@ void unawaited(Future<void> _) {}
 enum CreditPackPurchaseOutcome {
   success,
   cancelled,
+
+  /// Apple was never asked. It can be tried again at once.
+  notAsked,
 
   /// Somebody else has to agree first. The credits come after that.
   awaitingApproval,

@@ -267,6 +267,14 @@ class _PaywallScreenState extends State<PaywallScreen> {
           icon: Icons.hourglass_top_rounded,
           duration: const Duration(seconds: 4),
         );
+      } else if (result.kind == PurchaseResultKind.notAsked) {
+        LumiNotifications.show(
+          context,
+          AppLocalizations.of(context)!.purchaseNotAsked,
+          icon: Icons.error_outline_rounded,
+          tone: LumiCapsuleTone.error,
+          duration: const Duration(seconds: 4),
+        );
       } else if (result.kind == PurchaseResultKind.failure) {
         // The message is for the log. The user gets the localized one.
         debugPrint('[Paywall] purchase failed: ${result.failureMessage}');

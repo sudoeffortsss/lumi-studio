@@ -272,6 +272,12 @@ abstract class AppLocalizations {
   /// **'That didn\'t go through. If Apple did charge you, your plan will start by itself.'**
   String get paywallPurchaseFailed;
 
+  /// Shown when a purchase ended before Apple was asked. Nothing was paid, so it can be tried again at once.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t reach the store. Check your connection and try again.'**
+  String get purchaseNotAsked;
+
   /// Capsule when a purchase needs somebody else's approval first, such as a parent (Apple's Ask to Buy). Used for credit packs and for subscriptions.
   ///
   /// In en, this message translates to:

@@ -65,5 +65,9 @@ void main() {
     final told = revenueCat.users.length;
     expect(await revenueCat.customerIsSet(), isTrue);
     expect(revenueCat.users, hasLength(told), reason: 'it knows');
+
+    signIns.add(const AuthState(AuthChangeEvent.signedOut, null));
+    await pumpEventQueue();
+    expect(await revenueCat.customerIsSet(), isFalse, reason: 'nobody is');
   });
 }

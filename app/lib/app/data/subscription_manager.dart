@@ -117,7 +117,7 @@ class SubscriptionManager extends ChangeNotifier {
   void follow(Stream<AuthState> signIns) {
     _signIns = signIns.listen(
       (change) {
-        _user = change.session?.user.id ?? _user;
+        _user = change.session?.user.id;
         customerIsSet();
       },
       onError: (_) {}, // a refresh that failed. The library has logged it.
@@ -132,7 +132,7 @@ class SubscriptionManager extends ChangeNotifier {
       if (user == null || user == _customer) return;
       if (await configure(appUserId: user)) _customer = user;
     }));
-    return _customer == _user;
+    return _user != null && _customer == _user;
   }
 
   /// Configure RevenueCat. Safe to call multiple times — only the
@@ -249,7 +249,7 @@ class SubscriptionManager extends ChangeNotifier {
   /// new purchase here, and its latest transaction is then an older one.
   Future<PurchaseResult> purchaseConsumable(Package package) async {
     if (!await customerIsSet() || !_configured) {
-      return const PurchaseResult.failure('RevenueCat does not know the user');
+      return const PurchaseResult.notAsked();
     }
     try {
       _onCustomerInfoUpdate(await Purchases.purchasePackage(package));
@@ -406,7 +406,13 @@ class SubscriptionManager extends ChangeNotifier {
 // translation.
 // ────────────────────────────────────────────────────────────────────
 
-enum PurchaseResultKind { success, cancelled, awaitingApproval, failure }
+enum PurchaseResultKind {
+  success,
+  cancelled,
+  notAsked,
+  awaitingApproval,
+  failure,
+}
 
 class PurchaseResult {
   final PurchaseResultKind kind;
@@ -419,6 +425,11 @@ class PurchaseResult {
   /// The user closed Apple's sheet.
   const PurchaseResult.cancelled()
       : kind = PurchaseResultKind.cancelled,
+        failureMessage = null;
+
+  /// Apple was never asked, because RevenueCat does not know the user yet.
+  const PurchaseResult.notAsked()
+      : kind = PurchaseResultKind.notAsked,
         failureMessage = null;
 
   /// Somebody else has to agree first, such as a parent (Ask to Buy).

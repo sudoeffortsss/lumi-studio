@@ -105,6 +105,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'That didn\'t go through. If Apple did charge you, your plan will start by itself.';
 
   @override
+  String get purchaseNotAsked =>
+      'Couldn\'t reach the store. Check your connection and try again.';
+
+  @override
   String get purchaseAwaitingApproval =>
       'Waiting for approval. You\'ll get it as soon as it\'s approved.';
 

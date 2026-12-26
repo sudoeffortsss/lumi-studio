@@ -33,6 +33,7 @@
   "paywallTryAgain": "Inténtalo de nuevo",
   "paywallWelcomeQueen": "Bienvenida a Lumi Queen",
   "paywallPurchaseFailed": "No se completó. Si Apple te cobró, tu plan empezará solo.",
+  "purchaseNotAsked": "No pudimos conectar con la tienda. Revisa tu conexión e inténtalo de nuevo.",
   "purchaseAwaitingApproval": "Esperando aprobación. Lo recibirás en cuanto se apruebe.",
   "paywallSubscriptionRestored": "Suscripción restaurada ✨",
   "paywallNoPriorSubscription": "No se encontró una suscripción previa en este Apple ID.",

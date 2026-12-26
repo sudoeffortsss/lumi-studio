@@ -472,6 +472,11 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
         case CreditPackPurchaseOutcome.cancelled:
           // Stay in the window. The user can try again or go back.
           setState(() => _purchasing = false);
+        case CreditPackPurchaseOutcome.notAsked:
+          setState(() {
+            _purchasing = false;
+            _errorMessage = l10n?.purchaseNotAsked;
+          });
         case CreditPackPurchaseOutcome.failure:
           setState(() {
             _purchasing = false;

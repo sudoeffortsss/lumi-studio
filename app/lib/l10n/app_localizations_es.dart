@@ -109,6 +109,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se completó. Si Apple te cobró, tu plan empezará solo.';
 
   @override
+  String get purchaseNotAsked =>
+      'No pudimos conectar con la tienda. Revisa tu conexión e inténtalo de nuevo.';
+
+  @override
   String get purchaseAwaitingApproval =>
       'Esperando aprobación. Lo recibirás en cuanto se apruebe.';
 
