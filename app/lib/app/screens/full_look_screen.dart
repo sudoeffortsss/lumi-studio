@@ -346,7 +346,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           if (!stillPaywall) {
             // Sync revealed the user is actually pro. Retry the
             // generation against the same uploaded selfie path.
-            _retryGeneration();
+            _retryGeneration(unblocked: true);
             return;
           }
           // PAYG-first trial wall (2026-07-08) — mirrors the TryOn
@@ -363,7 +363,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             final unblocked =
                 await CreditPackFloatingWindow.showForTrialExhausted(context);
             if (!mounted) return;
-            if (unblocked) _retryGeneration();
+            if (unblocked) _retryGeneration(unblocked: true);
             return;
           }
           // Only override the headline for upgrade-ladder cases.
@@ -587,14 +587,15 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
-  /// Tapped from the failed-job error placeholder in [HeroPhoto].
-  /// [GenerationsStore.retry] sends the same request again, with the
-  /// selfie that is already uploaded.
+  /// Tapped from the failed-job error placeholder in [HeroPhoto], or
+  /// called with [unblocked] when the job was refused for payment and the
+  /// user has since paid. [GenerationsStore.retry] sends the same request
+  /// again, with the selfie that is already uploaded.
   ///
   /// Pre-conditions enforced upstream (in [HeroPhoto]'s build):
   ///   - failure must NOT carry a paywallReason (those are routed to
   ///     paywall/snackbar by didChangeDependencies, retry would
-  ///     guarantee another 402)
+  ///     guarantee another 402), unless [unblocked]
   ///   - job must have a non-empty storagePath (upload completed,
   ///     so the path is reusable; if upload itself failed there's
   ///     no path to reuse and the user must retake)
@@ -602,7 +603,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// Defense-in-depth: re-check the live job here too in case the
   /// store's `_current` flipped between the `HeroPhoto` build and
   /// this tap (e.g. another tab pushed a new generation).
-  void _retryGeneration() {
+  void _retryGeneration({bool unblocked = false}) {
     if (!mounted) return;
     final store = GenerationsScope.of(context);
     // Guarded handle: if `current` flipped to a *different* look between
@@ -610,7 +611,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // than retry a foreign look's job.
     final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
-    if (failedJob.paywallReason != null) return;
+    if (failedJob.paywallReason != null && !unblocked) return;
     final selfiePath = failedJob.storagePath;
     if (selfiePath == null || selfiePath.isEmpty) return;
     debugPrint(
