@@ -100,11 +100,7 @@ class TryOnSelfieScreen extends StatefulWidget {
     // A view-only look has no try-on. Show the look itself instead.
     final look = LookBundleScope.of(context).bundle(templateId);
     if (look?.viewOnlyNote != null) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => FullLookScreen(lookBundleId: templateId),
-        ),
-      );
+      await Navigator.of(context).push(FullLookScreen.route(templateId));
       return;
     }
 
@@ -928,11 +924,8 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // on screen but canPop == false (dead back chip / swipe).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => FullLookScreen(lookBundleId: widget.templateId),
-        ),
-      );
+      Navigator.of(context)
+          .pushReplacement(FullLookScreen.route(widget.templateId));
     });
   }
 

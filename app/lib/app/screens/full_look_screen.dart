@@ -96,6 +96,24 @@ class FullLookScreen extends StatelessWidget {
     this.historicalItem,
   });
 
+  /// Every way to this page. The route carries the look that is live on it, so
+  /// the banner can tell whether that look is already open.
+  static Route<void> route(
+    String lookBundleId, {
+    bool fromFreshFlow = false,
+    GenerationItem? historicalItem,
+  }) =>
+      MaterialPageRoute(
+        settings: RouteSettings(
+          arguments: historicalItem == null ? lookBundleId : null,
+        ),
+        builder: (_) => FullLookScreen(
+          lookBundleId: lookBundleId,
+          fromFreshFlow: fromFreshFlow,
+          historicalItem: historicalItem,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final look = LookBundleScope.of(context).bundle(lookBundleId);

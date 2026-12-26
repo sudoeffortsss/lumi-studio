@@ -125,6 +125,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
   late final LocaleNotifier _locale;
   late final ConnectivityNotifier _connectivity;
   late final Future<void> _bootstrap;
+  final _navigator = GlobalKey<NavigatorState>();
 
   /// Foreground-refresh cooldown. When the app comes back from
   /// background we re-pull templates / archetypes / entitlement so
@@ -366,6 +367,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
                         // wall re-arms when the result page is popped back to
                         // the shell (see app_route_observer.dart).
                         navigatorObservers: [appRouteObserver],
+                        navigatorKey: _navigator,
                         theme: buildBrandTheme(),
                         // Live locale. null when the user hasn't picked a
                         // language explicitly — MaterialApp then resolves
@@ -400,6 +402,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
                             ),
                             child: GlobalAppBanner(
                               connectivity: _connectivity,
+                              navigator: _navigator,
                               child: child ?? const SizedBox.shrink(),
                             ),
                           );

@@ -328,10 +328,15 @@ class LumiNotifications {
 class GlobalAppBanner extends StatelessWidget {
   final Widget child;
   final ConnectivityNotifier connectivity;
+
+  /// The app's Navigator. This widget sits beside it and not below it, so
+  /// `Navigator.of(context)` finds nothing here.
+  final GlobalKey<NavigatorState> navigator;
   const GlobalAppBanner({
     super.key,
     required this.child,
     required this.connectivity,
+    required this.navigator,
   });
 
   @override
@@ -363,7 +368,12 @@ class GlobalAppBanner extends StatelessWidget {
           right: 12,
           child: SafeArea(
             bottom: false,
-            child: Center(child: _BannerSlot(connectivity: connectivity)),
+            child: Center(
+              child: _BannerSlot(
+                connectivity: connectivity,
+                navigator: navigator,
+              ),
+            ),
           ),
         ),
       ],
@@ -382,9 +392,10 @@ class GlobalAppBanner extends StatelessWidget {
 /// Returns `SizedBox.shrink()` when no banner applies, so the Stack's
 /// children count stays constant across all states.
 class _BannerSlot extends StatelessWidget {
-  const _BannerSlot({required this.connectivity});
+  const _BannerSlot({required this.connectivity, required this.navigator});
 
   final ConnectivityNotifier connectivity;
+  final GlobalKey<NavigatorState> navigator;
 
   @override
   Widget build(BuildContext context) {
@@ -530,21 +541,21 @@ class _BannerSlot extends StatelessWidget {
       message: label,
       tone: tone,
       showSpinner: showSpinner,
-      onTap: () => _resumeGeneration(context, job),
+      onTap: () => _openLook(job.templateId),
       onDismiss: job.isInFlight ? null : store.dismiss,
     );
   }
 
-  void _resumeGeneration(BuildContext context, GenerationJob job) {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    // Resume the in-flight job's exact look — job.templateId is the
-    // 1:1 stable id (== look bundle id), no need to detour through
-    // archetype's primary lookup. This means γ doubles resume to the
-    // specific variant the user kicked off (Burgundy stays Burgundy,
-    // not Rouge primary).
-    navigator.push(MaterialPageRoute(
-      builder: (_) => FullLookScreen(lookBundleId: job.templateId),
-    ));
+  /// Back to the look that is being made, unless it is the page on top.
+  void _openLook(String look) {
+    final pages = navigator.currentState;
+    if (pages == null) return;
+    var isOpen = false;
+    pages.popUntil((top) {
+      isOpen = top.settings.arguments == look;
+      return true; // only looking, nothing is popped
+    });
+    if (!isOpen) pages.push(FullLookScreen.route(look));
   }
 }
 

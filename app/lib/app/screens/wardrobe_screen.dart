@@ -338,12 +338,8 @@ class _CreationCellState extends State<_CreationCell> {
     debugPrint(
       '[Wardrobe] opening FullLookScreen(bundleId=$bundleId, generationId=${widget.item.id})',
     );
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            FullLookScreen(lookBundleId: bundleId, historicalItem: widget.item),
-      ),
-    );
+    Navigator.of(context)
+        .push(FullLookScreen.route(bundleId, historicalItem: widget.item));
   }
 
   Future<void> _toggleFavorite(BuildContext context) async {

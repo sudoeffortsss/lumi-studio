@@ -2,9 +2,11 @@ import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/data/look_bundle_repository.dart';
 import 'package:beauty_persona/app/data/sources/remote_look_bundle_source.dart';
 import 'package:beauty_persona/app/data/subscription_manager.dart';
+import 'package:beauty_persona/app/state/connectivity_notifier.dart';
 import 'package:beauty_persona/app/state/entitlement_store.dart';
 import 'package:beauty_persona/app/state/generations_store.dart';
 import 'package:beauty_persona/app/state/profile_store.dart';
+import 'package:beauty_persona/app/ui/lumi_top_banner.dart';
 import 'package:beauty_persona/demo/demo_backend.dart';
 import 'package:beauty_persona/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +61,11 @@ class Shop extends SubscriptionManager {
       );
 }
 
+class _Online extends ChangeNotifier implements ConnectivityNotifier {
+  @override
+  bool get isOnline => true;
+}
+
 /// The app around one page, put together as in main.dart, on a phone-sized
 /// screen. A look has already been asked for, and [page] gets its id.
 Future<void> pumpAppWithLook(
@@ -89,6 +96,7 @@ Future<void> pumpAppWithLook(
     userImagePath: 'me/selfie.jpg',
   );
 
+  final navigator = GlobalKey<NavigatorState>();
   await tester.pumpWidget(
     LookBundleScope(
       repository: looks,
@@ -103,6 +111,12 @@ Future<void> pumpAppWithLook(
               child: MaterialApp(
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 supportedLocales: AppLocalizations.supportedLocales,
+                navigatorKey: navigator,
+                builder: (_, child) => GlobalAppBanner(
+                  connectivity: _Online(),
+                  navigator: navigator,
+                  child: child!,
+                ),
                 home: page(look),
               ),
             ),

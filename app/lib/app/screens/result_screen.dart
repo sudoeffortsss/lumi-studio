@@ -190,12 +190,8 @@ class _ResultScreenState extends State<ResultScreen> {
       );
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            FullLookScreen(lookBundleId: lookId, fromFreshFlow: isFreshResult),
-      ),
-    );
+    Navigator.of(context)
+        .push(FullLookScreen.route(lookId, fromFreshFlow: isFreshResult));
   }
 
   @override

@@ -1,0 +1,41 @@
+import 'dart:async';
+
+import 'package:beauty_persona/app/data/api_client.dart';
+import 'package:beauty_persona/app/screens/full_look_screen.dart';
+import 'package:beauty_persona/app/ui/lumi_top_banner.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support.dart';
+
+/// Still making the look.
+class _Server extends ApiClient {
+  _Server() : super(baseUrl: '');
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, {Object? body}) =>
+      Completer<Map<String, dynamic>>().future;
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) async => {'_list': []};
+}
+
+void main() {
+  setUpAll(signInToDemo);
+
+  testWidgets('a tap on "Creating your look" opens the look, once',
+      (tester) async {
+    await pumpAppWithLook(
+      tester,
+      server: _Server(),
+      page: (_) => const Scaffold(),
+    );
+    await tester.pump();
+    expect(find.byType(FullLookScreen), findsNothing);
+    for (var tap = 1; tap <= 2; tap++) {
+      await tester.tap(find.byType(LumiCapsule).first);
+      await frames(tester);
+      expect(find.byType(FullLookScreen, skipOffstage: false), findsOneWidget);
+    }
+  });
+}
