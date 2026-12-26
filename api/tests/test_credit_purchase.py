@@ -15,63 +15,13 @@ import api.services.credit_manager as credit_manager
 import api.services.entitlement_manager as entitlement_manager
 import api.services.subscription_manager as subscription_manager
 from api.tests.conftest import TEST_USER_ID
+from api.tests.memory_db import MemoryDB
 
 PACK = "tm_credits_20_499"
 
 
-class Query:
-    """The few query steps this path uses, on a list of rows."""
-
-    def __init__(self, rows):
-        self.rows, self.tests, self.one, self.values = rows, [], False, None
-
-    def select(self, *columns):
-        return self
-
-    def limit(self, count):
-        return self
-
-    def eq(self, column, value):
-        self.tests.append(lambda row: row.get(column) == value)
-        return self
-
-    def gte(self, column, value):
-        at = datetime.fromisoformat
-        self.tests.append(lambda row: at(row[column]) >= at(value))
-        return self
-
-    def single(self):
-        self.one = True
-        return self
-
-    def update(self, values):
-        self.values = values
-        return self
-
-    def upsert(self, row, on_conflict):
-        key = on_conflict.split(",")
-        self.rows[:] = [r for r in self.rows if any(r[k] != row[k] for k in key)] + [dict(row)]
-        return self
-
-    def execute(self):
-        found = [row for row in self.rows if all(test(row) for test in self.tests)]
-        if self.values is not None:
-            for row in found:
-                row.update(self.values)
-        return SimpleNamespace(data=(found or [None])[0] if self.one else found)
-
-
-class Database:
-    def __init__(self):
-        self.tables = {
-            "users": [{"id": TEST_USER_ID, "credit_balance": 0}],
-            "credit_pack_purchases": [],
-            "credit_pack_reports": [],
-        }
-        self.refuses_grants = False
-
-    def table(self, name):
-        return Query(self.tables[name])
+class Database(MemoryDB):
+    refuses_grants = False
 
     def rpc(self, name, args):
         """grant_user_credits(): one ledger row for each transaction id, then the balance."""
@@ -116,7 +66,11 @@ class RevenueCat:
 
 @pytest.fixture
 def db(monkeypatch):
-    database = Database()
+    database = Database(
+        users=[{"id": TEST_USER_ID, "credit_balance": 0}],
+        credit_pack_purchases=[],
+        credit_pack_reports=[],
+    )
     for module in (credit_manager, entitlement_manager):
         monkeypatch.setattr(module, "supabase_admin", database)
     monkeypatch.setattr(subscription_manager, "supabase", database)
