@@ -27,10 +27,16 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+# A job that hangs is stopped after 15 minutes. Without that, GitHub lets it run
+# for six hours.
 jobs:
   backend:
     name: repository checks + money-path tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -53,6 +59,7 @@ jobs:
   database:
     name: database rules
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17
@@ -76,6 +83,7 @@ jobs:
   flutter:
     name: analyze + flutter test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
