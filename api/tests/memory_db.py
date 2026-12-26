@@ -8,7 +8,7 @@ class Query:
     """A PostgREST query on a list of rows."""
 
     def __init__(self, rows):
-        self.rows, self.tests, self.one, self.values = rows, [], False, None
+        self.rows, self.tests, self.one, self.values = rows, [], "", None
 
     def select(self, *columns):
         return self
@@ -37,10 +37,12 @@ class Query:
         return self
 
     def single(self):
-        self.one = True
+        self.one = "exactly one"
         return self
 
-    maybe_single = single
+    def maybe_single(self):
+        self.one = "at most one"
+        return self
 
     def update(self, values):
         self.values = values
@@ -57,7 +59,13 @@ class Query:
             for row in found:
                 row.update(self.values)
         found = [dict(row) for row in found]
-        return SimpleNamespace(data=(found or [None])[0] if self.one else found)
+        if not self.one:
+            return SimpleNamespace(data=found)
+        if found:
+            return SimpleNamespace(data=found[0])
+        if self.one == "exactly one":
+            raise LookupError("no rows")
+        return None  # not an empty result: this is what the real client does
 
 
 class MemoryDB:

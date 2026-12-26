@@ -97,7 +97,7 @@ def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token
         .maybe_single()
         .execute()
     )
-    if not res.data:
+    if not res:
         raise HTTPException(status_code=404, detail="Generation not found")
     new_value = not res.data.get("is_favorite", False)
     db.table("generations").update({"is_favorite": new_value}).eq("id", generation_id).eq(
@@ -123,7 +123,7 @@ def delete_generation(generation_id: str, user: UserPayload = Depends(verify_tok
         .maybe_single()
         .execute()
     )
-    if not res.data or res.data.get("deleted_at"):
+    if not res or res.data.get("deleted_at"):
         return {"success": True, "message": "Already deleted"}
     deleted_at = datetime.now(timezone.utc).isoformat()
     db.table("generations").update({"deleted_at": deleted_at}).eq("id", generation_id).eq(
