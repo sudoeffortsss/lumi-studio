@@ -10,8 +10,11 @@ from google.genai import types
 from api.core.database import supabase_admin as supabase
 from api.core.config import settings
 
-# Google AI client.
-client = genai.Client(api_key=settings.GOOGLE_API_KEY)
+# Google AI client. A look takes 10 to 30 seconds. A call that hangs would keep one of
+# the server's threads for good, so it ends after 100 seconds (given in milliseconds).
+client = genai.Client(
+    api_key=settings.GOOGLE_API_KEY, http_options=types.HttpOptions(timeout=100_000)
+)
 
 
 def _thumb_preview_b64(image_bytes: bytes) -> str | None:
@@ -35,6 +38,18 @@ def _thumb_preview_b64(image_bytes: bytes) -> str | None:
     except Exception as e:
         print(f"⚠️ thumb_preview compute failed (non-fatal): {e}")
         return None
+
+
+def _row_of(result_path: str) -> str | None:
+    """The id of the look saved with this photo, if there is one."""
+    found = (
+        supabase.table("generations")
+        .select("id")
+        .eq("result_image_path", result_path)
+        .maybe_single()
+        .execute()
+    )
+    return found.data["id"] if found else None
 
 
 class AIPainter:
@@ -163,12 +178,13 @@ class AIPainter:
             }).execute()
             generation_id = insert_result.data[0]["id"] if insert_result.data else None
         except Exception as e:
-            # Nobody will ever see this photo, so it must not stay behind.
-            try:
+            # Refused, or saved with only the answer lost. Look before deleting. If
+            # that fails too, the photo stays, because the row may be there.
+            generation_id = _row_of(result_path)
+            if generation_id is None:
+                # Nobody will ever see this photo, so it must not stay behind.
                 supabase.storage.from_("generations").remove([result_path])
-            except Exception as leftover:
-                print(f"[Gemini] {result_path} is still in storage: {leftover}")
-            raise ValueError(f"could not write the generations row: {e}")
+                raise ValueError(f"could not write the generations row: {e}")
 
         # Signed URL back to the client
         try:

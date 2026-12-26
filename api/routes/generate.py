@@ -42,12 +42,14 @@ def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]
 
 def _same_look_again(db, look: dict, template_id: str) -> res_models.GenerateResponse:
     """The answer to a request that already has its look. No charge."""
-    signed = db.storage.from_("generations").create_signed_urls(
+    [signed] = db.storage.from_("generations").create_signed_urls(
         [look["result_image_path"]], 60 * 60 * 24
     )
+    if not signed.get("signedURL"):  # never a success without a photo to show
+        raise HTTPException(status_code=500, detail="Could not open the photo. Please try again.")
     return res_models.GenerateResponse(
         status="success",
-        signed_url=signed[0]["signedURL"] if signed else "",
+        signed_url=signed["signedURL"],
         storage_path=look["result_image_path"],
         generation_id=look["id"],
         is_favorite=look.get("is_favorite", False),
@@ -132,23 +134,17 @@ def generate_image(
             )
 
     # One request id gets one look, however many copies of it arrive.
-    request_id = payload.client_request_id
-    if request_id:
-        try:
-            look = generation_requests.take_turn(db, user_id, request_id)
-        except generation_requests.StillRunning:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This look is still being made. Please try again in a moment.",
-            )
-        if look:
-            print(f"[Generate] user={user_id} request={request_id} → same look {look['id']}, no charge")
-            return _same_look_again(db, look, template_id)
     try:
-        return _make_look(db, user_id, template_id, payload)
-    finally:
-        if request_id:
-            generation_requests.let_go(db, user_id, request_id)
+        with generation_requests.turn(db, user_id, payload.client_request_id) as look:
+            if look:
+                print(f"[Generate] user={user_id} → same look {look['id']}, no charge")
+                return _same_look_again(db, look, template_id)
+            return _make_look(db, user_id, template_id, payload)
+    except generation_requests.StillRunning:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This look is still being made. Please try again in a moment.",
+        )
 
 
 def _make_look(

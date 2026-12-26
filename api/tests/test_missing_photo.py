@@ -17,6 +17,7 @@ def look(name, **changes):
         "user_id": TEST_USER_ID,
         "result_image_path": f"{name}.png",
         "original_image_path": "selfie.jpg",
+        "is_favorite": False,
         "created_at": "2026-07-01T00:00:00+00:00",
         "deleted_at": None,
         **changes,

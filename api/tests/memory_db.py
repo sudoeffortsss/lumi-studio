@@ -16,10 +16,11 @@ class Query:
     """A PostgREST query. Nothing happens until execute()."""
 
     def __init__(self, db, name):
-        self.db, self.name = db, name
-        self.tests, self.one, self.change = [], "", None
+        self.db, self.name, self.verb = db, name, "select"
+        self.tests, self.one, self.change, self.columns = [], "", None, None
 
-    def select(self, *columns):
+    def select(self, columns):
+        self.columns = None if columns == "*" else [c.strip() for c in columns.split(",")]
         return self
 
     def order(self, column, desc=False):
@@ -57,11 +58,13 @@ class Query:
         return self
 
     def insert(self, row):
+        self.verb = "insert"
         self.change = lambda rows, found: self._insert(rows, row)
         return self
 
     def upsert(self, row, on_conflict, ignore_duplicates=False):
         key = on_conflict.split(",")
+        self.verb = "upsert"
 
         def change(rows, found):
             same = [r for r in rows if all(r[k] == row[k] for k in key)]
@@ -75,6 +78,8 @@ class Query:
         return self
 
     def update(self, values):
+        self.verb = "update"
+
         def change(rows, found):
             for row in found:
                 row.update(values)
@@ -84,6 +89,8 @@ class Query:
         return self
 
     def delete(self):
+        self.verb = "delete"
+
         def change(rows, found):
             for row in found:
                 rows.remove(row)
@@ -97,16 +104,23 @@ class Query:
         if key and None not in [row.get(k) for k in key]:
             if any(all(r.get(k) == row[k] for k in key) for r in rows):
                 raise RuntimeError(f"duplicate key value in {self.name}")
-        rows.append({"id": str(uuid.uuid4()), **row})
+        rows.append({"id": str(uuid.uuid4()), **self.db.defaults.get(self.name, {}), **row})
         return rows[-1:]
 
     def execute(self):
+        for accident in self.db.accidents:
+            if accident[:2] == (self.verb, self.name):
+                self.db.accidents.remove(accident)
+                return accident[2](self._execute)
+        return self._execute()
+
+    def _execute(self):
         with self.db.lock:
             rows = self.db.tables[self.name]
             found = [row for row in rows if all(test(row) for test in self.tests)]
             if self.change:
                 found = self.change(rows, found)
-            found = [dict(row) for row in found]
+            found = [{c: row.get(c) for c in self.columns or row} for row in found]
         if not self.one:
             return SimpleNamespace(data=found)
         if found:
@@ -120,12 +134,21 @@ class MemoryDB:
     unique: dict[str, tuple[str, ...]] = {
         "generations": ("user_id", "client_request_id"),
     }
+    defaults: dict[str, dict] = {
+        "generations": {"is_favorite": False},
+    }
 
     def __init__(self, **tables):
         self.tables, self.lock = tables, threading.Lock()
+        self.accidents = []
 
     def table(self, name):
         return Query(self, name)
+
+    def once(self, verb, table, accident):
+        """The next time `verb` runs on `table`, `accident(do)` runs instead. It can call
+        do() first, for a change that went through with only the answer lost."""
+        self.accidents.append((verb, table, accident))
 
 
 class MemoryStorage:

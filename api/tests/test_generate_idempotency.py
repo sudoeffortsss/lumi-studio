@@ -5,6 +5,7 @@
 database, the storage and the model are stand-ins.
 """
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -109,6 +110,71 @@ def test_waiting_ends_with_a_plain_answer(client, db, model, monkeypatch):
         assert ask(client).status_code == 409
         call.go_on.set()
         assert first.result().status_code == 200
+
+
+def test_only_a_few_copies_wait_and_the_rest_hear_so_at_once(client, db, model, monkeypatch):
+    """Each one that waits holds a thread that somebody else could use."""
+    monkeypatch.setattr(generation_requests, "_places_to_wait", threading.BoundedSemaphore(3))
+    model.holds = True
+    with ThreadPoolExecutor(12) as phones:
+        first = phones.submit(ask, client)
+        call = model.next_call()
+        copies = [phones.submit(ask, client) for _ in range(11)]
+        while sum(c.done() for c in copies) < 8:
+            time.sleep(0.01)
+        call.go_on.set()
+        answers = sorted(c.result().status_code for c in [first, *copies])
+    assert answers == [200] * 4 + [409] * 8
+    assert generation_requests._places_to_wait._value == 3, "and the places are free again"
+
+
+def test_a_copy_that_was_given_up_on_leaves_the_new_claim_alone(client, db, model):
+    model.holds = True
+    with ThreadPoolExecutor(2) as phones:
+        first = phones.submit(ask, client)
+        slow = model.next_call()
+        db.tables["generation_requests"][0]["started_at"] = "2026-05-12T00:00:00+00:00"
+        second = phones.submit(ask, client)
+        working = model.next_call()
+        slow.fails = True
+        slow.go_on.set()
+        assert first.result().status_code == 500
+        assert len(db.tables["generation_requests"]) == 1, "the second copy is still at work"
+        working.go_on.set()
+        assert second.result().status_code == 200
+    assert db.tables["generation_requests"] == []
+
+
+def no_answer(do):
+    raise TimeoutError("the database did not answer")
+
+
+def answer_lost(do):
+    do()
+    raise ConnectionError("the connection dropped")
+
+
+def test_a_failed_lookup_does_not_block_the_next_try(client, db):
+    db.once("select", "generations", no_answer)
+    with pytest.raises(TimeoutError):
+        ask(client)
+    assert db.tables["generation_requests"] == []
+    assert ask(client).status_code == 200
+
+
+def test_a_look_saved_with_the_answer_lost_keeps_its_photo_and_counts(client, db):
+    db.once("insert", "generations", answer_lost)
+    made = ask(client)
+    assert made.status_code == 200
+    assert made.json()["storage_path"] in db.storage.buckets["generations"]
+    assert ask(client).json()["generation_id"] == made.json()["generation_id"]
+    assert (len(looks(db)), spent(db)) == (1, 1)
+
+
+def test_a_look_that_was_not_saved_leaves_no_photo_and_costs_nothing(client, db):
+    db.once("insert", "generations", no_answer)
+    assert ask(client).status_code == 500
+    assert (looks(db), spent(db), db.storage.buckets["generations"]) == ([], 0, {})
 
 
 def test_a_refused_request_can_be_sent_again(client, db):
