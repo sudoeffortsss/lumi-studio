@@ -1,7 +1,9 @@
 """beauty_persona backend. The endpoints are in api/routes, one module per area."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.routes import (
     account,
@@ -39,6 +41,14 @@ for area in (
     account,
 ):
     app.include_router(area.router)
+
+
+@app.exception_handler(RequestValidationError)
+def cannot_read(request: Request, error: RequestValidationError) -> JSONResponse:
+    """Says which field is wrong, and why. FastAPI's own answer also repeats what was
+    sent, and crashes when those bytes are not text."""
+    wrong = [{key: item[key] for key in ("loc", "msg", "type")} for item in error.errors()]
+    return JSONResponse({"detail": wrong}, status_code=422)
 
 
 if __name__ == "__main__":
