@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -91,12 +92,13 @@ def get_generations(user: UserPayload = Depends(verify_token)):
 
 
 @router.post("/api/generations/{generation_id}/favorite", tags=["Portfolio"])
-def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token)):
+def toggle_favorite(generation_id: UUID, user: UserPayload = Depends(verify_token)):
+    look_id = str(generation_id)
     db = supabase_admin or supabase
     res = (
         db.table("generations")
         .select("is_favorite")
-        .eq("id", generation_id)
+        .eq("id", look_id)
         .eq("user_id", user.id)
         .is_("deleted_at", "null")
         .maybe_single()
@@ -105,25 +107,26 @@ def toggle_favorite(generation_id: str, user: UserPayload = Depends(verify_token
     if not res:
         raise HTTPException(status_code=404, detail="Generation not found")
     new_value = not res.data.get("is_favorite", False)
-    db.table("generations").update({"is_favorite": new_value}).eq("id", generation_id).eq(
+    db.table("generations").update({"is_favorite": new_value}).eq("id", look_id).eq(
         "user_id", user.id
     ).execute()
     return {"success": True, "is_favorite": new_value}
 
 
 @router.delete("/api/generations/{generation_id}", tags=["Portfolio"])
-def delete_generation(generation_id: str, user: UserPayload = Depends(verify_token)):
+def delete_generation(generation_id: UUID, user: UserPayload = Depends(verify_token)):
     """Soft delete (2026-07-07): stamp deleted_at, keep the row and the
     result image. The list view filters on deleted_at, so the look
     disappears for the user, and which template and input made it stays
     on record. The row and the image go when the account is deleted
     (users FK cascade + _sweep_user_storage).
     """
+    look_id = str(generation_id)
     db = supabase_admin or supabase
     res = (
         db.table("generations")
         .select("id, deleted_at")
-        .eq("id", generation_id)
+        .eq("id", look_id)
         .eq("user_id", user.id)
         .maybe_single()
         .execute()
@@ -131,7 +134,7 @@ def delete_generation(generation_id: str, user: UserPayload = Depends(verify_tok
     if not res or res.data.get("deleted_at"):
         return {"success": True, "message": "Already deleted"}
     deleted_at = datetime.now(timezone.utc).isoformat()
-    db.table("generations").update({"deleted_at": deleted_at}).eq("id", generation_id).eq(
+    db.table("generations").update({"deleted_at": deleted_at}).eq("id", look_id).eq(
         "user_id", user.id
     ).execute()
     return {"success": True, "message": "Generation deleted"}
