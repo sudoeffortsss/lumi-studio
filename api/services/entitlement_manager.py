@@ -152,10 +152,11 @@ class EntitlementCheck:
     #     for client UI ("X credits remaining" hints).
     #   consumed_from — which bucket WILL fund this gen if allowed.
     #     record_generation routes consumption accordingly:
-    #       "free"   → daily + period counters (subscription happy path)
     #       "credit" → decrement credit_balance via consume_user_credit RPC
-    #       "trial"  → trial_generations_used counter
-    #     None when allowed=False.
+    #       "free"   → the counters: those of the plan, or without one the
+    #                  trial's (see _counters_after)
+    #     None when allowed=False, and for a trial, which the caller
+    #     passes on as "free".
     #   can_buy_credits — True iff allowed=False AND a credit pack would
     #     unblock the user: a subscriber at a cap, or a free user whose
     #     trial is used up. Frontend opens the PAYG floating window when
@@ -364,14 +365,13 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
     successful generation.
 
     consumed_from determines which bucket gets debited (V1.0.1):
-      "free"   → daily + period counters (subscription happy path)
       "credit" → atomic decrement of users.credit_balance via the
                  consume_user_credit Postgres function (PAYG path)
-      "trial"  → trial_generations_used counter
+      "free"   → the counters: daily + period with a subscription, and
+                 trial_generations_used without one
 
-    Caller (api/routes/generate.py) MUST pass the consumed_from
-    value returned by can_generate(). The default "free" is for
-    legacy safety; new callers should always pass explicit value.
+    Caller (api/routes/generate.py) MUST pass on what can_generate()
+    returned.
 
     All paths bump total_generations + last_generation_at so DAU/WAU
     dashboards stay accurate regardless of which bucket funded the gen.
@@ -426,10 +426,10 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
 
 
 def _raise_counters(user_id: str, consumed_from: str) -> None:
-    """Read the counters, work out the new ones, and write them only if nobody
-    wrote in between. Two looks that finish together would otherwise read the
-    same number and count as one. total_generations goes up with every look,
-    so it tells whether somebody was faster.
+    """Read the counters, work out the new ones, and write them only if no other
+    look was counted in between. Two that finish together would otherwise read
+    the same number and count as one. total_generations goes up with every look,
+    so it tells whether another one was faster.
     """
     for _ in range(20):
         user = _load_user(user_id)
@@ -455,8 +455,12 @@ def _raise_counters(user_id: str, consumed_from: str) -> None:
 
 def _counters_after(user: dict, consumed_from: str) -> dict:
     """What one more look does to the counters that limit this user."""
+    last_gen = _parse_ts(user.get("last_generation_at"))
+    same_day = last_gen is not None and last_gen.date() == datetime.now(timezone.utc).date()
     if consumed_from == "credit":
-        return {}
+        # Costs nothing of the plan. But last_generation_at says today from now on,
+        # so yesterday's count would pass for today's.
+        return {} if same_day else {"daily_generations": 0}
     if _is_subscription_active(user):
         period = user.get("subscription_period") or "monthly"
         period_started, period_used = _resolve_current_period(
@@ -466,8 +470,6 @@ def _counters_after(user: dict, consumed_from: str) -> dict:
         # If last_generation_at is None (first ever sub gen) OR
         # falls on an earlier UTC date, reset to 1; otherwise
         # increment the cached daily count.
-        last_gen = _parse_ts(user.get("last_generation_at"))
-        same_day = last_gen is not None and last_gen.date() == datetime.now(timezone.utc).date()
         return {
             "period_started_at": period_started.isoformat(),
             "period_generations": period_used + 1,
@@ -563,8 +565,7 @@ def _is_subscription_active(user: dict) -> bool:
     until the RC dashboard webhook was provisioned), corrupting
     every BI query that filters on `where is_subscribed=true`.
     Functional gating already worked via this very check; the
-    write-back is purely data-hygiene. Mirrors the same pattern in
-    subscription_manager.check_status_local.
+    write-back is purely data-hygiene.
     """
     if not user.get("is_subscribed"):
         return False
@@ -579,10 +580,13 @@ def _is_subscription_active(user: dict) -> bool:
     user_id = user.get("id")
     if user_id:
         try:
+            # Only the row that was read. A renewal may have been saved since.
             _db().table("users").update({
                 "is_subscribed": False,
                 "subscription_period": None,
-            }).eq("id", user_id).execute()
+            }).eq("id", user_id).eq(
+                "subscription_end_date", user["subscription_end_date"]
+            ).execute()
             print(
                 f"[EntitlementManager] self-heal user={user_id} "
                 f"is_subscribed: True → False "

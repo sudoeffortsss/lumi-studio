@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import api.services.credit_manager as credit_manager
 import api.services.entitlement_manager as entitlement_manager
 from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
 
@@ -89,19 +90,39 @@ def test_a_look_that_fails_gives_its_try_back(client, user, model):
     assert ask(client, "second").status_code == 200
 
 
-def test_a_subscriber_at_the_cap_goes_on_with_credits(user):
-    """Nine of ten used today, one more being made, one credit in the account."""
+def subscribe(user, **more):
+    """A weekly plan with a week to go: 10 looks a day and 35 a week."""
     now = datetime.now(timezone.utc)
     user.update(
         is_subscribed=True,
         subscription_period="weekly",
-        subscription_end_date=(now + timedelta(days=5)).isoformat(),
-        period_started_at=(now - timedelta(days=1)).isoformat(),
-        period_generations=9,
-        daily_generations=9,
-        last_generation_at=now.isoformat(),
-        credit_balance=1,
+        subscription_end_date=(now + timedelta(days=7)).isoformat(),
+        period_started_at=now.isoformat(),
+        **more,
     )
+    return now
+
+
+def test_a_look_paid_with_a_credit_does_not_bring_back_yesterdays_count(user, monkeypatch):
+    monkeypatch.setattr(credit_manager, "consume_credit", lambda user_id: True)
+    now = subscribe(user, period_generations=35, daily_generations=10, credit_balance=1)
+    user["last_generation_at"] = (now - timedelta(days=1)).isoformat()
+    entitlement_manager.record_generation(TEST_USER_ID, "credit")
+    user["period_started_at"] = (now - timedelta(days=8)).isoformat()  # a new week begins
+    assert entitlement_manager.can_generate(TEST_USER_ID).daily_gens_remaining == 10
+
+
+def test_a_late_read_does_not_undo_a_renewal(user):
+    now = subscribe(user)
+    before = {**user, "subscription_end_date": (now - timedelta(minutes=1)).isoformat()}
+    assert not entitlement_manager._is_subscription_active(before)
+    assert (user["is_subscribed"], user["subscription_period"]) == (True, "weekly")
+
+
+def test_a_subscriber_at_the_cap_goes_on_with_credits(user):
+    """Nine of ten used today, one more being made, one credit in the account."""
+    now = subscribe(user, period_generations=9, daily_generations=9, credit_balance=1)
+    user["last_generation_at"] = now.isoformat()
 
     def funded_by(being_made):
         return entitlement_manager.can_generate(TEST_USER_ID, being_made).consumed_from

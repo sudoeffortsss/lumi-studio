@@ -38,9 +38,8 @@ class SubscriptionManager:
 
     def check_status_local(self, user_id: str) -> bool:
         """
-        Answers GET /api/subscription/status.
-        Database only, no network. Expiry is handled lazily: a row that has
-        passed its date is corrected here rather than by a sweep.
+        Answers GET /api/subscription/status. Database only, no network.
+        entitlement_manager corrects a row that has passed its date.
         """
         try:
             # Read the users row.
@@ -67,12 +66,7 @@ class SubscriptionManager:
                 try:
                     # Accepts the Z-suffixed UTC form RevenueCat sends.
                     vip_end = datetime.fromisoformat(end_date_str.replace('Z', '+00:00'))
-                    
-
                     if vip_end < datetime.now(timezone.utc):
-                        print(f"User {user_id} VIP expired locally. Updating DB.")
-                        # Expired. Correct the row on the way past.
-                        self._update_local_db(user_id, False, None)
                         return False
                 except ValueError:
                     # Unparseable date: fail OPEN, let the user through and
