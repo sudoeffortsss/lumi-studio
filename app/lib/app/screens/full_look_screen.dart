@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
-import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -10,10 +7,8 @@ import 'package:http/http.dart' as http;
 
 import '../../l10n/app_localizations.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../data/look_bundle_repository.dart';
 import '../models/generation_item.dart';
 import '../models/generation_job.dart';
@@ -24,18 +19,17 @@ import '../state/generations_store.dart';
 import '../state/profile_store.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/result_feedback_capsule.dart';
-import '../ui/smart_product_image.dart';
 import '../ui/credit_pack_floating_window.dart';
 import '../ui/shell_route.dart';
 import '../ui/glass_chip.dart';
 import '../ui/image_pin_pool.dart';
-import '../ui/palette_dot.dart';
 import '../ui/pinned_image.dart';
-import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 import 'paywall_screen.dart';
 import 'try_on_selfie_screen.dart';
+import 'full_look/look_panel.dart';
+import 'full_look/photos.dart';
 
 /// Payoff screen after Result — large after-makeup selfie + amber
 /// frosted bottom panel with the look's identity and shoppable
@@ -180,7 +174,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// Cached signed URL for the user's original selfie, fetched once
   /// per session from `user_uploads/<storage_path>`. Null while the
   /// path is unknown or the fetch is in flight; on failure we leave
-  /// it null and `_BeforePhoto` shows a neutral fallback rather than
+  /// it null and `BeforePhoto` shows a neutral fallback rather than
   /// the wrong photo.
   String? _beforeUrl;
 
@@ -208,7 +202,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// Bounded retry counters for the three [CachedNetworkImage] surfaces
   /// on this screen — BEFORE photo, AFTER (live job) photo, AFTER
   /// (historical) photo. Failed loads stick because we feed the package
-  /// a stable cacheKey (see [_stableImageCacheKey]) so signed-URL token
+  /// a stable cacheKey (see [stableImageCacheKey]) so signed-URL token
   /// rotation no longer flashes the photo — but that same stability
   /// means a transient first-load failure would also stick forever
   /// without an explicit retry signal. Each `errorWidget` posts a
@@ -256,7 +250,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     super.didChangeDependencies();
     // Historical entry already has the original-selfie signed URL
     // resolved server-side in `/api/generations`; no re-sign needed
-    // here. Just keep `_beforeUrl` synced to it so `_BeforePhoto`
+    // here. Just keep `_beforeUrl` synced to it so `BeforePhoto`
     // renders without an extra round-trip.
     final histItem = widget.historicalItem;
     if (histItem != null) {
@@ -280,7 +274,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     //     look's selfie — so the fallback surfaced look-one's face under
     //     Compare while look-two was still generating (2026-06-06 bug).
     //     When the job carries an on-device file (fresh-capture path),
-    //     `_BeforePhoto` renders it directly and we skip the signed-URL
+    //     `BeforePhoto` renders it directly and we skip the signed-URL
     //     round-trip entirely — so `selfiePath` is left null here.
     //   - No live job (browse mode: Today's Edit / Gallery preview) →
     //     the onboarding selfie is the only sensible BEFORE reference
@@ -445,7 +439,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
       } catch (e) {
         // Non-transient (StorageException / auth / 4xx): no point
         // retrying — log once and leave _beforeUrl null so
-        // _BeforePhoto renders a neutral placeholder.
+        // BeforePhoto renders a neutral placeholder.
         debugPrint('Before signed-url failed for $path: $e');
         return;
       }
@@ -464,7 +458,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// actually changes; the pool LRU-bumps the entry on re-pin.
   ///
   /// `cacheKey` must match the one fed to the rendering
-  /// [CachedNetworkImage] (see [_stableImageCacheKey]) — otherwise
+  /// [CachedNetworkImage] (see [stableImageCacheKey]) — otherwise
   /// the pin lives under a different cache entry than the painted
   /// bitmap and doesn't protect it from LRU eviction. retryEpoch is
   /// fixed at 0 here: the pin tracks the steady-state cache entry, not
@@ -478,17 +472,17 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     final String? beforeUrl = histItem?.originalImageUrl ?? _beforeUrl;
     final String? afterKey = afterUrl == null
         ? null
-        : _stableImageCacheKey(afterUrl, 0);
+        : stableImageCacheKey(afterUrl, 0);
     final String? beforeKey = beforeUrl == null
         ? null
-        : _stableImageCacheKey(beforeUrl, 0);
+        : stableImageCacheKey(beforeUrl, 0);
     // Pin the EXACT resized entry these surfaces paint. The hero / BEFORE
-    // CachedNetworkImages decode at `memCacheHeight: _fullBleedDecodeCap`,
+    // CachedNetworkImages decode at `memCacheHeight: fullBleedDecodeCap`,
     // so the pin must too — otherwise it holds the full-size entry while
     // the painted (resized) one stays unpinned and gets evicted under
     // memory pressure (the heavy in-app Sephora browser), flashing on the
     // next Compare toggle / return.
-    final int cap = _fullBleedDecodeCap(context);
+    final int cap = fullBleedDecodeCap(context);
     _afterPin.pin(afterUrl, cacheKey: afterKey, memCacheHeight: cap);
     _beforePin.pin(beforeUrl, cacheKey: beforeKey, memCacheHeight: cap);
     if (afterUrl != null) {
@@ -519,7 +513,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     setState(() => _peeking = !_peeking);
   }
 
-  /// errorBuilder hook for `_BeforePhoto`. Two source paths:
+  /// errorBuilder hook for `BeforePhoto`. Two source paths:
   ///   - historical viewing → `liveHist?.originalImageUrl` came from
   ///     `/api/generations`; refresh via `loadHistory()`, the strip
   ///     rebuilds with a freshly-signed URL on next paint.
@@ -548,9 +542,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
-  /// errorBuilder hook for `_HistoricalHeroPhoto` (AFTER photo when
+  /// errorBuilder hook for `HistoricalHeroPhoto` (AFTER photo when
   /// entered from Wardrobe). Bumps `_histRetryCount`, which folds into
-  /// the widget's `retryEpoch` and rotates its [_stableImageCacheKey]
+  /// the widget's `retryEpoch` and rotates its [stableImageCacheKey]
   /// salt → [CachedNetworkImage] re-fetches. Also kicks a history
   /// refresh so the URL itself gets a fresh JWT (handles the case
   /// where the cached URL really did expire).
@@ -568,12 +562,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
-  /// errorBuilder hook for `_HeroPhoto` (AFTER photo on the live
+  /// errorBuilder hook for `HeroPhoto` (AFTER photo on the live
   /// fresh-flow job). The job's `signedUrl` was minted once by
   /// `/api/generate`; if it goes negative-cached we can't re-mint
   /// from `/api/generate` (would re-run Gemini), but the same row
   /// also lives in `/api/generations` history. So we bump
-  /// `_heroRetryCount` (rotates the widget's [_stableImageCacheKey]
+  /// `_heroRetryCount` (rotates the widget's [stableImageCacheKey]
   /// salt so [CachedNetworkImage] re-fetches), then refresh history
   /// + copy the freshly-signed URL from `_history[generationId]`
   /// onto the live job so the underlying URL is also fresh.
@@ -593,12 +587,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
-  /// Tapped from the failed-job error placeholder in [_HeroPhoto].
+  /// Tapped from the failed-job error placeholder in [HeroPhoto].
   /// Re-fires `/api/generate` against the same template + the user's
   /// already-uploaded selfie path. No new selfie upload needed —
   /// `startGenerationFromPath` reuses `users_uploads/<path>` directly.
   ///
-  /// Pre-conditions enforced upstream (in [_HeroPhoto]'s build):
+  /// Pre-conditions enforced upstream (in [HeroPhoto]'s build):
   ///   - failure must NOT carry a paywallReason (those are routed to
   ///     paywall/snackbar by didChangeDependencies, retry would
   ///     guarantee another 402)
@@ -607,13 +601,13 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   ///     no path to reuse and the user must retake)
   ///
   /// Defense-in-depth: re-check the live job here too in case the
-  /// store's `_current` flipped between the `_HeroPhoto` build and
+  /// store's `_current` flipped between the `HeroPhoto` build and
   /// this tap (e.g. another tab pushed a new generation).
   void _retryGeneration() {
     if (!mounted) return;
     final store = GenerationsScope.of(context);
     // Guarded handle: if `current` flipped to a *different* look between
-    // the _HeroPhoto build and this tap, this is null and we abort rather
+    // the HeroPhoto build and this tap, this is null and we abort rather
     // than retry a foreign look's job.
     final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
@@ -823,7 +817,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             children: [
               // AFTER photo — always mounted, painted underneath.
               if (liveHist != null)
-                _HistoricalHeroPhoto(
+                HistoricalHeroPhoto(
                   imageUrl: liveHist.imageUrl,
                   lqip: liveHist.thumbPreview,
                   fallbackAsset: widget.look.imageAsset,
@@ -831,7 +825,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   retryEpoch: _histRetryCount,
                 )
               else
-                _HeroPhoto(
+                HeroPhoto(
                   job: job,
                   fallbackAsset: widget.look.imageAsset,
                   onLoadFailed: _onHeroLoadFailed,
@@ -847,7 +841,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 maintainState: true,
                 maintainAnimation: true,
                 maintainSize: true,
-                child: _BeforePhoto(
+                child: BeforePhoto(
                   // Prefer the live job's on-device selfie (fresh-capture
                   // flow) so Compare is correct the instant it's tapped —
                   // even mid-upload before storagePath/_beforeUrl resolve.
@@ -875,7 +869,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           child: IgnorePointer(
             child: Opacity(
               opacity: _peeking ? 1.0 : 0.0,
-              child: const Center(child: _BeforeBadge()),
+              child: const Center(child: BeforeBadge()),
             ),
           ),
         ),
@@ -907,7 +901,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
         // Bottom sheet — slides up over the lower portion of the
         // photo. Save / Share / Compare live inside its top handle
         // row.
-        _BottomPanel(
+        BottomPanel(
           look: widget.look,
           controller: _dragController,
           minSize: _minSize,
@@ -1042,134 +1036,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 }
 
-/// "Before" photo — the user's actual selfie. The signed URL is
-/// resolved by [_FullLookLayoutState.didChangeDependencies] and passed
-/// in. If the URL hasn't resolved yet (fetch in flight, or no path on
-/// the profile), we render a neutral cream backdrop rather than the
-/// old hero_selfie.jpg mock — better an empty placeholder than the
-/// wrong face when the user taps Compare.
-/// Stable cache key for [CachedNetworkImage]. Strips the `?token=...`
-/// query suffix from Supabase signed URLs so a re-signed URL (same
-/// underlying object, fresh JWT) reuses the cached bitmap instead of
-/// being treated as a new image — which would flash the placeholder
-/// for a frame while re-decoding.
-///
-/// Why this matters: every `/api/generations` GET mints fresh signed
-/// URLs for every history row. Each successful generation triggers a
-/// `loadHistory()` that fans out as a global `notifyListeners()`. The
-/// FullLookScreen subscribes to that store, so generating B while
-/// viewing A would rebuild A's CachedNetworkImage with a *new* URL
-/// string (same path, new `?token=`), invalidate its cacheKey, flash
-/// cream, then re-render. Stabilising the key on the path-only prefix
-/// makes those rebuilds no-ops at the image-cache layer.
-///
-/// `retryEpoch` is folded in so an `errorWidget`-triggered retry can
-/// bump the salt and force a fresh fetch — preserving the existing
-/// `_on*LoadFailed` recovery contract without re-introducing the
-/// signed-URL-rotation flash.
-String _stableImageCacheKey(String url, int retryEpoch) {
-  final q = url.indexOf('?');
-  final path = q < 0 ? url : url.substring(0, q);
-  return retryEpoch == 0 ? path : '$path#retry$retryEpoch';
-}
-
-/// Physical-pixel decode cap for the full-bleed photos on this screen
-/// (hero AFTER, Compare BEFORE). Decodes to roughly the displayed size —
-/// the device's longer screen edge — so an oversized source doesn't sit
-/// in memory as a multi-tens-of-MB bitmap. The Compare BEFORE selfie is
-/// the worst offender: a raw camera capture can be ~48 MP (~48 MB once
-/// decoded) and it stays resident the whole time (Visibility
-/// maintainState). Decoding at display size instead keeps the resident
-/// footprint small, which is what lets FullLook survive the memory spike
-/// from the heavy in-app Sephora browser without the OS purging GPU
-/// textures — the all-frames jank on the FullLook↔Wardrobe swipe after
-/// returning from it. ResizeImage never upscales, so smaller sources
-/// (the ~1.5k-tall Gemini render) are left untouched. WWDC18 "Image and
-/// Graphics Best Practices": decode at display size, not source size.
-int _fullBleedDecodeCap(BuildContext context) {
-  final mq = MediaQuery.of(context);
-  return (mq.size.longestSide * mq.devicePixelRatio).round();
-}
-
-class _BeforePhoto extends StatelessWidget {
-  /// On-device selfie file for a live fresh-capture job. When present
-  /// it's painted directly via [Image.file] — instant, never stale, no
-  /// signed-URL round-trip — and [signedUrl] is ignored. This is what
-  /// makes Compare show the *current* generation's selfie the moment
-  /// it's tapped, even before the upload finishes. Null for historical
-  /// viewing and reuse-path jobs, which fall through to [signedUrl].
-  final String? localPath;
-
-  final String? signedUrl;
-
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint the signed URL. See [_FullLookLayoutState._onBeforeLoadFailed].
-  final VoidCallback? onLoadFailed;
-
-  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [_stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const _BeforePhoto({
-    this.localPath,
-    this.signedUrl,
-    this.onLoadFailed,
-    this.retryEpoch = 0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final local = localPath;
-    if (local != null && local.isNotEmpty) {
-      return SizedBox.expand(
-        child: Image(
-          // Downsample the raw camera/gallery selfie to display size —
-          // a full-res capture is huge and stays resident. See
-          // [_fullBleedDecodeCap].
-          image: ResizeImage(
-            FileImage(File(local)),
-            height: _fullBleedDecodeCap(context),
-          ),
-          fit: BoxFit.cover,
-          alignment: const Alignment(0, -0.4),
-          // File missing/unreadable (rare temp-dir cleanup mid-session)
-          // → fall back to the neutral cream backdrop, same as a null
-          // signed URL. Never the wrong face.
-          errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
-        ),
-      );
-    }
-    final url = signedUrl;
-    if (url == null) {
-      return const SizedBox.expand(child: ColoredBox(color: Color(0xFFEFE9E0)));
-    }
-    return SizedBox.expand(
-      child: CachedNetworkImage(
-        imageUrl: url,
-        cacheKey: _stableImageCacheKey(url, retryEpoch),
-        fit: BoxFit.cover,
-        alignment: const Alignment(0, -0.4),
-        // Downsample the stored full-res selfie to display size — see
-        // [_fullBleedDecodeCap].
-        memCacheHeight: _fullBleedDecodeCap(context),
-        fadeInDuration: Duration.zero,
-        placeholder: (_, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
-        errorWidget: (_, _, _) {
-          // Defer past the build phase — see profile_screen `_Avatar`
-          // for the canonical writeup of why this can't be synchronous.
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return const ColoredBox(color: Color(0xFFEFE9E0));
-        },
-      ),
-    );
-  }
-}
-
 /// Floating "BEFORE" pill shown over the photo while peeking.
 /// Cream pill with brand.accent text — quiet, editorial, doesn't
 /// compete with the photo.
@@ -1227,1342 +1093,6 @@ class _ViewOnlyButton extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BeforeBadge extends StatelessWidget {
-  const _BeforeBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.md,
-        vertical: AppSpace.xs,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        boxShadow: const [AppShadow.soft],
-      ),
-      child: Text(
-        AppLocalizations.of(context)!.fullLookBeforeBadge,
-        style: AppText.eyebrow().copyWith(letterSpacing: 3.0),
-      ),
-    );
-  }
-}
-
-/// Hero photo for the Wardrobe → FullLook entry. The user's saved
-/// generation lives in the `generations` storage bucket and is handed
-/// in as a 1-hour signed URL via [GenerationItem.imageUrl]. Top-
-/// biased crop matches [_HeroPhoto]'s alignment so historical and
-/// fresh viewings read visually identical.
-///
-/// **Loading / error fallback intentionally is NOT the V1 template
-/// asset.** When the user is in historical mode they have a real
-/// generation of *their own face*; flashing a model PNG between
-/// frames (even for a single decode tick) reads as the app
-/// rolling back to a stranger's photo. The neutral cream
-/// (`#EFE9E0`) holds the surface tone of the surrounding glow
-/// backdrop and is the same fallback [_BeforePhoto] uses, so the
-/// AFTER ↔ BEFORE pair behaves consistently — both go to cream
-/// before either resolves to a real signed URL, never to a model.
-class _HistoricalHeroPhoto extends StatelessWidget {
-  final String imageUrl;
-
-  /// Base64 LQIP (`GenerationItem.thumbPreview`, ~32px WebP) — the SAME
-  /// stand-in the Wardrobe tile paints. Shown as an always-present base
-  /// layer so tapping a creation never flashes white while the full image
-  /// decodes from disk (it was already downloaded for the tile); the blur
-  /// just sharpens in place. Null → cream backdrop, as before.
-  final String? lqip;
-
-  /// Kept on the API for symmetry with [_HeroPhoto] and so the call
-  /// site doesn't have to branch the prop list, even though we no
-  /// longer paint it. Useful if a future variant wants to opt back
-  /// into the V1 model fallback for some reason — keep it threaded.
-  // ignore: unused_element_parameter
-  final String fallbackAsset;
-
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint history-derived URLs. See
-  /// [_FullLookLayoutState._onHistLoadFailed].
-  final VoidCallback? onLoadFailed;
-
-  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [_stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const _HistoricalHeroPhoto({
-    required this.imageUrl,
-    this.lqip,
-    required this.fallbackAsset,
-    this.onLoadFailed,
-    this.retryEpoch = 0,
-  });
-
-  static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
-
-  Uint8List? _decodeLqip() {
-    final b64 = lqip;
-    if (b64 == null || b64.isEmpty) return null;
-    try {
-      return base64Decode(b64);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final Uint8List? preview = _decodeLqip();
-    return SizedBox.expand(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Base layers: cream, then the LQIP blur on top of it. Always
-          // present beneath the full image, so the surface is never white
-          // — on first tap (full still decoding from disk) or after a
-          // memory-pressure re-decode, the blurred preview shows through
-          // the transparent placeholder below instead of a flash.
-          _creamFallback,
-          if (preview != null)
-            Image.memory(
-              preview,
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.75),
-              gaplessPlayback: true,
-            ),
-          CachedNetworkImage(
-            imageUrl: imageUrl,
-            cacheKey: _stableImageCacheKey(imageUrl, retryEpoch),
-            fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.75),
-            // Decode at display size, not source size — see [_fullBleedDecodeCap].
-            memCacheHeight: _fullBleedDecodeCap(context),
-            fadeInDuration: Duration.zero,
-            // Transparent while decoding so the LQIP/cream beneath shows —
-            // never the V1 model PNG ("someone else's face") and never white.
-            placeholder: (_, _) => const SizedBox.expand(),
-            errorWidget: (_, _, _) {
-              final cb = onLoadFailed;
-              if (cb != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-              }
-              return const SizedBox.expand();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroPhoto extends StatelessWidget {
-  final GenerationJob? job;
-
-  /// URL of the pre-rendered template image (Supabase Storage public
-  /// URL post-2026-05-11; the IPA-bundled PNG path is retired). Used:
-  ///   - When there's no live job (browse mode — Today's-Edit
-  ///     tap-through with no generation in flight). Showing a
-  ///     reference render of the look is correct here.
-  ///   - When the live job has failed — better to show the canonical
-  ///     model render than an error scrim.
-  ///
-  /// **Critically NOT used as the loading/error fallback inside the
-  /// completed-job branch.** Once a generation has succeeded, the
-  /// user has seen their own face with the look applied; if Flutter's
-  /// PaintingBinding image cache evicts the bitmap (which happens
-  /// when AFTER is obscured by a freshly-toggled BEFORE Visibility
-  /// for long enough — common during back-and-forth Compare), the
-  /// re-decode fires `loadingBuilder` again. Returning the model PNG
-  /// there reads as "the app rolled my face back to a stranger."
-  /// Cream (`#EFE9E0`) holds the surface tone for the half-frame the
-  /// reload takes, then the user's signed-URL re-resolves on top.
-  final String fallbackAsset;
-
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint the live-job signed URL via the history fallback.
-  /// See [_FullLookLayoutState._onHeroLoadFailed].
-  final VoidCallback? onLoadFailed;
-
-  /// Tapped from the failed-job error placeholder. Re-fires
-  /// `/api/generate` against the same `templateId` + uploaded selfie
-  /// path. Null when retry isn't meaningful here (e.g. the failure
-  /// was an entitlement 402 — paywall/snackbar already routed by
-  /// `_FullLookLayoutState.didChangeDependencies`, and a retry CTA
-  /// would mislead the user into hammering a guaranteed-fail call).
-  final VoidCallback? onRetry;
-
-  /// Stable-key salt: bumped by [_FullLookLayoutState] on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [_stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const _HeroPhoto({
-    this.job,
-    required this.fallbackAsset,
-    this.onLoadFailed,
-    this.onRetry,
-    this.retryEpoch = 0,
-  });
-
-  static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
-
-  // SmartLookImage handles both bundled IPA assets (V1 looks) and
-  // remote URLs (post-2026-05-03 templates published live via the
-  // pipeline) — the daily-content overlay can ship templates whose
-  // image lives in Supabase storage, not the IPA.
-  Widget _assetImage() => SmartLookImage(
-    fallbackAsset,
-    fit: BoxFit.cover,
-    alignment: const Alignment(0, -0.75),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    // SizedBox.expand wraps every variant — AnimatedSwitcher's
-    // internal loose-fit Stack would otherwise let the Image / shimmer
-    // shrink to intrinsic size and letterbox the screen.
-    final Widget content;
-    if (job == null) {
-      // No job → V1 pre-rendered template image. Same render the
-      // user saw on Home / Today's Edit, so they don't lose context
-      // jumping into FullLook from history or non-personalised flows.
-      content = _assetImage();
-    } else if (job!.isComplete && job!.signedUrl != null) {
-      content = CachedNetworkImage(
-        imageUrl: job!.signedUrl!,
-        cacheKey: _stableImageCacheKey(job!.signedUrl!, retryEpoch),
-        fit: BoxFit.cover,
-        alignment: const Alignment(0, -0.75),
-        // Decode at display size, not source size — see [_fullBleedDecodeCap].
-        memCacheHeight: _fullBleedDecodeCap(context),
-        fadeInDuration: Duration.zero,
-        // Cream during the very first decode + on error. Once pinned,
-        // this branch is rarely seen; when it is, it reads as
-        // "loading my photo" not "showing someone else's face."
-        placeholder: (_, _) => _creamFallback,
-        errorWidget: (_, _, _) {
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return _creamFallback;
-        },
-      );
-    } else if (job!.isFailed) {
-      // Generation failed (Gemini error, network drop, 5xx, or 402
-      // entitlement gate). Prior to 2026-05-14 this branch rendered
-      // the V1 template's pre-baked model image. That MVP behaviour
-      // shipped under a "user still gets a visible look" rationale,
-      // but in practice it read as "the AI generated a stranger's
-      // face" — the worst user-trust outcome possible after a paid
-      // generation request. A sandbox test caught it cleanly:
-      // user paid for a new weekly sub, hit daily_cap_hit due to the
-      // counter-reset bug, and saw the template model image
-      // back as if that were their generated selfie.
-      //
-      // New behaviour: explicit error placeholder. When the failure
-      // is NOT an entitlement 402 (i.e. paywallReason is null), the
-      // placeholder is tappable and re-fires the generation against
-      // the same uploaded selfie path. When paywallReason IS set,
-      // the screen's didChangeDependencies has already routed to
-      // paywall/snackbar — surface only the message, no retry CTA.
-      final l10n = AppLocalizations.of(context)!;
-      final hasUpload = (job!.storagePath ?? '').isNotEmpty;
-      final canRetry =
-          job!.paywallReason == null && hasUpload && onRetry != null;
-      content = _ShimmerPlaceholder(
-        tone: _PlaceholderTone.error,
-        message: l10n.fullLookGenerationFailed,
-        secondaryMessage: canRetry ? l10n.fullLookGenerationFailedRetry : null,
-        onTap: canRetry ? onRetry : null,
-      );
-    } else {
-      // uploading / generating — actively in progress, the only state
-      // where the shimmer earns its keep (signals work-in-flight).
-      final l10n = AppLocalizations.of(context)!;
-      final msg = job!.status == GenerationStatus.uploading
-          ? l10n.fullLookUploadingSelfie
-          : l10n.fullLookGenerating;
-      content = _ShimmerPlaceholder(message: msg);
-    }
-    return SizedBox.expand(child: content);
-  }
-}
-
-/// Soft amber shimmer while Gemini is baking. Matches the Apricot Glow
-/// brand; avoids the hard edges a plain CircularProgressIndicator would
-/// introduce on this otherwise photographic screen.
-///
-/// Three render modes:
-///   - neutral (default) — spinner + single message. Used during upload
-///     and Gemini generation.
-///   - error — error icon + headline + optional secondary "tap to retry"
-///     subhead. Replaces the prior V1 template-model fallback in
-///     [_HeroPhoto] when a generation fails (the model fallback was
-///     shipping a stranger's face to users who'd just paid).
-///
-/// When [onTap] is provided, the whole placeholder becomes tappable
-/// (used for the retry CTA in error mode). HitTestBehavior.opaque so
-/// the tap registers even on the gradient background, not just the
-/// text.
-class _ShimmerPlaceholder extends StatelessWidget {
-  final String message;
-  final String? secondaryMessage;
-  final VoidCallback? onTap;
-  final _PlaceholderTone tone;
-  const _ShimmerPlaceholder({
-    required this.message,
-    this.secondaryMessage,
-    this.onTap,
-    this.tone = _PlaceholderTone.neutral,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isError = tone == _PlaceholderTone.error;
-    final body = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [brand.bg1, brand.bg2],
-        ),
-      ),
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (!isError)
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(brand.accent),
-                  ),
-                )
-              else
-                Icon(
-                  Icons.error_outline_rounded,
-                  color: brand.accent,
-                  size: 44,
-                ),
-              const SizedBox(height: AppSpace.md),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: AppText.bodySoft().copyWith(
-                  color: brand.ink,
-                  fontSize: 15,
-                ),
-              ),
-              if (secondaryMessage != null) ...[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  secondaryMessage!,
-                  textAlign: TextAlign.center,
-                  style: AppText.bodySoft()
-                      .copyWith(
-                        color: brand.accent,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      )
-                      .vf,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    if (onTap == null) return body;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: body,
-    );
-  }
-}
-
-enum _PlaceholderTone { neutral, error }
-
-/// Light catching the panel's top arc, built as three physically-
-/// stacked passes so the highlight melts into the frosted body instead
-/// of reading as a hairline painted on top:
-///   1. Subsurface scatter — wide, heavily blurred, faint. The ambient
-///      bleed a few pixels below the edge.
-///   2. Refraction glow — medium-width, softly blurred. Carries the
-///      visible brightness, so the layer above doesn't have to shout.
-///   3. Specular core — thin and half-pixel blurred, peak ~0.55 alpha.
-///      A hint of edge sharpness, never a solid white line.
-/// All three trace the same path at y=0 so the upper half clips away
-/// with the panel's rounded corners — light reads as spilling *into*
-/// the material rather than drawn *onto* it. Peak sits near the top-
-/// left corner where the surface normal aligns most directly with an
-/// upper-left key light; endpoints fade to 0 so the highlight
-/// dissolves into the panel body.
-class _PanelTopEdgePainter extends CustomPainter {
-  final double radius;
-  const _PanelTopEdgePainter({required this.radius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(0, radius)
-      ..arcToPoint(
-        Offset(radius, 0),
-        radius: Radius.circular(radius),
-        clockwise: true,
-      )
-      ..lineTo(size.width - radius, 0)
-      ..arcToPoint(
-        Offset(size.width, radius),
-        radius: Radius.circular(radius),
-        clockwise: true,
-      );
-
-    final gradientRect = Rect.fromLTWH(0, 0, size.width, radius);
-
-    final scatter = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 9
-      ..strokeCap = StrokeCap.butt
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6)
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.topRight,
-        stops: const [0.0, 0.10, 0.50, 0.90, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: 0.00),
-          Colors.white.withValues(alpha: 0.22),
-          Colors.white.withValues(alpha: 0.22),
-          Colors.white.withValues(alpha: 0.22),
-          Colors.white.withValues(alpha: 0.00),
-        ],
-      ).createShader(gradientRect);
-    canvas.drawPath(path, scatter);
-
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.butt
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8)
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.topRight,
-        stops: const [0.0, 0.08, 0.50, 0.92, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: 0.00),
-          Colors.white.withValues(alpha: 0.55),
-          Colors.white.withValues(alpha: 0.55),
-          Colors.white.withValues(alpha: 0.55),
-          Colors.white.withValues(alpha: 0.00),
-        ],
-      ).createShader(gradientRect);
-    canvas.drawPath(path, glow);
-
-    final specular = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..strokeCap = StrokeCap.butt
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.4)
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.topRight,
-        stops: const [0.0, 0.06, 0.50, 0.94, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: 0.00),
-          Colors.white.withValues(alpha: 0.98),
-          Colors.white.withValues(alpha: 0.98),
-          Colors.white.withValues(alpha: 0.98),
-          Colors.white.withValues(alpha: 0.00),
-        ],
-      ).createShader(gradientRect);
-    canvas.drawPath(path, specular);
-  }
-
-  @override
-  bool shouldRepaint(_PanelTopEdgePainter oldDelegate) =>
-      oldDelegate.radius != radius;
-}
-
-/// Frosted bottom sheet. Free drag (no snap), clamped to a tight range
-/// so the photo above is never fully covered and the palette row is
-/// always at least partially visible. Save / Share / Compare live in
-/// the top handle row — pinning them to panel-bottom ate vertical
-/// real estate and read as "stuck" UI; sliding up with the panel
-/// keeps them accessible without dominating the layout.
-class _BottomPanel extends StatefulWidget {
-  final LookBundle look;
-  final DraggableScrollableController controller;
-  final double minSize;
-  final double initSize;
-  final double maxSize;
-  final VoidCallback onTogglePeek;
-
-  /// False on a view-only look: there is no result to compare with.
-  final bool canCompare;
-
-  /// True when there's *something* personalised to save or share —
-  /// either a completed in-flight job for this look or a durable past
-  /// generation handed in via [FullLookScreen.historicalItem]. False →
-  /// Save and Share chips render visually disabled.
-  final bool canAct;
-
-  /// Whether the bookmark/Save chip should render filled. Read from
-  /// the live source (job.isFavorite for in-flight, or the
-  /// just-resolved store.history row for historical).
-  final bool isFavorite;
-  final VoidCallback onToggleFavorite;
-  final VoidCallback onShare;
-  const _BottomPanel({
-    required this.look,
-    required this.controller,
-    required this.minSize,
-    required this.initSize,
-    required this.maxSize,
-    required this.onTogglePeek,
-    required this.canCompare,
-    required this.canAct,
-    required this.isFavorite,
-    required this.onToggleFavorite,
-    required this.onShare,
-  });
-
-  @override
-  State<_BottomPanel> createState() => _BottomPanelState();
-}
-
-class _BottomPanelState extends State<_BottomPanel> {
-  /// One anchor key per anatomy in the Shop the Vibe section. Palette
-  /// dot taps look up by anatomy ("Brows" / "Eyes" / "Cheeks" / "Lips")
-  /// and pass the matching GlobalKey's context to
-  /// [Scrollable.ensureVisible].
-  late final Map<String, GlobalKey> _anatomyAnchors = {
-    'Brows': GlobalKey(),
-    'Eyes': GlobalKey(),
-    'Cheeks': GlobalKey(),
-    'Lips': GlobalKey(),
-  };
-
-  /// Palette → Shop bridge. Scrolls the matching Shop sub-section
-  /// header to the top of the panel viewport.
-  ///
-  /// The earlier "auto-expand the panel first" branch was removed
-  /// 2026-05-23 per spec: the panel's only expand affordance is
-  /// press-and-swipe-up. If the user taps a palette anatomy with
-  /// the panel collapsed, the scroll still happens within whatever
-  /// height the panel currently occupies — they can swipe up
-  /// afterward to see more.
-  void _scrollToAnatomy(String anatomy) {
-    final key = _anatomyAnchors[anatomy];
-    if (key == null) return;
-    final ctx = key.currentContext;
-    if (ctx == null) return;
-    Scrollable.ensureVisible(
-      ctx,
-      alignment: 0.0,
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeOut,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      controller: widget.controller,
-      initialChildSize: widget.initSize,
-      // Hard clamp at the visual range — no slack. Earlier we kept a
-      // 5% overshoot zone for a rubber-band feel, but the spring-back
-      // animateTo dispatched a ScrollEndNotification that the
-      // listener caught synchronously and re-fired animateTo from,
-      // an infinite recursion that crashed the app with a stack
-      // overflow after a few drags. Stability > bounce.
-      minChildSize: widget.minSize,
-      maxChildSize: widget.maxSize,
-      // Two-snap behaviour: release always lands on minSize or
-      // maxSize. With no intermediate snapSizes the user can't park
-      // the panel mid-air. snapAnimationDuration controls the
-      // glide; matches the 280ms feel of the rest of the app.
-      snap: true,
-      snapAnimationDuration: const Duration(milliseconds: 280),
-      builder: (context, scrollController) {
-        final safeBottom = MediaQuery.of(context).padding.bottom;
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-            child: CustomPaint(
-              foregroundPainter: const _PanelTopEdgePainter(radius: 28),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.18),
-                      Colors.black.withValues(alpha: 0.32),
-                    ],
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    _PanelHeader(
-                      controller: widget.controller,
-                      minSize: widget.minSize,
-                      maxSize: widget.maxSize,
-                      onTogglePeek: widget.onTogglePeek,
-                      canCompare: widget.canCompare,
-                      canAct: widget.canAct,
-                      isFavorite: widget.isFavorite,
-                      onToggleFavorite: widget.onToggleFavorite,
-                      onShare: widget.onShare,
-                    ),
-                    Expanded(
-                      // Tap-to-expand on the body was removed 2026-05-23 —
-                      // it surprised users by snapping the panel to its
-                      // upper position during normal taps inside the
-                      // content area. Drag + the handle-tap (in
-                      // [_DragHandle._onTap]) remain as the two
-                      // expand affordances.
-                      //
-                      // ClampingScrollPhysics: no bounce on the inner
-                      // list. Panel itself snaps between two ends —
-                      // never parks in between, never overshoots.
-                      child: ListView(
-                        controller: scrollController,
-                        physics: const ClampingScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          AppSpace.lg,
-                          AppSpace.xs,
-                          AppSpace.lg,
-                          safeBottom + AppSpace.xl,
-                        ),
-                        children: [
-                          _PaletteSection(
-                            palette: widget.look.palette,
-                            onAnatomyTap: _scrollToAnatomy,
-                          ),
-                          const SizedBox(height: AppSpace.xl),
-                          _FocusSection(
-                            applicationSteps: widget.look.applicationSteps,
-                          ),
-                          const SizedBox(height: AppSpace.xl),
-                          _ShopSection(
-                            look: widget.look,
-                            anatomyAnchors: _anatomyAnchors,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// Top row of the panel. Layout:
-///
-///   [phantom-balanced spacer] [drag pill grip] [Compare] [Save] [Share]
-///
-/// The phantom matches the action-chips group width so the grip stays
-/// truly screen-centered instead of drifting left. Vertical drag on
-/// the whole row resizes the panel.
-class _PanelHeader extends StatelessWidget {
-  final DraggableScrollableController controller;
-  final double minSize;
-  final double maxSize;
-  final VoidCallback onTogglePeek;
-  final bool canCompare;
-
-  /// Save / Share enabled when something personalised exists. Compare
-  /// is independent — it works against whatever Before photo is
-  /// available, unless the look is view-only.
-  final bool canAct;
-  final bool isFavorite;
-  final VoidCallback onToggleFavorite;
-  final VoidCallback onShare;
-  const _PanelHeader({
-    required this.controller,
-    required this.minSize,
-    required this.maxSize,
-    required this.onTogglePeek,
-    required this.canCompare,
-    required this.canAct,
-    required this.isFavorite,
-    required this.onToggleFavorite,
-    required this.onShare,
-  });
-
-  // Right group: 3 chips × 36 + 2 gaps × xs(8) = 124pt. The phantom
-  // on the left matches so the grip lands at true center.
-  static const double _chipSize = 36;
-  static const double _rightGroupWidth = _chipSize * 3 + AppSpace.xs * 2;
-
-  void _onDragUpdate(BuildContext context, double dy) {
-    if (!controller.isAttached) return;
-    final screenH = MediaQuery.of(context).size.height;
-    if (screenH <= 0) return;
-    final next = (controller.size - dy / screenH).clamp(minSize, maxSize);
-    controller.jumpTo(next);
-  }
-
-  /// Drag-end snap: pick the closer of [minSize] or [maxSize] and
-  /// animate there. Velocity wins over midpoint when the user
-  /// flings — flick up always opens, flick down always closes,
-  /// regardless of where the panel currently sits.
-  void _onDragEnd(double velocityY) {
-    if (!controller.isAttached) return;
-    const flingThreshold = 320.0;
-    final current = controller.size;
-    final mid = (minSize + maxSize) / 2;
-    final double target;
-    if (velocityY < -flingThreshold) {
-      target = maxSize;
-    } else if (velocityY > flingThreshold) {
-      target = minSize;
-    } else {
-      target = current >= mid ? maxSize : minSize;
-    }
-    if ((current - target).abs() < 0.001) return;
-    controller.animateTo(
-      target,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Tap-to-toggle on the header row was removed 2026-05-23 — the
-    // opaque hit-test region covered phantom-spacer / grip / chip-row
-    // background, so the user would accidentally fire snap-to-max
-    // when their tap landed anywhere along the header that wasn't a
-    // chip. Per spec, the panel's ONLY expand affordance is
-    // press-and-swipe-up (handled below via onVerticalDrag*). The
-    // chips (Compare / Save / Share) keep their own onTap; nothing in
-    // the header animates the panel anymore.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragUpdate: (details) =>
-          _onDragUpdate(context, details.delta.dy),
-      onVerticalDragEnd: (details) =>
-          _onDragEnd(details.velocity.pixelsPerSecond.dy),
-      onVerticalDragCancel: () => _onDragEnd(0),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.sm,
-          AppSpace.md,
-          0,
-        ),
-        child: SizedBox(
-          height: 44,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Phantom — keeps the grip centered against the right
-              // chip group's intrinsic width.
-              const SizedBox(width: _rightGroupWidth),
-              Expanded(
-                child: Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                ),
-              ),
-              // Right action group.
-              SizedBox(
-                width: _rightGroupWidth,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GlassChip(
-                      icon: Icons.compare_rounded,
-                      size: _chipSize,
-                      iconSize: 18,
-                      // Dark FullLook panel — bump pebble fill to
-                      // stay legible against the gradient.
-                      fillAlpha: 0.22,
-                      enabled: canCompare,
-                      onTap: onTogglePeek,
-                    ),
-                    const SizedBox(width: AppSpace.xs),
-                    GlassChip(
-                      icon: isFavorite
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                      size: _chipSize,
-                      iconSize: 18,
-                      fillAlpha: 0.22,
-                      enabled: canAct,
-                      onTap: onToggleFavorite,
-                    ),
-                    const SizedBox(width: AppSpace.xs),
-                    GlassChip(
-                      icon: Icons.ios_share_rounded,
-                      size: _chipSize,
-                      iconSize: 18,
-                      fillAlpha: 0.22,
-                      enabled: canAct,
-                      onTap: onShare,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text.toUpperCase(),
-      style: appText(
-        13,
-        FontWeight.w600,
-        color: Colors.white.withValues(alpha: 0.68),
-        letterSpacing: 2.0,
-      ),
-    );
-  }
-}
-
-/// §1 — Signature Palette: a row of color circles distilled from the
-/// generated look. The "configuration formula" that carries value even
-/// without buying any product. Sourced from `LookBundle.palette` —
-/// any number of swatches; layout uses `spaceBetween` so 3 / 4 / 5
-/// swatches all distribute cleanly.
-class _PaletteSection extends StatelessWidget {
-  final List<PaletteSwatch> palette;
-
-  /// Tapping a swatch should NOT exit the app. The parent panel hands
-  /// in this callback to scroll the matching Shop-the-Vibe anatomy
-  /// sub-section into view (auto-expanding the panel first if it's
-  /// collapsed). Sephora exit lives at the product card, downstream.
-  final ValueChanged<String>? onAnatomyTap;
-
-  const _PaletteSection({required this.palette, this.onAnatomyTap});
-
-  @override
-  Widget build(BuildContext context) {
-    if (palette.isEmpty) return const SizedBox.shrink();
-    // Canonical Brows → Eyes → Cheeks → Lips order shared with Home's
-    // Today's Edit row (`paletteOrderedByAnatomy` in palette_dot.dart),
-    // so both surfaces show identical left-to-right swatch positions
-    // regardless of how the remote palette was serialised.
-    final ordered = paletteOrderedByAnatomy(palette);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionLabel(AppLocalizations.of(context)!.fullLookSignaturePalette),
-        const SizedBox(height: AppSpace.md),
-        // Palette row (2026-05-21). Was a hard `size: 64` — on a
-        // wider screen the dots stayed 64 px while the `spaceBetween`
-        // gaps ballooned, so the row read as "small dots, marooned".
-        // Now the dot diameter goes through `Responsive.size`, so it
-        // is exactly 64 on the iPhone-13 baseline (design unchanged)
-        // and scales up proportionally toward Pro Max. `spaceBetween`
-        // is kept: with the dot scaling, the gaps scale by the same
-        // ratio instead of absorbing all the slack.
-        Row(
-          // Top-align the swatch columns so every color circle lands
-          // on the same Y baseline regardless of how many lines its
-          // label wraps to.
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            for (final s in ordered)
-              PaletteDot(
-                color: s.color,
-                size: Responsive.size(context, 64),
-                name: _localizedAnatomyLabel(context, s.name),
-                onDarkBackdrop: true,
-                onTap: onAnatomyTap == null
-                    ? null
-                    : () => onAnatomyTap!(s.name),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-/// §2 — How to Wear It: the practical application guide for this look.
-class _FocusSection extends StatelessWidget {
-  final List<ApplicationStep> applicationSteps;
-  const _FocusSection({required this.applicationSteps});
-
-  @override
-  Widget build(BuildContext context) {
-    if (applicationSteps.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    // Top-down anatomy: brows frame the face, then eyes, cheeks, lips.
-    // Uses the shared `anatomyRank` so this section, the palette row
-    // above, and Home's Today's Edit swatch row all agree on order.
-    // Any label outside the vocabulary returns 99 → keeps its original
-    // index so curated outliers (e.g. "Finish") still render in
-    // document order at the tail.
-    final indices = List.generate(applicationSteps.length, (i) => i)
-      ..sort((a, b) {
-        final ra = anatomyRank(applicationSteps[a].label);
-        final rb = anatomyRank(applicationSteps[b].label);
-        if (ra != rb) return ra.compareTo(rb);
-        return a.compareTo(b);
-      });
-    final rows = <Widget>[];
-    for (var i = 0; i < indices.length; i++) {
-      if (i > 0) rows.add(const SizedBox(height: AppSpace.sm));
-      final row = applicationSteps[indices[i]];
-      rows.add(
-        _FocusRow(
-          icon: row.icon,
-          label: _localizedAnatomyLabel(context, row.label),
-          internalLabelKey: row.label,
-          detail: row.instruction,
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionLabel(AppLocalizations.of(context)!.fullLookHowToWearIt),
-        const SizedBox(height: AppSpace.md),
-        ...rows,
-      ],
-    );
-  }
-}
-
-class _FocusRow extends StatelessWidget {
-  final IconData icon;
-
-  /// The display label shown in the row eyebrow — locale-aware
-  /// (e.g. "Brows" in en, "Cejas" in es). Resolved by the parent via
-  /// `_localizedAnatomyLabel(context, key)` so that this widget never
-  /// needs to know about l10n.
-  final String label;
-
-  /// The internal anatomy key in canonical English form ('Brows' /
-  /// 'Eyes' / 'Cheeks' / 'Lips'). Used by `_anatomyIcon()` for the
-  /// Material Symbols lookup — that lookup must remain keyed on the
-  /// English form even when `label` displays a translated string.
-  /// Falls back to `label` if the parent didn't supply this (legacy
-  /// call sites where label was always English).
-  final String? internalLabelKey;
-  final String detail;
-  const _FocusRow({
-    required this.icon,
-    required this.label,
-    this.internalLabelKey,
-    required this.detail,
-  });
-
-  IconData _anatomyIcon(String label, IconData fallback) {
-    // Wardrobe / Gallery / onboarding all share this screen; keep the
-    // anatomy icons literal to the face area rather than abstract slugs.
-    // Label values come from curated JSON (typically Lips/Eyes/Cheeks/Brows).
-    switch (label.trim().toLowerCase()) {
-      case 'lips':
-        return Symbols.lips;
-      case 'eyes':
-        return Icons.remove_red_eye_rounded;
-      case 'cheeks':
-        // Material Symbols doesn't expose a dedicated "chin" glyph; the
-        // closest lower-face cue in the set is a face variant icon.
-        return Icons.face_6_rounded;
-      case 'brows':
-        // No dedicated brow icon in Material; brush reads as "groom/shape".
-        return Icons.brush_rounded;
-      default:
-        return fallback;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Icon lookup keys on the canonical English form. If parent passed
-    // a separate internalLabelKey use that; otherwise fall back to
-    // label (covers legacy call sites where label was always English).
-    final resolvedIcon = _anatomyIcon(internalLabelKey ?? label, icon);
-    // Icon circle scales with screen width so it stays in proportion
-    // with the (textScaler-scaled) instruction text beside it. Without
-    // this the circle stayed 36 px while the copy grew on Pro Max,
-    // leaving the glyph looking undersized next to its own label.
-    final iconCircle = Responsive.size(context, 36);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: iconCircle,
-          height: iconCircle,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.white.withValues(alpha: 0.16),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.32),
-              width: 0.6,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Icon(
-            resolvedIcon,
-            color: Colors.white,
-            size: Responsive.size(context, 18),
-            // Drawn small, so use the small optical size. Flutter defaults to 48.
-            opticalSize: 24,
-          ),
-        ),
-        const SizedBox(width: AppSpace.md),
-        Expanded(
-          child: RichText(
-            text: TextSpan(
-              style: appText(
-                17,
-                FontWeight.w400,
-                color: Colors.white,
-                height: 1.3,
-              ),
-              children: [
-                TextSpan(
-                  text: '$label  ',
-                  style: appText(
-                    15,
-                    FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.62),
-                    letterSpacing: 1.4,
-                  ),
-                ),
-                TextSpan(
-                  text: detail,
-                  style: appText(
-                    16.5,
-                    FontWeight.w500,
-                    color: Colors.white,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Top-down anatomy order — drives both the Palette row and the four
-/// Shop sub-sections so all visual ordering reads "forehead → mouth".
-const List<String> _kAnatomyOrder = ['Brows', 'Eyes', 'Cheeks', 'Lips'];
-
-/// Render-time mapping from internal English anatomy key ('Brows' /
-/// 'Eyes' / 'Cheeks' / 'Lips') to the active locale's display label.
-///
-/// **Why this exists:** the English strings double as code-side anchor
-/// keys (`_anatomyAnchors`, `anatomyRank` in palette_dot.dart,
-/// `_anatomyIcon` lookups all match against the lowercased English
-/// form). Renaming them in DB or the const list would orphan those
-/// lookups. The right fix is to keep the keys English everywhere
-/// internal and translate only at render.
-///
-/// Used by `_PaletteSection`, `_FocusRow`, and `_AnatomyAlternativesGroup`.
-/// Anything outside the 4-anatomy vocabulary passes through unchanged
-/// (defensive — should never happen given curated JSON).
-String _localizedAnatomyLabel(BuildContext context, String key) {
-  final l = AppLocalizations.of(context)!;
-  switch (key.trim().toLowerCase()) {
-    case 'brows':
-      return l.anatomyBrows;
-    case 'eyes':
-      return l.anatomyEyes;
-    case 'cheeks':
-      return l.anatomyCheeks;
-    case 'lips':
-      return l.anatomyLips;
-    default:
-      return key;
-  }
-}
-
-/// §3 — Shop the Vibe. Walks the look's palette in Brows → Eyes →
-/// Cheeks → Lips order; for every anatomy whose swatch carries
-/// shade-precise [ShadeAlternative]s (the top 2 matches, picked offline
-/// with tools/shade_match.py) renders the anatomy header plus a 2-column
-/// row of product cards.
-///
-/// Palette dots tap-scroll into these sub-sections via [anatomyAnchors];
-/// each anatomy's header carries its anchor's GlobalKey.
-///
-/// Static data — the alternatives ride along on the LookBundle, so no
-/// async fetch / skeleton state is needed. If an anatomy has no
-/// alternatives (no shade passed the ΔE threshold) the row is skipped;
-/// if every anatomy is empty the whole section collapses.
-class _ShopSection extends StatelessWidget {
-  final LookBundle look;
-  final Map<String, GlobalKey>? anatomyAnchors;
-  const _ShopSection({required this.look, this.anatomyAnchors});
-
-  @override
-  Widget build(BuildContext context) {
-    final paletteByAnatomy = <String, PaletteSwatch>{
-      for (final s in look.palette) s.name: s,
-    };
-
-    final groups = <Widget>[];
-    for (final anatomy in _kAnatomyOrder) {
-      final swatch = paletteByAnatomy[anatomy];
-      final alts = swatch?.alternatives ?? const <ShadeAlternative>[];
-      if (alts.isEmpty) continue;
-      if (groups.isNotEmpty) {
-        groups.add(const SizedBox(height: AppSpace.lg));
-      }
-      groups.add(
-        _AnatomyAlternativesGroup(
-          anatomy: anatomy,
-          anchorKey: anatomyAnchors?[anatomy],
-          alternatives: alts.take(2).toList(),
-        ),
-      );
-    }
-
-    if (groups.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SectionLabel(AppLocalizations.of(context)!.fullLookShopTheVibe),
-        const SizedBox(height: AppSpace.md),
-        ...groups,
-      ],
-    );
-  }
-}
-
-/// One anatomy sub-section: header + up to 2 product cards. Header
-/// carries the [anchorKey] so palette-dot taps can
-/// `Scrollable.ensureVisible` this group.
-class _AnatomyAlternativesGroup extends StatelessWidget {
-  final String anatomy;
-  final GlobalKey? anchorKey;
-  final List<ShadeAlternative> alternatives;
-
-  const _AnatomyAlternativesGroup({
-    required this.anatomy,
-    this.anchorKey,
-    required this.alternatives,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final left = alternatives[0];
-    final right = alternatives.length > 1 ? alternatives[1] : null;
-    return Column(
-      key: anchorKey,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          _localizedAnatomyLabel(context, anatomy).toUpperCase(),
-          style: appText(
-            13,
-            FontWeight.w700,
-            color: Colors.white.withValues(alpha: 0.92),
-            letterSpacing: 2.4,
-          ),
-        ),
-        const SizedBox(height: AppSpace.sm),
-        // Stretch so both cards in the pair share the taller card's
-        // height. Required because each card now pins "Shop →" to its
-        // bottom-right corner via Spacer + Align — without equal-height
-        // siblings, the Shop CTAs would float at different y positions
-        // depending on each card's shade-name line count.
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _AlternativeCard(item: left)),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: right == null
-                    ? const SizedBox.shrink()
-                    : _AlternativeCard(item: right),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// `Image.network` frameBuilder that fades a freshly-decoded frame in
-/// over 220ms instead of letting it pop. Synchronous frames (already
-/// in the LRU cache) bypass the animation. Pairs with
-/// `gaplessPlayback: true` so re-displays keep the previous bitmap on
-/// screen during reload.
-/// One shade-precise alternative card: product photo on a white tile +
-/// brand + shade name. Tapping opens Sephora inside the app via the
-/// platform's in-app browser (SFSafariViewController on iOS, Custom
-/// Tabs on Android) — the user can dismiss back to Lumi without ever
-/// leaving the app.
-class _AlternativeCard extends StatefulWidget {
-  final ShadeAlternative item;
-  const _AlternativeCard({required this.item});
-
-  @override
-  State<_AlternativeCard> createState() => _AlternativeCardState();
-}
-
-class _AlternativeCardState extends State<_AlternativeCard> {
-  /// Re-entry guard. Rapid taps on a product card otherwise queue
-  /// concurrent `launchUrl` calls — iOS attempts to present a second
-  /// SFSafariViewController while the first is still animating in,
-  /// which throws "Application tried to present modal view controller
-  /// whose view is not in the window hierarchy" and leaves both
-  /// presentations half-rendered. Released when launchUrl returns
-  /// (the in-app browser has actually presented).
-  bool _opening = false;
-
-  Future<void> _openInApp() async {
-    if (_opening) return;
-    _opening = true;
-    try {
-      final link = widget.item.purchaseLink;
-      if (link.isEmpty) return;
-      final uri = Uri.tryParse(link);
-      if (uri == null) return;
-      // `inAppBrowserView` on iOS routes through SFSafariViewController
-      // (cookies sandboxed, native chrome, "Done" dismiss); on Android it
-      // uses Custom Tabs. If neither is available the launcher falls back
-      // to the system default — never silently no-ops.
-      await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-    } finally {
-      _opening = false;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _openInApp,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.sm),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.22),
-            width: 0.5,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Container(color: Colors.white.withValues(alpha: 0.92)),
-                    if (widget.item.imageUrl != null &&
-                        widget.item.imageUrl!.isNotEmpty)
-                      SmartProductImage(
-                        widget.item.imageUrl,
-                        fit: BoxFit.contain,
-                        // Decode small, not at the Sephora source size, so 4
-                        // picks don't pile full-res bitmaps onto the FullLook
-                        // footprint. Half screen-width px is a safe ceiling.
-                        memCacheWidth: (MediaQuery.of(context).size.width *
-                                MediaQuery.of(context).devicePixelRatio /
-                                2)
-                            .round(),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpace.sm),
-            if (widget.item.brand.isNotEmpty)
-              Text(
-                widget.item.brand.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: appText(
-                  11,
-                  FontWeight.w600,
-                  color: Colors.white.withValues(alpha: 0.68),
-                  letterSpacing: 1.4,
-                ),
-              ),
-            const SizedBox(height: 2),
-            // Full Sephora label — shade_name now carries name + color
-            // descriptor merged by the pipeline (e.g. "Drift Rich
-            // Espresso Brown"). No maxLines cap; let it wrap freely.
-            Text(
-              widget.item.shadeName,
-              style: appText(
-                15,
-                FontWeight.w600,
-                color: Colors.white,
-                height: 1.15,
-              ),
-            ),
-            // Push the Shop CTA to the bottom-right corner of the card
-            // regardless of how many lines the shade name took.
-            // _AnatomyAlternativesGroup wraps the pair in IntrinsicHeight
-            // so both siblings stretch to a common height; this Spacer
-            // then absorbs the leftover vertical space inside each card.
-            const Spacer(),
-            const SizedBox(height: AppSpace.xs),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                AppLocalizations.of(context)!.homeShopArrow,
-                style: appText(
-                  13,
-                  FontWeight.w700,
-                  color: brand.accentHi,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -12,7 +12,7 @@ import 'tokens.dart';
 ///
 /// Centralised here so the two surfaces can never drift: prior to
 /// 2026-05-26 the rank was duplicated as `_anatomyRank` inside both
-/// `_PaletteSection` and `_FocusSection` in `full_look_screen.dart`,
+/// `_PaletteSection` and `_FocusSection` in `full_look/look_panel.dart`,
 /// and Home didn't sort at all — so a remote palette returned in a
 /// non-canonical order rendered with mismatched left-to-right colors
 /// between Home and FullLook.

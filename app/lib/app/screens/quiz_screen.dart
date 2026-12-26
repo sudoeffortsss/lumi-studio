@@ -512,8 +512,8 @@ class _ReactiveMascot extends StatelessWidget {
 }
 
 /// Render-time mapping from QuizQuestion.index ('01'..'06') to the
-/// active locale's prompt text. Mirrors the `_localizedAnatomyLabel`
-/// pattern used in full_look_screen.dart — keep the const list's
+/// active locale's prompt text. Mirrors the `localizedAnatomyLabel`
+/// pattern in full_look/labels.dart — keep the const list's
 /// `prompt` field as the English fallback / analytics anchor, look up
 /// the localized form at render via ARB key `quizPrompt<index>`.
 ///

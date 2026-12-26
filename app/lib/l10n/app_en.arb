@@ -988,7 +988,7 @@
 
   "anatomyBrows": "Brows",
   "@anatomyBrows": {
-    "description": "Locale-aware display label for the 'Brows' anatomy area. Used by _localizedAnatomyLabel() helper in full_look_screen.dart. Internal anchor keys / DB palette[].name / application_steps[].label all stay English ('Brows') as the canonical lookup key; this string is only for render-time display."
+    "description": "Locale-aware display label for the 'Brows' anatomy area. Used by localizedAnatomyLabel() helper in full_look/labels.dart. Internal anchor keys / DB palette[].name / application_steps[].label all stay English ('Brows') as the canonical lookup key; this string is only for render-time display."
   },
 
   "anatomyEyes": "Eyes",

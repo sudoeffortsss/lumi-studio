@@ -298,11 +298,11 @@ placeholder as an always-present base. The final key is stable by construction: 
 id, or the URL with the token stripped.
 
 **Where it still stands.** The Profile avatar is in the list above and only half of it was
-converted. It *paints* on the stripped key (`profile_screen.dart:1093`,
+converted. It *paints* on the stripped key (`identity_block.dart:433`,
 `cacheKey: signedUrl.split('?').first`) but it *pins* the full signed URL, token included
-(`profile_screen.dart:821`). Pin key and paint key therefore still disagree on that one
+(`identity_block.dart:161`). Pin key and paint key therefore still disagree on that one
 surface, which is precisely the defect this finding is about.
-`grep -n '\.pin(' app/lib/app/screens/profile_screen.dart` finds it in one step, so it is named
+`grep -n '\.pin(' app/lib/app/screens/profile/identity_block.dart` finds it in one step, so it is named
 here rather than left to be found.
 
 **Lesson.** An image pin only protects the exact cache key that is painted. Thread the decode

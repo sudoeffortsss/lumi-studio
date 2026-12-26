@@ -26,7 +26,7 @@ import 'package:flutter/painting.dart';
 ///
 /// **Cache-key contract**: the [cacheKey] passed here MUST match the
 /// `cacheKey` the rendering `CachedNetworkImage` uses (see
-/// `_stableImageCacheKey` in `full_look_screen.dart`). Otherwise the
+/// `stableImageCacheKey` in `full_look/photos.dart`). Otherwise the
 /// pool pins one cache entry and the widget paints another and the
 /// pin is useless. When `cacheKey` is null, the URL is used as the
 /// key (matches `CachedNetworkImageProvider`'s default).
