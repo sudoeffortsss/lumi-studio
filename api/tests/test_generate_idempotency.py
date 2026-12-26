@@ -5,70 +5,19 @@
 database, the storage and the model are stand-ins.
 """
 
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace as Box
 
 import pytest
 
-import api.routes.generate as generate
-import api.services.ai_painter_gemini as painter
 import api.services.entitlement_manager as entitlement_manager
 import api.services.generation_requests as generation_requests
-from api.services.template_manager import template_manager
-from api.tests.conftest import TEST_USER_ID
-from api.tests.memory_db import MemoryDB, MemoryStorage
-
-LOOK = "champagne"
-SELFIE = f"{TEST_USER_ID}/selfie.jpg"
-
-
-class Model:
-    """Answers at once, or holds each call until the test lets it go on."""
-
-    def __init__(self):
-        self.holds, self.calls, self.arrived = False, [], threading.Semaphore(0)
-
-    def generate_content(self, **request):
-        call = Box(go_on=threading.Event(), fails=False)
-        self.calls.append(call)
-        self.arrived.release()
-        assert not self.holds or call.go_on.wait(5)
-        if call.fails:
-            raise RuntimeError("the model gave up")
-        photo = Box(mime_type="image/png", data=b"a finished look")
-        return Box(candidates=[Box(content=Box(parts=[Box(inline_data=photo)]))])
-
-    def next_call(self):
-        assert self.arrived.acquire(timeout=5)
-        return self.calls[-1]
-
+from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
 
 @pytest.fixture
-def model(monkeypatch):
-    stand_in = Model()
-    monkeypatch.setattr(painter, "client", Box(models=stand_in))
-    monkeypatch.setattr(painter.settings, "MOCK_AI", False)
-    monkeypatch.setattr(template_manager, "get_prompt_by_id", lambda template_id: "a prompt")
-    return stand_in
-
-
-@pytest.fixture
-def db(monkeypatch, fake_products, model):
-    database = MemoryDB(
-        users=[{"id": TEST_USER_ID, "trial_started_at": "2026-05-12T00:00:00+00:00"}],
-        templates=[{"id": LOOK, "archetype_id": "psr_hlh"}],
-        generations=[],
-        generation_requests=[],
-    )
-    database.storage = MemoryStorage(user_uploads={SELFIE: b"a selfie"}, generations={})
-    monkeypatch.setattr(generate, "supabase_admin", database)
-    monkeypatch.setattr(entitlement_manager, "supabase_admin", database)
-    monkeypatch.setattr(painter, "supabase", database)
-    monkeypatch.setattr(generation_requests, "PAUSE", 0.01)
-    return database
+def db(generate_db):
+    return generate_db
 
 
 def ask(client, request_id="request-1"):

@@ -15,6 +15,13 @@ from api.services.product_finder import product_finder
 router = APIRouter()
 
 
+def _is_own_photo(user_id: str, path: str) -> bool:
+    """The app uploads to "<user id>/<file name>". The backend reads with a key that
+    opens every folder, so nobody else checks this."""
+    folder, _, name = path.partition("/")
+    return folder == user_id and bool(name) and "/" not in name
+
+
 def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]:
     """Real Sephora-synced rows from the `products` table, matched on the
     template's `product_tags`. product_finder falls back to three products when
@@ -68,6 +75,8 @@ def generate_image(
 ):
     user_id = user.id
     db = supabase_admin or supabase
+    if not _is_own_photo(user_id, payload.user_image_path):
+        raise HTTPException(status_code=403, detail="That photo is not yours.")
 
     # Resolve template_id → ai_prompt + curated picks. Two paths:
     #   1. payload.template_id present (Gallery / post-2026-04-27
