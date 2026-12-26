@@ -35,9 +35,9 @@ Photo fullBleedPhoto(BuildContext context, String url) =>
 
 /// "Before" photo — the user's actual selfie. The signed URL is
 /// resolved by the screen and passed in. If it hasn't resolved yet
-/// (fetch in flight, or no path on the profile), we render a neutral cream backdrop rather than the
-/// old hero_selfie.jpg mock — better an empty placeholder than the
-/// wrong face when the user taps Compare.
+/// (fetch in flight, or no path on the profile), we render a neutral
+/// cream backdrop — better an empty placeholder than the wrong face
+/// when the user taps Compare.
 class BeforePhoto extends StatelessWidget {
   /// On-device selfie file for a live fresh-capture job. When present
   /// it's painted directly via [Image.file] — instant, never stale, no
@@ -120,7 +120,7 @@ class BeforeBadge extends StatelessWidget {
 
 /// Hero photo for the Wardrobe → FullLook entry. The user's saved
 /// generation lives in the `generations` storage bucket and is handed
-/// in as a 1-hour signed URL via [GenerationItem.imageUrl]. Top-
+/// in as a signed URL via [GenerationItem.imageUrl]. Top-
 /// biased crop matches [HeroPhoto]'s alignment so historical and
 /// fresh viewings read visually identical.
 ///

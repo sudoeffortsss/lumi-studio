@@ -1,7 +1,6 @@
-/// Compile-time configuration. Override at build/run time with
+/// Compile-time configuration. The defaults are placeholders, so give your own
+/// values at build or run time:
 /// `flutter run --dart-define=SUPABASE_URL=... --dart-define=API_BASE_URL=...`
-/// otherwise the dev defaults (pointing at the beauty_persona Supabase
-/// project + localhost backend) kick in.
 library;
 
 class Env {
@@ -17,9 +16,8 @@ class Env {
         'YOUR_SUPABASE_ANON_KEY',
   );
 
-  /// iOS simulator can reach the Mac host via localhost directly.
-  /// Android emulator needs 10.0.2.2 — pass via --dart-define if running there.
-  /// Cloud Run: set at build time.
+  /// For a backend on this machine, the iOS simulator uses localhost and an
+  /// Android emulator 10.0.2.2.
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://YOUR_SERVICE.a.run.app',
@@ -32,9 +30,6 @@ class Env {
   /// model as `supabaseAnonKey` above. The secret RC key (`sk_...`)
   /// lives only in the backend `api/.env` for webhook signing.
   ///
-  /// Defaults match the project's Apple/Google products on RevenueCat
-  /// so plain `flutter run` Just Works for dev; override at build time
-  /// only when wiring an alternate RC project:
   ///   --dart-define=REVENUECAT_IOS_KEY=appl_xxx
   ///   --dart-define=REVENUECAT_ANDROID_KEY=goog_xxx
   ///

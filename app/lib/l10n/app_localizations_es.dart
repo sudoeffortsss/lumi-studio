@@ -88,21 +88,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String paywallDisclaimerYearly(String price) {
-    return '$price facturado anualmente · cancela cuando quieras';
-  }
-
-  @override
-  String paywallDisclaimerMonthly(String price) {
-    return '$price facturado mensualmente · cancela cuando quieras';
-  }
-
-  @override
-  String paywallDisclaimerWeekly(String price) {
-    return '$price facturado semanalmente · cancela cuando quieras';
-  }
-
-  @override
   String get paywallLoadError =>
       'No se pudieron cargar las opciones de suscripción. Revisa tu conexión e inténtalo de nuevo.';
 
@@ -158,14 +143,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get selfieTitleLine2 => 'te voy a pintar.';
-
-  @override
-  String get selfieErrorNoCamera =>
-      'No hay cámara disponible en este dispositivo.';
-
-  @override
-  String get selfieErrorCameraUnavailable =>
-      'Cámara no disponible. Revisa los permisos en Ajustes.';
 
   @override
   String get selfieErrorCaptureFailed =>
@@ -430,11 +407,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Desbloquea más ahora, o ajusta tu plan';
 
   @override
-  String creditPackUnit(int count) {
-    return '$count más';
-  }
-
-  @override
   String get creditPackUnitLabel => 'looks';
 
   @override
@@ -443,15 +415,9 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get creditPackBestValue => 'Mejor valor';
-
-  @override
   String creditPackSaveBadge(int percent) {
     return 'AHORRA $percent%';
   }
-
-  @override
-  String get creditPackAdjustPlan => 'Ajustar plan';
 
   @override
   String creditPackPurchaseSuccess(int count) {
@@ -578,16 +544,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get commonCancel => 'Cancelar';
 
   @override
-  String get legalLoadError =>
-      'No se pudo cargar el documento. Desliza hacia abajo para reintentar.';
-
-  @override
-  String get selfiePickerCamera => 'Tomar foto';
-
-  @override
-  String get selfiePickerLibrary => 'Elegir de la galería';
-
-  @override
   String get aiConsentTitle => 'Aviso de Procesamiento con IA';
 
   @override
@@ -640,10 +596,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get resultLibraryNotReady =>
-      'La galería de looks no está lista. Desliza para refrescar o reinicia.';
-
-  @override
   String get resultYourPersonaEyebrow => 'TU PERSONA';
 
   @override
@@ -654,9 +606,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get resultCtaMaybeLater => 'Tal vez después';
-
-  @override
-  String get resultCtaGetFullLook => 'Ver tu look completo';
 
   @override
   String get anatomyBrows => 'Cejas';

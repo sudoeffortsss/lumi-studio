@@ -134,39 +134,6 @@
     }
   },
 
-  "paywallDisclaimerYearly": "{price} billed yearly · cancel anytime",
-  "@paywallDisclaimerYearly": {
-    "description": "Centered disclaimer below the Continue button when yearly is the selected tier.",
-    "placeholders": {
-      "price": {
-        "type": "String",
-        "example": "$59.99"
-      }
-    }
-  },
-
-  "paywallDisclaimerMonthly": "{price} billed monthly · cancel anytime",
-  "@paywallDisclaimerMonthly": {
-    "description": "Centered disclaimer below the Continue button when monthly is the selected tier.",
-    "placeholders": {
-      "price": {
-        "type": "String",
-        "example": "$9.99"
-      }
-    }
-  },
-
-  "paywallDisclaimerWeekly": "{price} billed weekly · cancel anytime",
-  "@paywallDisclaimerWeekly": {
-    "description": "Centered disclaimer below the Continue button when weekly is the selected tier.",
-    "placeholders": {
-      "price": {
-        "type": "String",
-        "example": "$6.99"
-      }
-    }
-  },
-
   "paywallLoadError": "Couldn't load subscription options. Check your connection and try again.",
   "@paywallLoadError": {
     "description": "Shown in place of the tier list when RevenueCat fails to return offerings (timeout or error)."
@@ -250,16 +217,6 @@
   "selfieTitleLine2": "I'll paint you.",
   "@selfieTitleLine2": {
     "description": "Second line of the Selfie screen title, continuing line 1."
-  },
-
-  "selfieErrorNoCamera": "No camera available on this device.",
-  "@selfieErrorNoCamera": {
-    "description": "Shown when the device exposes no usable camera at all (rare on phones, common on some simulators)."
-  },
-
-  "selfieErrorCameraUnavailable": "Camera unavailable. Check permissions in Settings.",
-  "@selfieErrorCameraUnavailable": {
-    "description": "Shown when camera initialization throws (denied permission, simulator failure, etc). Shared between onboarding_selfie and try_on screens — harmonized 2026-05-12 to drop the 'and tap Retake' phrasing since try_on has no Retake button at this state."
   },
 
   "selfieErrorCaptureFailed": "Capture failed. Try again.",
@@ -648,14 +605,6 @@
     "description": "V1.0.1 PAYG floating window subtitle when period cap hit. Two paths: PAYG packs or tier upgrade via Adjust plan link."
   },
 
-  "creditPackUnit": "{count} more",
-  "@creditPackUnit": {
-    "description": "DEPRECATED V1.0.1 (still in ARB for backward-compat). Replaced by creditPackUnitLabel + the tile's big number rendering. Kept defined so older client builds don't crash on missing key.",
-    "placeholders": {
-      "count": { "type": "int", "example": "5" }
-    }
-  },
-
   "creditPackUnitLabel": "looks",
   "@creditPackUnitLabel": {
     "description": "V1.0.1 PAYG floating window tile label rendered BELOW the big credit count number. The number itself (5/20/50) is in the tile's hero text; this is just the unit word. Keep short — 'looks' or 'tries' style. NOTE: the ES value 'looks' is DELIBERATE, not untranslated — 'look(s)' is the standard Spanish beauty-industry loanword and app_es.arb uses it consistently elsewhere (audited 2026-07-09)."
@@ -669,22 +618,12 @@
     }
   },
 
-  "creditPackBestValue": "Best value",
-  "@creditPackBestValue": {
-    "description": "DEPRECATED 2026-05-15. Replaced by creditPackSaveBadge (math-derived SAVE X%, matches paywallSaveBadge pattern). Kept in ARB for backward-compat — Apple sometimes flags subjective 'Best value' language, factual 'SAVE X%' is safer."
-  },
-
   "creditPackSaveBadge": "SAVE {percent}%",
   "@creditPackSaveBadge": {
     "description": "V1.0.1 PAYG pill badge on the recommended (Large) credit pack tile. Mirrors paywallSaveBadge pattern. Percent computed from per-look pricing (Large $0.20/look vs Small $0.40/look = 50% off per look). Currently hardcoded to 50 in CreditPackFloatingWindow.recommendedSavingsPercent; update there if prices change. Client-side only — Apple display name should remain neutral.",
     "placeholders": {
       "percent": { "type": "int", "example": "50" }
     }
-  },
-
-  "creditPackAdjustPlan": "Adjust plan",
-  "@creditPackAdjustPlan": {
-    "description": "V1.0.1 PAYG floating window secondary link at bottom. Routes to PaywallScreen with upgrade-ladder restriction so the user can upgrade their subscription tier instead of buying credits."
   },
 
   "creditPackPurchaseSuccess": "Added {count} credits",
@@ -862,21 +801,6 @@
     "description": "Reusable 'Cancel' label for dialogs and bottom sheets across the app (selfie picker, AI consent dialog, etc.)."
   },
 
-  "legalLoadError": "Couldn't load the document. Pull down to retry.",
-  "@legalLoadError": {
-    "description": "Shown on the legal screen (Terms of Service / Privacy Policy) when reading the asset file throws."
-  },
-
-  "selfiePickerCamera": "Take a photo",
-  "@selfiePickerCamera": {
-    "description": "First option in the selfie source picker bottom sheet — opens the camera."
-  },
-
-  "selfiePickerLibrary": "Choose from library",
-  "@selfiePickerLibrary": {
-    "description": "Second option in the selfie source picker bottom sheet — opens the photo library."
-  },
-
   "aiConsentTitle": "AI Processing Notice",
   "@aiConsentTitle": {
     "description": "Title of the one-time-per-session consent dialog shown before a selfie is sent to Gemini. Required by Apple Guideline 5.1.2(i)."
@@ -961,11 +885,6 @@
     }
   },
 
-  "resultLibraryNotReady": "Look library isn't ready. Pull to refresh or restart.",
-  "@resultLibraryNotReady": {
-    "description": "Snackbar shown when LookBundleScope has no template for the user's archetype at the moment they tap the result CTA. Fires from two paths (_openLook + _pushFullLook) — same copy both times."
-  },
-
   "resultYourPersonaEyebrow": "YOUR PERSONA",
   "@resultYourPersonaEyebrow": {
     "description": "All-caps eyebrow label above the persona name on the Hero card. Use existing all-caps tradition in the target locale where appropriate."
@@ -984,11 +903,6 @@
   "resultCtaMaybeLater": "Maybe later",
   "@resultCtaMaybeLater": {
     "description": "Secondary action under the primary CTA on a fresh result screen. Exits the post-quiz flow into MainShell without capturing a selfie — the persona is still saved."
-  },
-
-  "resultCtaGetFullLook": "Get your full look",
-  "@resultCtaGetFullLook": {
-    "description": "Primary CTA on the result screen when viewing a past result from history (isFreshResult=false). Reuses the stored selfie and jumps to FullLookScreen."
   },
 
   "anatomyBrows": "Brows",

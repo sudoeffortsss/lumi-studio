@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
@@ -32,19 +31,11 @@ class LookBundleRepository extends ChangeNotifier {
   final Map<String, LookBundle> _byId = {};
   List<LookBundle> _all = const [];
   bool _loaded = false;
-  final Random _rng = Random();
 
   bool get isLoaded => _loaded;
   List<LookBundle> get all => List.unmodifiable(_all);
 
   LookBundle? bundle(String id) => _byId[id];
-
-  /// Random pick — used by tooling / tests. HomeScreen's Today's Edit
-  /// went through this once but rotates daily now via [bundleForToday].
-  LookBundle? randomBundle() {
-    if (_all.isEmpty) return null;
-    return _all[_rng.nextInt(_all.length)];
-  }
 
   /// Deterministic Today's-Edit pick keyed on UTC calendar date +
   /// optional [userId]. Same `(date_utc, userId)` always yields the

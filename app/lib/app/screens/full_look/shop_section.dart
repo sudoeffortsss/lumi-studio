@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -119,11 +118,6 @@ class _AnatomyAlternativesGroup extends StatelessWidget {
   }
 }
 
-/// `Image.network` frameBuilder that fades a freshly-decoded frame in
-/// over 220ms instead of letting it pop. Synchronous frames (already
-/// in the LRU cache) bypass the animation. Pairs with
-/// `gaplessPlayback: true` so re-displays keep the previous bitmap on
-/// screen during reload.
 /// One shade-precise alternative card: product photo on a white tile +
 /// brand + shade name. Tapping opens Sephora inside the app via the
 /// platform's in-app browser (SFSafariViewController on iOS, Custom

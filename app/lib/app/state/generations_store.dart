@@ -51,7 +51,6 @@ class GenerationsStore extends ChangeNotifier {
   GenerationJob? _current;
 
   GenerationJob? get current => _current;
-  bool get isBusy => _current?.isInFlight ?? false;
 
   /// Wardrobe's view of `_current` — surfaces an in-flight job as a
   /// placeholder tile in the grid so the user sees "your new look is

@@ -15,7 +15,7 @@ import 'package:flutter/material.dart';
 ///
 ///   * If MainShell's [delegatedTransition] DIFFERS from the route pushed on
 ///     top of it, the framework sets `receivedTransition` and drives the
-///     parallax via the theme's `SnapshotPageTransitionsBuilder._underneathParallax`
+///     parallax via the theme's `ParallaxPageTransitionsBuilder._underneathParallax`
 ///     (raw-linear finger tracking during a back-gesture, `linearToEaseOut`
 ///     for programmatic transitions). This is the tightly-linked parallax
 ///     to keep.

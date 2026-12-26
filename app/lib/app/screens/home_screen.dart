@@ -17,20 +17,11 @@ import 'try_on_selfie_screen.dart';
 import 'home/invite_cards.dart';
 import 'home/looks_and_products.dart';
 
-/// Home — Option A "Daily Look as Hero" layout.
+/// Home. A greeting, today's look in the middle of the page, and below it the
+/// last looks the user made and products to go with them. Today's look changes
+/// every day, so there is a reason to come back without a streak to keep.
 ///
-///   1. [_Header]           — Lumi mascot + "Hello / name" greeting.
-///   2. [_BigHeadline]      — brand line above the daily content.
-///   3. [TodaysLookCard]   — hero. Auto-rotating daily edit; the
-///                            stickiness mechanism without streak guilt.
-///   4. [_WardrobeSection]  — saved daily looks (empty state for now;
-///                            persistence lands when backend wires up).
-///   5. [_PastResultsSection] — quiz result history, demoted under the
-///                            wardrobe so the daily content is the
-///                            primary visual focus.
-///
-/// First-run (no persona yet) replaces today's look with a single CTA
-/// to start the quiz.
+/// Before the quiz, a button that starts it takes the place of today's look.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 

@@ -84,21 +84,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String paywallDisclaimerYearly(String price) {
-    return '$price billed yearly · cancel anytime';
-  }
-
-  @override
-  String paywallDisclaimerMonthly(String price) {
-    return '$price billed monthly · cancel anytime';
-  }
-
-  @override
-  String paywallDisclaimerWeekly(String price) {
-    return '$price billed weekly · cancel anytime';
-  }
-
-  @override
   String get paywallLoadError =>
       'Couldn\'t load subscription options. Check your connection and try again.';
 
@@ -154,13 +139,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get selfieTitleLine2 => 'I\'ll paint you.';
-
-  @override
-  String get selfieErrorNoCamera => 'No camera available on this device.';
-
-  @override
-  String get selfieErrorCameraUnavailable =>
-      'Camera unavailable. Check permissions in Settings.';
 
   @override
   String get selfieErrorCaptureFailed => 'Capture failed. Try again.';
@@ -421,11 +399,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Unlock more now, or adjust your plan';
 
   @override
-  String creditPackUnit(int count) {
-    return '$count more';
-  }
-
-  @override
   String get creditPackUnitLabel => 'looks';
 
   @override
@@ -434,15 +407,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get creditPackBestValue => 'Best value';
-
-  @override
   String creditPackSaveBadge(int percent) {
     return 'SAVE $percent%';
   }
-
-  @override
-  String get creditPackAdjustPlan => 'Adjust plan';
 
   @override
   String creditPackPurchaseSuccess(int count) {
@@ -569,16 +536,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonCancel => 'Cancel';
 
   @override
-  String get legalLoadError =>
-      'Couldn\'t load the document. Pull down to retry.';
-
-  @override
-  String get selfiePickerCamera => 'Take a photo';
-
-  @override
-  String get selfiePickerLibrary => 'Choose from library';
-
-  @override
   String get aiConsentTitle => 'AI Processing Notice';
 
   @override
@@ -631,10 +588,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get resultLibraryNotReady =>
-      'Look library isn\'t ready. Pull to refresh or restart.';
-
-  @override
   String get resultYourPersonaEyebrow => 'YOUR PERSONA';
 
   @override
@@ -645,9 +598,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resultCtaMaybeLater => 'Maybe later';
-
-  @override
-  String get resultCtaGetFullLook => 'Get your full look';
 
   @override
   String get anatomyBrows => 'Brows';

@@ -68,7 +68,6 @@ class SubscriptionManager extends ChangeNotifier {
   /// browser demo. Nothing can be bought, so screens say that instead of
   /// blaming the connection.
   bool get isAvailable => _apiKeyForPlatform().isNotEmpty;
-  CustomerInfo? get customerInfo => _customerInfo;
   Offerings? get offerings => _offerings;
 
   /// V1.0.1 PAYG: the dedicated `credit_packs` Offering containing the

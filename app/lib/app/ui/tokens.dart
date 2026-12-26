@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
-import '../../styles/style_spec.dart';
-import '../../styles/specs.dart';
-import 'snapshot_page_transitions.dart';
 
-/// The single active visual spec. Everything in lib/app/ resolves tokens
-/// through this — swap here if a new APRICOT GLOW variant supersedes F2.
-const StyleSpec brand = styleF7;
+import 'brand.dart';
+import 'page_transitions.dart';
+
+export 'brand.dart';
 
 class AppRadius {
   static const double sm = 12;
@@ -247,11 +245,11 @@ class AppText {
 
 ThemeData buildBrandTheme() {
   final base = ThemeData(
-    brightness: brand.brightness,
+    brightness: Brightness.light,
     scaffoldBackgroundColor: Colors.transparent,
     colorScheme: ColorScheme.fromSeed(
       seedColor: brand.accent,
-      brightness: brand.brightness,
+      brightness: Brightness.light,
       primary: brand.accent,
       surface: brand.card,
     ),
@@ -295,15 +293,13 @@ ThemeData buildBrandTheme() {
     )),
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
-    // Snapshot every page during its slide so the per-frame blur/gradient cost
-    // collapses to a bitmap blit — app-wide swipe-back jank fix. See
-    // [SnapshotPageTransitionsBuilder]. iPhone-only target, so iOS is the live
-    // path; the others keep the same builder for parity in tooling/tests.
+    // iPhone-only target, so iOS is the live path; the others keep the same
+    // builder for parity in tooling/tests.
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {
-        TargetPlatform.iOS: SnapshotPageTransitionsBuilder(),
-        TargetPlatform.macOS: SnapshotPageTransitionsBuilder(),
-        TargetPlatform.android: SnapshotPageTransitionsBuilder(),
+        TargetPlatform.iOS: ParallaxPageTransitionsBuilder(),
+        TargetPlatform.macOS: ParallaxPageTransitionsBuilder(),
+        TargetPlatform.android: ParallaxPageTransitionsBuilder(),
       },
     ),
   );

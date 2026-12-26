@@ -236,24 +236,6 @@ abstract class AppLocalizations {
   /// **'Continue with {planName}'**
   String paywallContinueWithPlan(String planName);
 
-  /// Centered disclaimer below the Continue button when yearly is the selected tier.
-  ///
-  /// In en, this message translates to:
-  /// **'{price} billed yearly · cancel anytime'**
-  String paywallDisclaimerYearly(String price);
-
-  /// Centered disclaimer below the Continue button when monthly is the selected tier.
-  ///
-  /// In en, this message translates to:
-  /// **'{price} billed monthly · cancel anytime'**
-  String paywallDisclaimerMonthly(String price);
-
-  /// Centered disclaimer below the Continue button when weekly is the selected tier.
-  ///
-  /// In en, this message translates to:
-  /// **'{price} billed weekly · cancel anytime'**
-  String paywallDisclaimerWeekly(String price);
-
   /// Shown in place of the tier list when RevenueCat fails to return offerings (timeout or error).
   ///
   /// In en, this message translates to:
@@ -355,18 +337,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I\'ll paint you.'**
   String get selfieTitleLine2;
-
-  /// Shown when the device exposes no usable camera at all (rare on phones, common on some simulators).
-  ///
-  /// In en, this message translates to:
-  /// **'No camera available on this device.'**
-  String get selfieErrorNoCamera;
-
-  /// Shown when camera initialization throws (denied permission, simulator failure, etc). Shared between onboarding_selfie and try_on screens — harmonized 2026-05-12 to drop the 'and tap Retake' phrasing since try_on has no Retake button at this state.
-  ///
-  /// In en, this message translates to:
-  /// **'Camera unavailable. Check permissions in Settings.'**
-  String get selfieErrorCameraUnavailable;
 
   /// Shown when CameraController.takePicture() throws.
   ///
@@ -824,12 +794,6 @@ abstract class AppLocalizations {
   /// **'Unlock more now, or adjust your plan'**
   String get creditPackSubtitlePeriodCap;
 
-  /// DEPRECATED V1.0.1 (still in ARB for backward-compat). Replaced by creditPackUnitLabel + the tile's big number rendering. Kept defined so older client builds don't crash on missing key.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} more'**
-  String creditPackUnit(int count);
-
   /// V1.0.1 PAYG floating window tile label rendered BELOW the big credit count number. The number itself (5/20/50) is in the tile's hero text; this is just the unit word. Keep short — 'looks' or 'tries' style. NOTE: the ES value 'looks' is DELIBERATE, not untranslated — 'look(s)' is the standard Spanish beauty-industry loanword and app_es.arb uses it consistently elsewhere (audited 2026-07-09).
   ///
   /// In en, this message translates to:
@@ -842,23 +806,11 @@ abstract class AppLocalizations {
   /// **'Continue with {count} looks'**
   String creditPackContinueWith(int count);
 
-  /// DEPRECATED 2026-05-15. Replaced by creditPackSaveBadge (math-derived SAVE X%, matches paywallSaveBadge pattern). Kept in ARB for backward-compat — Apple sometimes flags subjective 'Best value' language, factual 'SAVE X%' is safer.
-  ///
-  /// In en, this message translates to:
-  /// **'Best value'**
-  String get creditPackBestValue;
-
   /// V1.0.1 PAYG pill badge on the recommended (Large) credit pack tile. Mirrors paywallSaveBadge pattern. Percent computed from per-look pricing (Large $0.20/look vs Small $0.40/look = 50% off per look). Currently hardcoded to 50 in CreditPackFloatingWindow.recommendedSavingsPercent; update there if prices change. Client-side only — Apple display name should remain neutral.
   ///
   /// In en, this message translates to:
   /// **'SAVE {percent}%'**
   String creditPackSaveBadge(int percent);
-
-  /// V1.0.1 PAYG floating window secondary link at bottom. Routes to PaywallScreen with upgrade-ladder restriction so the user can upgrade their subscription tier instead of buying credits.
-  ///
-  /// In en, this message translates to:
-  /// **'Adjust plan'**
-  String get creditPackAdjustPlan;
 
   /// Success capsule shown after a successful credit pack purchase. count is the number granted (5, 20, 50).
   ///
@@ -1070,24 +1022,6 @@ abstract class AppLocalizations {
   /// **'Cancel'**
   String get commonCancel;
 
-  /// Shown on the legal screen (Terms of Service / Privacy Policy) when reading the asset file throws.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t load the document. Pull down to retry.'**
-  String get legalLoadError;
-
-  /// First option in the selfie source picker bottom sheet — opens the camera.
-  ///
-  /// In en, this message translates to:
-  /// **'Take a photo'**
-  String get selfiePickerCamera;
-
-  /// Second option in the selfie source picker bottom sheet — opens the photo library.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose from library'**
-  String get selfiePickerLibrary;
-
   /// Title of the one-time-per-session consent dialog shown before a selfie is sent to Gemini. Required by Apple Guideline 5.1.2(i).
   ///
   /// In en, this message translates to:
@@ -1184,12 +1118,6 @@ abstract class AppLocalizations {
   /// **'Question {current} of {total}'**
   String quizProgressLabel(int current, int total);
 
-  /// Snackbar shown when LookBundleScope has no template for the user's archetype at the moment they tap the result CTA. Fires from two paths (_openLook + _pushFullLook) — same copy both times.
-  ///
-  /// In en, this message translates to:
-  /// **'Look library isn\'t ready. Pull to refresh or restart.'**
-  String get resultLibraryNotReady;
-
   /// All-caps eyebrow label above the persona name on the Hero card. Use existing all-caps tradition in the target locale where appropriate.
   ///
   /// In en, this message translates to:
@@ -1213,12 +1141,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Maybe later'**
   String get resultCtaMaybeLater;
-
-  /// Primary CTA on the result screen when viewing a past result from history (isFreshResult=false). Reuses the stored selfie and jumps to FullLookScreen.
-  ///
-  /// In en, this message translates to:
-  /// **'Get your full look'**
-  String get resultCtaGetFullLook;
 
   /// Locale-aware display label for the 'Brows' anatomy area. Used by localizedAnatomyLabel() helper in full_look/labels.dart. Internal anchor keys / DB palette[].name / application_steps[].label all stay English ('Brows') as the canonical lookup key; this string is only for render-time display.
   ///

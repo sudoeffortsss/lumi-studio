@@ -42,7 +42,7 @@ class _QuizScreenState extends State<QuizScreen> {
       ResultsScope.of(context).add(result);
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => ResultScreen(result: result, isFreshResult: true),
+          builder: (_) => ResultScreen(result: result),
         ),
       );
     } else {
@@ -214,7 +214,7 @@ class _QuizScreenState extends State<QuizScreen> {
           ResultsScope.of(context).add(result);
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(
-              builder: (_) => ResultScreen(result: result, isFreshResult: true),
+              builder: (_) => ResultScreen(result: result),
             ),
           );
         },

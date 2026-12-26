@@ -35,11 +35,6 @@ import 'tokens.dart';
 /// 3 consumable IAP products, RevenueCat won't surface a `credit_packs`
 /// Offering and the window can't render. In that case [show] gracefully
 /// falls back to the legacy snackbar / upgrade-ladder paywall flow.
-///
-/// **Mock mode for ASC screenshots:** [showMock] renders the dialog
-/// with hardcoded stub data (no RC dependency, no real purchase). The
-/// dev-only entry in Profile → Settings → "Preview PAYG window" opens
-/// it. Identical visual treatment to the real dialog.
 class CreditPackFloatingWindow {
   CreditPackFloatingWindow._();
 
@@ -76,14 +71,6 @@ class CreditPackFloatingWindow {
   /// Hardcoded because V1.0.1 prices are locked. If prices change,
   /// recompute here and update CREDIT_PACK_PRODUCTS table at top.
   static const int recommendedSavingsPercent = 50;
-
-  /// Mock prices used for ASC screenshot preview. Must match ASC
-  /// tier prices ($1.99, $4.99, $9.99).
-  static const Map<String, String> _mockPriceStrings = {
-    'tm_credits_5_199': '\$1.99',
-    'tm_credits_20_499': '\$4.99',
-    'tm_credits_50_999': '\$9.99',
-  };
 
   /// Open the window. Returns true once the user can go on with what they
   /// wanted to do: they bought a pack here, or subscribed on the paywall this
@@ -235,38 +222,6 @@ class CreditPackFloatingWindow {
     return PaywallScreen.show(context);
   }
 
-  /// **DevOnly — for ASC IAP review screenshots.** Renders the dialog
-  /// with hardcoded stub data. Tile taps update selection, Continue
-  /// tap is a no-op (mock mode).
-  static Future<void> showMock(
-    BuildContext context, {
-    EntitlementReason reason = EntitlementReason.dailyCapHit,
-  }) async {
-    final tiles = <_TileSpec>[
-      for (final productId in _orderedProductIds)
-        _TileSpec(
-          productId: productId,
-          priceString: _mockPriceStrings[productId] ?? '',
-          package: null,
-        ),
-    ];
-
-    // showMock is DevOnly (Profile → Preview PAYG window) and never
-    // triggers a real purchase, so we don't engage beginPurchaseFlow
-    // here — but barrierDismissible stays false for visual parity
-    // with the real dialog (the ASC review screenshot should reflect
-    // the actual modal behavior).
-    await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.42),
-      barrierDismissible: false,
-      builder: (ctx) => _CreditPackDialog(
-        reason: reason,
-        tiles: tiles,
-      ),
-    );
-  }
-
   /// Routes the "credit packs couldn't load" case (offering null/empty,
   /// or no package matched our product IDs). A PROACTIVE shopper hasn't
   /// hit any cap, so showing the cap-hit toast would be a lie — give them
@@ -348,21 +303,17 @@ class CreditPackFloatingWindow {
   }
 }
 
-/// Per-tile data shape. Decouples the dialog visual from RC Package
-/// so the same widget renders both real (Offering-driven) and mock
-/// (hardcoded) variants. `package == null` signals mock mode.
+/// One pack that can be bought.
 class _TileSpec {
   final String productId;
   final String priceString;
-  final Package? package;
+  final Package package;
 
   const _TileSpec({
     required this.productId,
     required this.priceString,
     required this.package,
   });
-
-  bool get isMock => package == null;
 }
 
 class _CreditPackDialog extends StatefulWidget {
@@ -442,12 +393,8 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
     final tile = _selectedTile;
     if (tile == null) return;
 
-    // Mock mode (Profile → Preview PAYG window, DevOnly): no-op so
-    // an ASC screenshot can be taken without triggering RC.
-    if (tile.isMock) return;
-
     final entitlement = EntitlementScope.of(context);
-    final package = tile.package!;
+    final package = tile.package;
 
     // Engage the atomic-purchase-flow lock NOW (2026-05-18 v2).
     // From this moment forward:

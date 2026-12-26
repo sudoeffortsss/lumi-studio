@@ -157,7 +157,7 @@ class _FeedbackSurveyScreenState extends State<FeedbackSurveyScreen> {
     }
     try {
       final result = await EntitlementScope.of(context)
-          .submitFeedbackDetailed(answers, _message);
+          .submitFeedback(answers, _message);
       if (!mounted) return;
       setState(() {
         _submitting = false;

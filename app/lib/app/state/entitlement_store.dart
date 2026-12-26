@@ -179,10 +179,8 @@ class EntitlementStore extends ChangeNotifier {
   int? _dailyGensRemaining;
   int? _periodGensRemaining;
   SubscriptionPeriod? _subscriptionPeriod;
-  // V1.0.1 PAYG state. credit_balance + can_buy_credits surface from
-  // /api/entitlement and the 402 detail body of /api/generate.
+  // From /api/entitlement and from a 402 of /api/generate.
   int _creditBalance = 0;
-  bool _canBuyCredits = false;
   // Feedback-survey signal. SERVER-DERIVED and must never be recomputed
   // client-side from [trialGensRemaining] — the backend owns the total
   // generation count and the one-time submitted flag, and any local arithmetic
@@ -396,15 +394,6 @@ class EntitlementStore extends ChangeNotifier {
     }
   }
 
-  /// Submit the feedback survey. Returns the bonus granted only; prefer
-  /// [submitFeedbackDetailed] when the caller needs to explain WHY nothing
-  /// was granted. Throws on network failure so the UI can offer retry.
-  Future<int> submitFeedback(
-    Map<String, dynamic> answers,
-    String? message,
-  ) async =>
-      (await submitFeedbackDetailed(answers, message)).grantedBonus;
-
   /// Submit the full feedback survey and keep the backend's verdict.
   ///
   /// The reward is one-time: the FIRST completed submission grants +10 free
@@ -416,7 +405,7 @@ class EntitlementStore extends ChangeNotifier {
   /// When the +10 lands, the fresh `trial_gens_remaining` is folded into
   /// [trialGensRemaining] here so the "X free left" capsule updates without a
   /// round-trip.
-  Future<FeedbackSubmitResult> submitFeedbackDetailed(
+  Future<FeedbackSubmitResult> submitFeedback(
     Map<String, dynamic> answers,
     String? message,
   ) async {
@@ -467,7 +456,6 @@ class EntitlementStore extends ChangeNotifier {
   bool _purchaseFlowActive = false;
 
   bool _loaded = false;
-  bool _refreshing = false;
 
   // Shared in-flight futures for coalescing concurrent callers.
   //
@@ -579,7 +567,7 @@ class EntitlementStore extends ChangeNotifier {
   /// `effective_cap`). Only an upward move clears the floor; equal or lower
   /// counts leave it exactly as-is, which is what keeps a cold restart from
   /// re-flashing an already-seen count. Called from every path that learns a
-  /// fresh remaining: [_doRefresh], [submitFeedbackDetailed],
+  /// fresh remaining: [_doRefresh], [submitFeedback],
   /// [recordBackendBlock].
   Future<void> _observeTrialRemaining(int? remaining) async {
     if (remaining == null) return;
@@ -613,18 +601,11 @@ class EntitlementStore extends ChangeNotifier {
     }
   }
   bool get isLoaded => _loaded;
-  bool get isRefreshing => _refreshing;
 
   /// V1.0.1 PAYG: cached `users.credit_balance` from the last
   /// /api/entitlement refresh. Drives "X credits remaining" UI hints
   /// and lets the floating window surface a balance after purchase.
   int get creditBalance => _creditBalance;
-
-  /// V1.0.1 PAYG: True when the most recent /api/generate 402 (or
-  /// /api/entitlement) said the user is a subscriber sitting at a
-  /// daily or period cap with zero credits — i.e. the perfect moment
-  /// to open the credit pack floating window.
-  bool get canBuyCredits => _canBuyCredits;
 
   /// V1.0.1 atomic-purchase-flow lock (2026-05-18). True while the
   /// PAYG floating window OR PaywallScreen is open and the user is
@@ -689,7 +670,6 @@ class EntitlementStore extends ChangeNotifier {
   }
 
   Future<void> _doRefresh() async {
-    _refreshing = true;
     try {
       final body = await _api.getJson('/api/entitlement');
       _allowed = body['allowed'] as bool? ?? false;
@@ -703,7 +683,6 @@ class EntitlementStore extends ChangeNotifier {
       // default to (0, false) which means "no credits, no buy option" —
       // the floating window won't open and we fall through to legacy.
       _creditBalance = body['credit_balance'] as int? ?? 0;
-      _canBuyCredits = body['can_buy_credits'] as bool? ?? false;
       // Feedback-survey signal — taken verbatim from the server. A backend
       // that predates it simply omits the key and we stay silent.
       _shouldPromptFeedback = body['should_prompt_feedback'] as bool? ?? false;
@@ -715,8 +694,6 @@ class EntitlementStore extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('EntitlementStore.refresh failed: $e');
-    } finally {
-      _refreshing = false;
     }
   }
 
@@ -856,7 +833,6 @@ class EntitlementStore extends ChangeNotifier {
     _periodGensRemaining =
         detail['period_gens_remaining'] as int? ?? _periodGensRemaining;
     _creditBalance = detail['credit_balance'] as int? ?? _creditBalance;
-    _canBuyCredits = detail['can_buy_credits'] as bool? ?? _canBuyCredits;
     final triesLeft = detail['trial_gens_remaining'] as int?;
     if (triesLeft != null) {
       _trialGensRemaining = triesLeft;
@@ -904,22 +880,12 @@ class EntitlementStore extends ChangeNotifier {
       return CreditPackPurchaseOutcome.serverProcessing;
     }
 
-    // The answer carries the authoritative new balance. Update local
-    // state IMMEDIATELY from the response so the dialog can pop fast
-    // (don't block on /api/entitlement round-trip). Also flip
-    // _canBuyCredits → false: user just bought, no longer needs the
-    // PAYG offer surface. Fire-and-forget the full refresh in the
-    // background to also sync subscription_period / cap remaining /
-    // other non-credit fields that don't gate window closing.
-    //
-    // Trimmed 2026-05-17: previous version awaited refresh()
-    // here, adding 200-500ms of perceived wait between Apple's "thank
-    // you" sheet and our dialog closing. Window now closes within ~50ms
-    // of backend POST returning success.
+    // The answer has the new balance, so the window can close at once. The
+    // rest comes with a refresh that nobody waits for. Waiting for it put 200
+    // to 500 ms between Apple's "thank you" and ours (2026-05-17).
     final serverBalance = added['credit_balance'] as int?;
     if (serverBalance != null) {
       _creditBalance = serverBalance;
-      _canBuyCredits = false;
       notifyListeners();
     }
     unawaited(refresh());

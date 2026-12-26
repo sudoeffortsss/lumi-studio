@@ -81,13 +81,10 @@ class TryOnSelfieScreen extends StatefulWidget {
   /// the user hits paywall/snackbar at tap time — they never see a
   /// flicker of the camera screen on the way to a dead end.
   ///
-  /// Synchronous read of the cached entitlement state — no network
-  /// round-trip, feels instant. Cached state is kept fresh by
-  /// `EntitlementStore.refresh()` firing after every successful
-  /// generation (wired in main.dart via
-  /// `GenerationsStore.onGenerationSuccess`), so the cached
-  /// `trial_generations_used` reflects backend reality the moment the
-  /// user navigates away from FullLookScreen back to Gallery/Home.
+  /// Refreshes the entitlement first, for 800 ms at most, and then goes by
+  /// what the store knows. That is kept fresh anyway: it refreshes after
+  /// every successful generation (wired in main.dart via
+  /// `GenerationsStore.onGenerationSuccess`).
   ///
   /// [_bailIfBlocked] inside the screen's initState provides
   /// defense-in-depth — it does an awaited refresh + recheck after

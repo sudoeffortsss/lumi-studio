@@ -86,24 +86,10 @@ class PaywallScreen extends StatefulWidget {
   /// Null means "no filter" (show all available tiers).
   final Set<SubscriptionPeriod>? restrictToTiers;
 
-  /// Render hardcoded V1 cards ($6.99/wk + $9.99/mo + $59.99/yr)
-  /// without consulting RevenueCat at all. Used to capture the
-  /// App Store Connect "Review Screenshot" before ASC products are
-  /// approved (chicken-and-egg: ASC product review needs a
-  /// screenshot, but the real paywall can't render without
-  /// approved products being fetched via RC).
-  ///
-  /// Only reachable in debug builds (via `DevOnly`-gated entry
-  /// points). Subscribe-button taps in mock mode are no-ops —
-  /// purchase flow is disabled because there's no real product to
-  /// buy.
-  final bool mockMode;
-
   const PaywallScreen({
     super.key,
     this.contextHeadline,
     this.restrictToTiers,
-    this.mockMode = false,
   });
 
   /// Convenience push helper — same MaterialPageRoute / fullscreenDialog
@@ -132,23 +118,6 @@ class PaywallScreen extends StatefulWidget {
     return EntitlementScope.of(context).isPro;
   }
 
-  /// Push the paywall in MOCK mode for App Store Connect review-
-  /// screenshot capture. Renders 3 hardcoded V1 cards without
-  /// touching RevenueCat. Subscribe-button taps are no-ops in this
-  /// mode (no real product to buy).
-  ///
-  /// Use ONLY from DevOnly-gated entry points. Tree-shaking ensures
-  /// any caller wrapped in [DevOnly] disappears in release builds,
-  /// so this screen can never be reached in production.
-  static Future<void> showMock(BuildContext context) async {
-    // Same fullscreenDialog drop as PaywallScreen.show — see comment there.
-    await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute(
-        builder: (_) => const PaywallScreen(mockMode: true),
-      ),
-    );
-  }
-
   @override
   State<PaywallScreen> createState() => _PaywallScreenState();
 }
@@ -167,13 +136,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.mockMode) {
-      // Mock mode (Profile → Preview Paywall, DevOnly): renders
-      // hardcoded V1 cards without touching RC. No round-trip,
-      // no loader.
-      _loadingOfferings = false;
-      return;
-    }
     // Deferred to post-frame because `_loadOfferings` calls
     // `SubscriptionScope.of(context)`, which walks the inherited
     // widget tree via `dependOnInheritedWidgetOfExactType` — Flutter
@@ -460,12 +422,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
       fontWeight: FontWeight.w700,
       height: 1.1,
     ).vf;
-    final restoreEnabled = !widget.mockMode && !_purchasing;
+    final restoreEnabled = !_purchasing;
 
     // Resolve the tier list & a tap handler that triggers purchase
-    // for whichever row is currently selected. Mock mode renders
-    // hardcoded V1 prices so the layout works for ASC review
-    // screenshots even before live RC products land.
+    // for whichever row is currently selected.
     final resolution = _resolveCards(context);
 
     // PopScope binds canPop to `!_purchasing` (2026-05-18 v2).
@@ -574,8 +534,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
                       // tier card's "Billed … · cancel anytime" copy, so
                       // the 3.1.2 price/term disclosure still lives on the
                       // cards + the Terms link. Reuses the exact _TopBarLink
-                      // style — no new tones or materials. Hidden in mock
-                      // mode / mid-purchase, same gating as Restore.
+                      // style — no new tones or materials. Hidden
+                      // mid-purchase, same gating as Restore.
                       if (restoreEnabled) ...[
                         const SizedBox(height: AppSpace.sm),
                         Center(
@@ -598,53 +558,19 @@ class _PaywallScreenState extends State<PaywallScreen> {
     );  // PopScope closing — wraps Scaffold above
   }
 
-  /// Build the tier-card list for the current state. Mock mode
-  /// (Profile → Preview Paywall, DevOnly) returns hardcoded V1 prices;
-  /// every other path uses the real RC offerings. When RC returned
-  /// nothing usable, this returns an empty map — the build branch
-  /// above gates that case with the error state, so _TierStack only
-  /// ever receives a populated map in non-mock mode.
+  /// Build the tier-card list from the RevenueCat offerings. When RC returned
+  /// nothing usable, this returns an empty map — the build branch above gates
+  /// that case with the error state, so _TierStack only ever receives a
+  /// populated map.
   ///
   /// Takes [context] so localized strings (plan name, cadence suffix,
   /// billed-copy disclosure, save badge) can be resolved here at
   /// construction time, rather than threading AppLocalizations down
   /// through every _PlanCardData consumer widget.
   Map<SubscriptionPeriod, _PlanCardData> _resolveCards(BuildContext context) {
-    if (widget.mockMode) {
-      return _mockCards(context);
-    }
     final offerings = _offerings;
     if (offerings == null) return const {};
     return _resolveFromOfferings(context, offerings);
-  }
-
-  Map<SubscriptionPeriod, _PlanCardData> _mockCards(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    // Mock prices stay USD-hardcoded — these cards exist only for the
-    // ASC review-screenshot capture path (DevOnly-gated). Real prices
-    // come from RC's storeProduct.priceString which is locale-aware.
-    return {
-      SubscriptionPeriod.yearly: _PlanCardData(
-        name: l10n.paywallPlanAnnual,
-        price: r'$59.99',
-        cadenceSuffix: l10n.paywallCadenceSuffixYearly,
-        billedCopy: l10n.paywallMonthlyEquiv(r'$5.00'),
-        saveBadge: l10n.paywallSaveBadge(50),
-        isFeatured: true,
-      ),
-      SubscriptionPeriod.monthly: _PlanCardData(
-        name: l10n.paywallPlanMonthly,
-        price: r'$9.99',
-        cadenceSuffix: l10n.paywallCadenceSuffixMonthly,
-        billedCopy: l10n.paywallBilledMonthly,
-      ),
-      SubscriptionPeriod.weekly: _PlanCardData(
-        name: l10n.paywallPlanWeekly,
-        price: r'$6.99',
-        cadenceSuffix: l10n.paywallCadenceSuffixWeekly,
-        billedCopy: l10n.paywallBilledWeekly,
-      ),
-    };
   }
 
   Map<SubscriptionPeriod, _PlanCardData> _resolveFromOfferings(
@@ -797,8 +723,7 @@ class _QueenMascotHero extends StatelessWidget {
 class _TopBar extends StatelessWidget {
   final VoidCallback onClose;
 
-  /// Null when restore should be disabled (mock mode, in-flight
-  /// purchase). The link is hidden entirely when null.
+  /// Null while a purchase is running. The link is hidden then.
   final VoidCallback? onRestore;
 
   const _TopBar({required this.onClose, required this.onRestore});
@@ -904,9 +829,8 @@ class _TopBarSep extends StatelessWidget {
 }
 
 // ────────────────────────────────────────────────────────────────────
-// Plan card data — common shape between RC-package mode and mock mode.
-// Kept here so _TierStack + _TierRow don't depend on RC SDK
-// types directly (lets mock mode reuse the exact same render path).
+// Plan card data. Kept here so _TierStack + _TierRow don't depend on RC
+// SDK types directly.
 // ────────────────────────────────────────────────────────────────────
 
 @immutable
@@ -933,8 +857,7 @@ class _PlanCardData {
   /// + slight contrast lift in the card chrome.
   final bool isFeatured;
 
-  /// Tap handler for the in-card Subscribe button. Null = disabled
-  /// (mock mode, or purchase in progress).
+  /// Tap handler for the in-card Subscribe button. Null = disabled.
   final VoidCallback? onSubscribe;
 
   const _PlanCardData({
@@ -1163,8 +1086,7 @@ class _TierRow extends StatelessWidget {
 // ────────────────────────────────────────────────────────────────────
 // Continue button — single primary CTA at the bottom of the screen.
 // Reads the current selection from _TierStack and triggers the
-// purchase flow for the matching package. Disabled in mock mode and
-// during in-flight purchases.
+// purchase flow for the matching package. Shows a spinner while one runs.
 // ────────────────────────────────────────────────────────────────────
 
 class _ContinueButton extends StatelessWidget {
@@ -1188,7 +1110,7 @@ class _ContinueButton extends StatelessWidget {
         ? l10n.paywallContinueButton
         : l10n.paywallContinueWithPlan(card.name);
     // onPressed is the card's own purchase callback, set by
-    // _resolveFromOfferings. Null in mock mode, which disables the button.
+    // _resolveFromOfferings.
     return PillButton(
       label: label,
       onPressed: card?.onSubscribe,

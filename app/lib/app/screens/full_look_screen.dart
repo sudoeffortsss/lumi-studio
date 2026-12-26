@@ -613,16 +613,10 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-bleed photo stack. Both AFTER and BEFORE stay mounted
-        // simultaneously — the BEFORE layer just sits invisible until
-        // the user taps Compare, then flips visible via Visibility.
-        // We do NOT swap the Positioned child between two different
-        // widgets the way the v1 implementation did: that rebuilt the
-        // swapping the photo widget on every Compare toggle re-fired
-        // loading and flashed the V1 model PNG fallback for a frame
-        // before the cached signed URL re-decoded. Keeping both images
-        // mounted means the stream listeners never drop
-        // → no reload, no flash, instant click-comparison.
+        // Both photos stay mounted, and Compare only makes the BEFORE one
+        // visible. An earlier version put one or the other in this place, so
+        // each toggle built it anew, loaded it again, and showed the model's
+        // photo for a frame.
         Positioned.fill(
           child: Stack(
             fit: StackFit.expand,
@@ -846,9 +840,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 }
 
-/// Floating "BEFORE" pill shown over the photo while peeking.
-/// Cream pill with brand.accent text — quiet, editorial, doesn't
-/// compete with the photo.
 /// Shown on a look that can be opened but not tried on. Says why, and takes
 /// the user to the first look that can be. Sits on the photo, just above the
 /// resting position of the bottom sheet.

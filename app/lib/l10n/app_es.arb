@@ -26,9 +26,6 @@
   "paywallSaveBadge": "AHORRA {percent}%",
   "paywallContinueButton": "Continuar",
   "paywallContinueWithPlan": "Continuar con {planName}",
-  "paywallDisclaimerYearly": "{price} facturado anualmente · cancela cuando quieras",
-  "paywallDisclaimerMonthly": "{price} facturado mensualmente · cancela cuando quieras",
-  "paywallDisclaimerWeekly": "{price} facturado semanalmente · cancela cuando quieras",
 
   "paywallLoadError": "No se pudieron cargar las opciones de suscripción. Revisa tu conexión e inténtalo de nuevo.",
   "purchasesOff": "Las compras están desactivadas en esta demo.",
@@ -49,8 +46,6 @@
 
   "selfieTitleLine1": "Ahora sonríe,",
   "selfieTitleLine2": "te voy a pintar.",
-  "selfieErrorNoCamera": "No hay cámara disponible en este dispositivo.",
-  "selfieErrorCameraUnavailable": "Cámara no disponible. Revisa los permisos en Ajustes.",
   "selfieErrorCaptureFailed": "No se pudo capturar. Inténtalo de nuevo.",
   "selfieCameraOffHint": "La cámara está desactivada. Actívala en Ajustes, o elige una foto de tu álbum abajo.",
   "selfieErrorPhotoAccessDenied": "Acceso a fotos denegado. Revisa Ajustes.",
@@ -61,12 +56,10 @@
   "selfieErrorLibraryNotReady": "La galería de looks aún no está lista. Inténtalo de nuevo desde la Galería.",
 
   "quizProgressLabel": "Pregunta {current} de {total}",
-  "resultLibraryNotReady": "La galería de looks no está lista. Desliza para refrescar o reinicia.",
   "resultYourPersonaEyebrow": "TU PERSONA",
   "resultAboutYouEyebrow": "SOBRE TI",
   "resultCtaTryLookOnMe": "Pruébame este look",
   "resultCtaMaybeLater": "Tal vez después",
-  "resultCtaGetFullLook": "Ver tu look completo",
 
   "homeGreeting": "Hola",
   "homeNameFallback": "guapa",
@@ -143,12 +136,9 @@
   "creditPackStoreSubtitle": "Añade más looks cuando quieras. Sin suscripción.",
   "creditPackLoadError": "No se pudieron cargar los paquetes de créditos. Revisa tu conexión e inténtalo de nuevo.",
   "creditPackSubtitlePeriodCap": "Desbloquea más ahora, o ajusta tu plan",
-  "creditPackUnit": "{count} más",
   "creditPackUnitLabel": "looks",
   "creditPackContinueWith": "Continuar con {count} looks",
-  "creditPackBestValue": "Mejor valor",
   "creditPackSaveBadge": "AHORRA {percent}%",
-  "creditPackAdjustPlan": "Ajustar plan",
   "creditPackPurchaseSuccess": "{count} créditos añadidos",
   "creditPackPurchaseSuccessGeneric": "Créditos añadidos",
   "creditPackPurchaseError": "No se completó. Si Apple te cobró, tus créditos aparecerán solos.",
@@ -185,11 +175,6 @@
 
   "tryOnEyebrow": "Pruébatelo",
   "tryOnFreeTriesLeft": "{count, plural, =1{Te queda 1 prueba gratis, aprovéchala} other{Te quedan {count} pruebas gratis}}",
-
-  "legalLoadError": "No se pudo cargar el documento. Desliza hacia abajo para reintentar.",
-
-  "selfiePickerCamera": "Tomar foto",
-  "selfiePickerLibrary": "Elegir de la galería",
 
   "aiConsentTitle": "Aviso de Procesamiento con IA",
   "aiConsentBody1": "Para crear tu look de maquillaje virtual, Lumi envía tu foto a Google para procesarla con el modelo de IA Gemini.",
