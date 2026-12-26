@@ -184,7 +184,13 @@ class ProfileStore extends ChangeNotifier {
       _cachedAvatarPath = null;
     }
 
-    await refresh();
+    // On a network that never answers, the three tries take half a minute. For
+    // a known user the app opens after three seconds, and an answer that comes
+    // later still counts.
+    final news = refresh();
+    await (isOnboarded
+        ? news.timeout(const Duration(seconds: 3), onTimeout: () {})
+        : news);
     _loaded = true;
     notifyListeners();
   }

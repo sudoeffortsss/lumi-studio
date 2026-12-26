@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:beauty_persona/app/data/api_client.dart';
@@ -16,6 +17,13 @@ class _Server extends ApiClient {
       : throw const SocketException('no connection');
 }
 
+/// The connection is there, and nothing comes back.
+class _SilentServer extends _Server {
+  @override
+  Future<Map<String, dynamic>> getJson(String path) =>
+      Completer<Map<String, dynamic>>().future;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -29,6 +37,21 @@ void main() {
     expect(nextLaunch.isOnboarded, isTrue);
     expect(nextLaunch.profile.displayName, 'Ava');
     expect(nextLaunch.profile.hasSelfie, isTrue);
+  });
+
+  testWidgets('without an answer, a known user waits for three seconds',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await ProfileStore(api: _Server()).load();
+
+    final nextLaunch = ProfileStore(api: _SilentServer());
+    nextLaunch.load();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(nextLaunch.isLoaded, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    expect(nextLaunch.isLoaded, isTrue);
+    expect(nextLaunch.isOnboarded, isTrue);
   });
 
   test('without a connection, a new user stays a new user', () async {
