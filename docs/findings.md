@@ -8,7 +8,9 @@ Each cites the code or the commits it comes from.
 **F1 through F8** come out of building the product between April and July 2026,
 reconstructed from commit history, code comments and the fix attempts recorded against
 each defect. **F9 through F11** come from rebuilding this repository's checks on
-2026-09-15. **F12** comes from reading it all again before publishing it.
+2026-09-15. **F12**, and the parts of F6 and F7 dated December 2026, come from reading it all again
+before publishing it. The service had stopped by then, so none of those fixes ran in
+production.
 
 Two worth reading if you read only two:
 
@@ -60,7 +62,7 @@ have given themselves credits. It was that way from May 2026 until the service s
 **How it was confirmed.** By running the 26 migrations on a local Postgres and acting as a user.
 Granting 50 credits worked, with or without signing in. So did setting the balance to 9999.
 
-**What changed.** `20261225000001_credits_backend_only.sql` closes the functions to everyone but the
+**What changed,** after the service had stopped. `20261225000001_credits_backend_only.sql` closes the functions to everyone but the
 service role and drops the policy. In the same local run none of those calls changes anything any
 more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again.
 
@@ -248,7 +250,7 @@ it does:
 `(user_id, client_request_id)`. The lookup took no lock, and the key was written on the row only
 after the generation had returned.
 
-**What changed in December.** Two copies that overlapped both found no row. Run side by side in a
+**What changed in December,** after the service had stopped. Two copies that overlapped both found no row. Run side by side in a
 test, the June code called the model twice, made two looks and spent two tries. Now the first copy
 writes a row in `generation_requests` before it starts, and the second one waits and gets the same
 look (`api/services/generation_requests.py`). If the first copy fails, the second takes over. If its
