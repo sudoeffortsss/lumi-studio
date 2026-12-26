@@ -205,6 +205,15 @@ def test_a_grant_the_database_refused_is_not_called_added(client, db, revenuecat
     assert balance(client) == 20
 
 
+def test_a_purchase_without_the_stores_id_is_not_called_added(client, db, revenuecat):
+    """It became the id "None", so the first one was added and every later one was not."""
+    revenuecat.buy(None)
+    assert report(client) == (202, "pending", 0)
+    revenuecat.buy("tx-2")
+    assert balance(client) == 20
+    assert [row["rc_transaction_id"] for row in db.tables["credit_pack_purchases"]] == ["tx-2"]
+
+
 def test_somebody_elses_purchase_adds_nothing(client, db, revenuecat):
     revenuecat.buy("theirs", user=OTHER_USER)
     assert report(client) == (202, "pending", 0)

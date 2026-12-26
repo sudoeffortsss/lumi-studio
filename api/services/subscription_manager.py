@@ -549,8 +549,10 @@ class SubscriptionManager:
             print(f"🔥 [Credits] user={user_id} RevenueCat's answer cannot be used: {type(e).__name__}: {e}")
             return False
         print(f"[Credits] user={user_id} RevenueCat has {len(packs)} credit pack(s)")
+        # Without the App Store's id, two purchases could not be told apart.
         added = [
-            credit_manager.grant_credits(
+            bool(pack.transaction_id)
+            and credit_manager.grant_credits(
                 user_id=user_id,
                 product_id=pack.product_id,
                 rc_transaction_id=pack.transaction_id,
@@ -581,7 +583,7 @@ class SubscriptionManager:
                     packs.append(
                         BoughtPack(
                             product,
-                            str(item["store_purchase_identifier"]),
+                            str(item["store_purchase_identifier"] or ""),
                             datetime.fromtimestamp(item["purchased_at"] / 1000, timezone.utc),
                         )
                     )
