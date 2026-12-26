@@ -151,6 +151,21 @@ def test_a_free_look_that_failed_is_free_for_the_next_one(client, user, model, m
     assert (spent, user["daily_generations"]) == ([], 10)
 
 
+def test_a_credit_taken_without_an_answer_pays_for_the_look(user, monkeypatch):
+    class Lost:
+        def rpc(self, *question):
+            return self
+
+        def execute(self):
+            user["credit_balance"] -= 1
+            raise ConnectionError("no answer")
+
+    monkeypatch.setattr(credit_manager, "_db", Lost)
+    user.update(trial_generations_used=2, credit_balance=3)
+    entitlement_manager.record_generation(TEST_USER_ID)
+    assert (user["credit_balance"], user["trial_generations_used"]) == (2, 2)
+
+
 def test_without_a_plan_credits_and_tries_add_up(user):
     user.update(trial_generations_used=CAP - 1, credit_balance=1)
     allowed = [entitlement_manager.can_generate(TEST_USER_ID, n).allowed for n in range(3)]

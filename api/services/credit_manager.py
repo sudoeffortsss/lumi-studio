@@ -192,8 +192,8 @@ def consume_credit(user_id: str, count: int = 1) -> bool:
     """Atomic CAS decrement via the consume_user_credit Postgres
     function.
 
-    Returns True iff balance was >= count AND decrement succeeded.
-    False if balance was insufficient OR the DB call errored.
+    False means that the database said no, because the balance is lower.
+    Without an answer the credit may be gone, so that counts as taken.
 
     The caller (record_generation) then leaves the free counters alone,
     or the look would be paid twice.
@@ -205,8 +205,8 @@ def consume_credit(user_id: str, count: int = 1) -> bool:
         ).execute()
         return bool(resp.data)
     except Exception as e:
-        print(f"CreditManager.consume_credit failed user={user_id}: {e}")
-        return False
+        print(f"CreditManager.consume_credit no answer user={user_id}: {e}")
+        return True
 
 
 def get_balance(user_id: str) -> int:
