@@ -3,10 +3,10 @@
 The app reports a purchase. The endpoint used to add the credits on the app's word when
 RevenueCat had not listed the purchase yet, so an invented one paid out
 (docs/findings.md F12). These tests run the real route, sync and credit code against an
-in-memory database and a stand-in for RevenueCat, once for a key that works with
-version 1 of its API and once for one that works with version 2.
+in-memory database and a stand-in for RevenueCat.
 """
 
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -49,10 +49,10 @@ class Database(MemoryDB):
 
 
 class RevenueCat:
-    """Both versions of the API. The answers have the fields its documentation gives."""
+    """Version 2 of the API, with the fields its documentation gives and one purchase on
+    each page. Questions to version 1 are refused, as they were with the real key."""
 
-    def __init__(self, key_works_with):
-        self.key_works_with = key_works_with
+    def __init__(self):
         self.bought, self.asked = [], []
         self.subscribed = self.is_down = False
 
@@ -65,23 +65,14 @@ class RevenueCat:
         self.asked.append(path)
         if self.is_down:
             raise subscription_manager.requests.ConnectionError("no answer")
-        if not path.startswith(f"/{self.key_works_with}/"):
+        if path.startswith("/v1/"):
             return self.answer(403, {"message": "this key is for the other version"})
         mine = [b for b in self.bought if f"/{b[0]}" in path]
-        if path.startswith("/v1/subscribers/"):
-            pro = {"pro": {"expires_date": "2099-01-01T00:00:00Z"}} if self.subscribed else {}
-            return self.answer(200, {"subscriber": {"entitlements": pro, "non_subscriptions": {PACK: [
-                {
-                    "id": f"rc-{transaction}",
-                    "store_transaction_id": transaction,
-                    "purchase_date": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "is_sandbox": False,
-                    "store": "app_store",
-                }
-                for _, transaction, at, _ in mine
-            ]}}})
         if "/purchases" in path:
-            return self.answer(200, {"object": "list", "next_page": None, "items": [
+            first, _, seen = path.partition("&starting_after=")
+            more = [f"{first}&starting_after={n}" for n in range(1, len(mine))]
+            page = int(seen or 0)
+            return self.answer(200, {"object": "list", "next_page": (more[page:] or [None])[0], "items": [
                 {
                     "id": f"purch-{transaction}",
                     "product_id": "prod-1",
@@ -90,7 +81,7 @@ class RevenueCat:
                     "status": status,
                     "environment": "production",
                 }
-                for _, transaction, at, status in mine
+                for _, transaction, at, status in mine[page : page + 1]
             ]})
         if path.endswith("/products/prod-1"):
             return self.answer(200, {"id": "prod-1", "store_identifier": PACK})
@@ -122,15 +113,13 @@ def db(monkeypatch):
     return database
 
 
-@pytest.fixture(params=["v1", "v2"])
-def revenuecat(request, monkeypatch):
-    stand_in = RevenueCat(key_works_with=request.param)
+@pytest.fixture
+def revenuecat(monkeypatch):
+    stand_in = RevenueCat()
     monkeypatch.setattr(subscription_manager.requests, "get", stand_in.get)
     monkeypatch.setattr(subscription_manager.settings, "REVENUECAT_SECRET_KEY", "test-key")
     monkeypatch.setattr(subscription_manager.settings, "REVENUECAT_PROJECT_ID", "test-project")
-    manager = subscription_manager.subscription_manager
-    monkeypatch.setattr(manager, "_v1_refused", False)
-    monkeypatch.setattr(manager, "_store_products", {})
+    monkeypatch.setattr(subscription_manager.subscription_manager, "_store_products", {})
     return stand_in
 
 
@@ -160,6 +149,7 @@ def test_a_real_purchase_is_added_once(client, db, revenuecat):
     assert report(client) == (200, "added", 20)
     assert report(client) == (200, "added", 20)
     assert balance(client) == 20
+    assert [row["rc_transaction_id"] for row in db.tables["credit_pack_purchases"]] == ["tx-1"]
 
 
 def test_a_late_purchase_arrives_on_a_later_read(client, db, revenuecat):
@@ -189,6 +179,21 @@ def test_nothing_is_lost_while_revenuecat_is_down(client, db, revenuecat):
     assert balance(client) == 20
 
 
+def test_an_answer_with_other_field_names_does_not_look_like_no_answer(
+    client, db, revenuecat, monkeypatch, capsys
+):
+    revenuecat.buy("apple-1")
+
+    def renamed(*args, **kwargs):
+        answer = revenuecat.get(*args, **kwargs)
+        body = json.loads(json.dumps(answer.json()).replace('"store_', '"shop_'))
+        return SimpleNamespace(**{**vars(answer), "json": lambda: body})
+
+    monkeypatch.setattr(subscription_manager.requests, "get", renamed)
+    assert report(client) == (202, "pending", 0)
+    assert "RevenueCat's answer cannot be used" in capsys.readouterr().out
+
+
 def test_a_grant_the_database_refused_is_not_called_added(client, db, revenuecat):
     revenuecat.buy("tx-1")
     db.refuses_grants = True
@@ -202,23 +207,12 @@ def test_somebody_elses_purchase_adds_nothing(client, db, revenuecat):
     assert report(client) == (202, "pending", 0)
 
 
-def test_a_new_key_for_the_other_version_adds_nothing_twice(client, db, revenuecat, monkeypatch):
-    revenuecat.buy("tx-1")
-    client.post("/api/subscription/sync")
-    revenuecat.key_works_with = "v2" if revenuecat.key_works_with == "v1" else "v1"
-    monkeypatch.setattr(subscription_manager.subscription_manager, "_v1_refused", False)
-    client.post("/api/subscription/sync")
-    assert balance(client) == 20
-    assert {path[:4] for path in revenuecat.asked} == {"/v1/", "/v2/"}
-
-
 def test_what_the_old_ids_already_paid_for_is_not_added_again(client, db, revenuecat):
     revenuecat.buy("tx-0", datetime(2026, 7, 8, tzinfo=timezone.utc))
     client.post("/api/subscription/sync")
     assert balance(client) == 0
 
 
-@pytest.mark.parametrize("revenuecat", ["v2"], indirect=True)  # only this one says it
 def test_a_refunded_purchase_adds_nothing(client, db, revenuecat):
     revenuecat.buy("tx-1", status="refunded")
     client.post("/api/subscription/sync")

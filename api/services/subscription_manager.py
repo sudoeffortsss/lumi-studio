@@ -523,17 +523,23 @@ class SubscriptionManager:
 
         Never raises. A pack that was not added stays out of the ledger, so
         the purchase stays unconfirmed and the next look tries again. Adding
-        one twice is not possible: the transaction id is unique there.
+        one twice is not possible: the transaction id is unique there. A refund
+        that comes later takes nothing back.
 
         Sandbox purchases count like any other. Apple's reviewers pay that way.
         """
-        if not settings.REVENUECAT_SECRET_KEY:
-            print(f"[Credits] user={user_id} missing REVENUECAT_SECRET_KEY")
+        if not (settings.REVENUECAT_SECRET_KEY and settings.REVENUECAT_PROJECT_ID):
+            print(f"[Credits] user={user_id} RevenueCat's key or project id is not set")
             return
         try:
             packs = self._bought_packs(user_id)
-        except (requests.RequestException, LookupError, TypeError, ValueError) as e:
+        except requests.RequestException as e:
             print(f"[Credits] user={user_id} no answer from RevenueCat: {type(e).__name__}: {e}")
+            return
+        except (LookupError, TypeError, ValueError) as e:
+            # The field names come from its documentation. If one is wrong, waiting does
+            # not help, so this must not read like the line above (F3).
+            print(f"🔥 [Credits] user={user_id} RevenueCat's answer cannot be used: {type(e).__name__}: {e}")
             return
         print(f"[Credits] user={user_id} RevenueCat has {len(packs)} credit pack(s)")
         for pack in packs:
@@ -545,35 +551,14 @@ class SubscriptionManager:
                     purchased_at=pack.bought_at,
                 )
 
-    # A key works with one version of RevenueCat's API and is refused by the other.
-    # It does not say which, so a refusal is remembered.
-    _v1_refused = False
     _store_products: dict[str, str] = {}
 
     def _bought_packs(self, user_id: str) -> list[BoughtPack]:
-        user = quote(user_id, safe="")
-        if not self._v1_refused:
-            answer = self._ask(f"/v1/subscribers/{user}")
-            if answer.status_code in (401, 403):
-                self._v1_refused = True
-            else:
-                answer.raise_for_status()
-                bought = answer.json()["subscriber"].get("non_subscriptions") or {}
-                return [
-                    BoughtPack(
-                        product,
-                        tx["store_transaction_id"],
-                        datetime.fromisoformat(tx["purchase_date"].replace("Z", "+00:00")),
-                    )
-                    for product, transactions in bought.items()
-                    if credit_manager.is_credit_pack_product(product)
-                    for tx in transactions
-                ]
-        if not settings.REVENUECAT_PROJECT_ID:
-            raise LookupError("REVENUECAT_PROJECT_ID is not set")
+        """Asks version 2 of RevenueCat's API. Version 1 refuses the key we have, and its
+        documentation does not say that a pack comes with the App Store's id."""
         packs = []
-        customer = f"/v2/projects/{settings.REVENUECAT_PROJECT_ID}/customers/{user}"
-        page = f"{customer}/purchases?limit=100"
+        user = quote(user_id, safe="")
+        page = f"/v2/projects/{settings.REVENUECAT_PROJECT_ID}/customers/{user}/purchases?limit=100"
         while page:
             answer = self._ask(page)
             if answer.status_code == 404:  # RevenueCat has not met this user yet
@@ -594,7 +579,7 @@ class SubscriptionManager:
         return packs
 
     def _store_product(self, product_id: str) -> str:
-        """V2 names a product by RevenueCat's id. This is the App Store's."""
+        """A purchase names its product by RevenueCat's id. This is the App Store's."""
         if product_id not in self._store_products:
             answer = self._ask(
                 f"/v2/projects/{settings.REVENUECAT_PROJECT_ID}/products/{product_id}"
