@@ -98,12 +98,12 @@ def grant_credits(
     purchased_at: Optional[datetime] = None,
     price_paid_local: Optional[str] = None,
     store: str = "app_store",
-) -> int:
+) -> bool:
     """Idempotent grant via the grant_user_credits Postgres function.
 
-    Returns the user's new credit_balance after the grant. On replay
-    (same rc_transaction_id seen before) returns the current balance
-    without re-incrementing.
+    Says whether the purchase is in the ledger now. A replay (same
+    rc_transaction_id seen before) is, and adds nothing. For an account
+    that is gone there is nothing left to do, so that is True as well.
 
     Raises ValueError on unknown product_id — callers MUST validate
     against CREDIT_PACK_PRODUCTS before invoking. This guards against
@@ -138,84 +138,10 @@ def grant_credits(
             f"[grant_credits] RPC raised: user={user_id} "
             f"tx={rc_transaction_id} err={type(e).__name__}: {e}"
         )
-        return get_balance(user_id)
+        return getattr(e, "code", None) == "23503"  # no such user
 
-    # supabase-py wraps RPC return values inconsistently across versions
-    # AND across Postgres function return types. We've seen all three of:
-    #   - resp.data = 5            (raw scalar from newer client)
-    #   - resp.data = [5]          (list-of-scalar from some PostgREST configs)
-    #   - resp.data = [{"grant_user_credits": 5}]   (dict shape on older client)
-    # Trying `int(resp.data or 0)` works only for the first; the other two
-    # raise TypeError which was previously caught silently → caller saw 0
-    # balance after a successful Apple purchase. THE WHOLE SILENT-GRANT-FAIL
-    # BUG of 2026-05-16 was this one line. Be defensive.
-    data = resp.data
-    new_balance = _coerce_rpc_int(data)
-    if new_balance is None:
-        print(
-            f"[grant_credits] unparseable RPC return shape: "
-            f"user={user_id} tx={rc_transaction_id} "
-            f"type={type(data).__name__} value={data!r} — "
-            f"falling back to read"
-        )
-        return get_balance(user_id)
-    print(
-        f"[grant_credits] OK user={user_id} tx={rc_transaction_id} "
-        f"new_balance={new_balance}"
-    )
-    return new_balance
-
-
-def _coerce_rpc_int(data) -> Optional[int]:
-    """Pull an int out of supabase-py's RPC return value regardless of
-    whether it's a raw scalar, a list-of-scalar, or a list-of-dict.
-    Returns None if no recognizable shape — caller falls back to a
-    fresh DB read.
-    """
-    if data is None:
-        return None
-    if isinstance(data, bool):
-        # bool is subclass of int in Python; guard explicitly so we
-        # don't return 0/1 for a boolean RPC that doesn't apply here.
-        return None
-    if isinstance(data, (int, float)):
-        return int(data)
-    if isinstance(data, str):
-        try:
-            return int(data)
-        except ValueError:
-            return None
-    if isinstance(data, list):
-        if not data:
-            return None
-        first = data[0]
-        if isinstance(first, bool):
-            return None
-        if isinstance(first, (int, float)):
-            return int(first)
-        if isinstance(first, str):
-            try:
-                return int(first)
-            except ValueError:
-                return None
-        if isinstance(first, dict):
-            # The function's name is the canonical column key
-            # ("grant_user_credits"), but some PostgREST setups use
-            # a generic key. Try both.
-            for key in ("grant_user_credits", "result", "value"):
-                v = first.get(key)
-                if isinstance(v, (int, float)):
-                    return int(v)
-                if isinstance(v, str):
-                    try:
-                        return int(v)
-                    except ValueError:
-                        pass
-            # Last resort: take the first int-coercible value.
-            for v in first.values():
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    return int(v)
-    return None
+    print(f"[grant_credits] OK user={user_id} tx={rc_transaction_id} answer={resp.data!r}")
+    return True
 
 
 def report_purchase(user_id: str, product_id: str, bought_after: datetime) -> None:
@@ -288,27 +214,17 @@ def consume_credit(user_id: str, count: int = 1) -> bool:
 
 
 def get_balance(user_id: str) -> int:
-    """Read cached balance from users.credit_balance. Returns 0 on
-    any error (most likely missing user row — treated as no-credits).
-    """
-    try:
-        resp = (
-            _db()
-            .table("users")
-            .select("credit_balance")
-            .eq("id", user_id)
-            .single()
-            .execute()
-        )
-        return int((resp.data or {}).get("credit_balance") or 0)
-    except Exception as e:
-        print(f"CreditManager.get_balance failed for {user_id}: {e}")
-        return 0
-
-
-# get_oldest_expires() removed 2026-05-16: credits don't expire per
-# policy, so there's nothing to surface. If expiration is ever
-# re-added, restore this function alongside the column + RPC param.
+    """users.credit_balance. Raises when it cannot be read, because 0 would
+    tell somebody who has just paid that nothing is there."""
+    found = (
+        _db()
+        .table("users")
+        .select("credit_balance")
+        .eq("id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    return int((found.data if found else {}).get("credit_balance") or 0)
 
 
 # ────────────────────────────────────────────────────────────────────

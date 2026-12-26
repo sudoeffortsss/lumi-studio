@@ -101,46 +101,31 @@ class SubscriptionManager:
             return {"success": False, "message": "Server configuration error"}
 
         try:
-            # --- Attempt 1: V1 subscribers endpoint ---
-            v1_result = self._try_v1(user_id, rc_key)
-            if v1_result is not None:
-                is_active, expires_str, period = v1_result
-                self._update_local_db(user_id, is_active, expires_str, period)
-                self.look_for_credit_packs(user_id)
-                return {
-                    "success": True,
-                    "is_subscribed": is_active,
-                    "subscription_end_date": expires_str,
-                    "subscription_period": period,
-                    "via": "v1",
-                    "message": "Synced successfully",
-                }
-
-            # --- Attempt 2: V2 active_entitlements endpoint ---
-            if not rc_project:
+            via, found = "v1", self._try_v1(user_id, rc_key)
+            if found is None and not rc_project:
                 print(
                     f"[Sync] ❌ V1 failed AND REVENUECAT_PROJECT_ID missing — "
                     f"cannot try V2 fallback"
                 )
                 return {"success": False, "message": "Both RC endpoints unavailable"}
-
-            v2_result = self._try_v2(user_id, rc_key, rc_project)
-            if v2_result is not None:
-                is_active, expires_str, period = v2_result
-                self._update_local_db(user_id, is_active, expires_str, period)
-                self.look_for_credit_packs(user_id)
+            if found is None:
+                via, found = "v2", self._try_v2(user_id, rc_key, rc_project)
+            if found is None:
                 return {
-                    "success": True,
-                    "is_subscribed": is_active,
-                    "subscription_end_date": expires_str,
-                    "subscription_period": period,
-                    "via": "v2",
-                    "message": "Synced successfully",
+                    "success": False,
+                    "message": "Both V1 and V2 RC calls failed — see Cloud Run logs",
                 }
 
+            is_active, expires_str, period = found
+            self._update_local_db(user_id, is_active, expires_str, period)
             return {
-                "success": False,
-                "message": "Both V1 and V2 RC calls failed — see Cloud Run logs",
+                "success": True,
+                "credit_packs_added": self.look_for_credit_packs(user_id),
+                "is_subscribed": is_active,
+                "subscription_end_date": expires_str,
+                "subscription_period": period,
+                "via": via,
+                "message": "Synced successfully",
             }
 
         except Exception as e:
@@ -532,12 +517,13 @@ class SubscriptionManager:
         except ValueError:
             return False
 
-    def look_for_credit_packs(self, user_id: str) -> None:
+    def look_for_credit_packs(self, user_id: str) -> bool:
         """Ask RevenueCat what this user bought and add the packs we do not
         have. The only way credits are ever added.
 
-        Never raises. A pack that was not added stays out of the ledger, so
-        the purchase stays unconfirmed and the next look tries again. Adding
+        Never raises, and says whether the ledger has everything now. A pack
+        that was not added stays out of the ledger, so the purchase stays
+        unconfirmed and the next look tries again. Adding
         one twice is not possible: the transaction id is unique there. A refund
         that comes later takes nothing back.
 
@@ -545,26 +531,29 @@ class SubscriptionManager:
         """
         if not (settings.REVENUECAT_SECRET_KEY and settings.REVENUECAT_PROJECT_ID):
             print(f"[Credits] user={user_id} RevenueCat's key or project id is not set")
-            return
+            return False
         try:
             packs = self._bought_packs(user_id)
         except requests.RequestException as e:
             print(f"[Credits] user={user_id} no answer from RevenueCat: {type(e).__name__}: {e}")
-            return
+            return False
         except (LookupError, TypeError, ValueError) as e:
             # The field names come from its documentation. If one is wrong, waiting does
             # not help, so this must not read like the line above (F3).
             print(f"🔥 [Credits] user={user_id} RevenueCat's answer cannot be used: {type(e).__name__}: {e}")
-            return
+            return False
         print(f"[Credits] user={user_id} RevenueCat has {len(packs)} credit pack(s)")
-        for pack in packs:
-            if pack.bought_at >= APP_STORE_IDS_SINCE:
-                credit_manager.grant_credits(
-                    user_id=user_id,
-                    product_id=pack.product_id,
-                    rc_transaction_id=pack.transaction_id,
-                    purchased_at=pack.bought_at,
-                )
+        added = [
+            credit_manager.grant_credits(
+                user_id=user_id,
+                product_id=pack.product_id,
+                rc_transaction_id=pack.transaction_id,
+                purchased_at=pack.bought_at,
+            )
+            for pack in packs
+            if pack.bought_at >= APP_STORE_IDS_SINCE
+        ]
+        return all(added)
 
     _store_products: dict[str, str] = {}
 

@@ -207,7 +207,7 @@ def revenuecat_webhook(
     print(f"[RC webhook] user={user_id} event_type={event_type} → full sync")
     result = subscription_manager.sync_with_revenuecat(user_id)
     print(f"[RC webhook] user={user_id} sync result: {result}")
-    if not result["success"]:
+    if not (result["success"] and result["credit_packs_added"]):
         # RevenueCat sends the event again if the answer is not a 2xx.
         raise HTTPException(status_code=503, detail="Sync failed. Please send this again.")
     return {

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 import api.services.template_manager as templates
 from api.main import app
 from api.services import credit_manager
-from api.tests.conftest import LOOK, SELFIE
+from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
 
 
 def no_answer(do):
@@ -25,6 +25,15 @@ def test_a_user_with_credits_is_not_told_to_pay(phone, generate_db, monkeypatch)
     generate_db.once("select", "users", no_answer)
     assert phone.get("/api/entitlement").status_code == 500
     assert phone.get("/api/entitlement").json()["credit_balance"] == 50
+
+
+def test_a_balance_nobody_could_read_is_not_zero(generate_db, monkeypatch):
+    monkeypatch.setattr(credit_manager, "supabase_admin", generate_db)
+    generate_db.tables["users"][0]["credit_balance"] = 20
+    generate_db.once("select", "users", no_answer)
+    with pytest.raises(ConnectionError):
+        credit_manager.get_balance(TEST_USER_ID)
+    assert credit_manager.get_balance(TEST_USER_ID) == 20
 
 
 def test_a_look_is_not_made_from_another_prompt(phone, generate_db, model, monkeypatch):

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from postgrest.exceptions import APIError
 
 import api.services.credit_manager as credit_manager
 import api.services.entitlement_manager as entitlement_manager
@@ -32,7 +33,9 @@ class Database(MemoryDB):
         def execute():
             if self.refuses_grants:
                 raise RuntimeError("the database is down")
-            [user] = [u for u in self.tables["users"] if u["id"] == args["p_user_id"]]
+            user = next((u for u in self.tables["users"] if u["id"] == args["p_user_id"]), None)
+            if user is None:
+                raise APIError({"code": "23503", "message": "no such user"})
             ledger = self.tables["credit_pack_purchases"]
             if args["p_rc_transaction_id"] not in [row["rc_transaction_id"] for row in ledger]:
                 ledger.append({
