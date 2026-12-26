@@ -30,12 +30,13 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import api.main as main  # noqa: E402
+import api.routes.generate as generate  # noqa: E402
 from api.auth.security import UserPayload  # noqa: E402
+from api.deps import ensure_user_exists  # noqa: E402
 
-# ensure_user_exists is defined in api/main.py, not in api/auth/security.py.
-# It is itself a Depends wrapper around get_current_user; overriding the outer
-# one is enough, and it is the dependency the handler actually declares.
-ensure_user_exists = main.ensure_user_exists  # noqa: E402
+# ensure_user_exists is itself a Depends wrapper around get_current_user;
+# overriding the outer one is enough, and it is the dependency the handler
+# actually declares.
 
 TEST_USER_ID = "11111111-2222-3333-4444-555555555555"
 
@@ -141,8 +142,8 @@ def fake_db(monkeypatch):
 
     def _install(**tables):
         db = FakeDB(tables)
-        monkeypatch.setattr(main, "supabase_admin", db)
-        monkeypatch.setattr(main, "supabase", db)
+        monkeypatch.setattr(generate, "supabase_admin", db)
+        monkeypatch.setattr(generate, "supabase", db)
         return db
 
     return _install
@@ -151,5 +152,5 @@ def fake_db(monkeypatch):
 @pytest.fixture
 def fake_products(monkeypatch):
     pf = FakeProductFinder()
-    monkeypatch.setattr(main, "product_finder", pf)
+    monkeypatch.setattr(generate, "product_finder", pf)
     return pf

@@ -393,7 +393,7 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
                  consume_user_credit Postgres function (PAYG path)
       "trial"  → trial_generations_used counter
 
-    Caller (api/main.py /api/generate) MUST pass the consumed_from
+    Caller (api/routes/generate.py) MUST pass the consumed_from
     value returned by can_generate(). The default "free" is for
     legacy safety; new callers should always pass explicit value.
 

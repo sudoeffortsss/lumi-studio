@@ -68,7 +68,7 @@ class LocaleNotifier extends ChangeNotifier {
 
   /// Value for the Accept-Language HTTP header: [localeCode] plus the
   /// device region when one is known ("es-SV", "en-US"). The backend
-  /// derives `users.country` from the region suffix (api/main.py
+  /// derives `users.country` from the region suffix (api/deps.py
   /// `_locale_country`); content-language resolution is unaffected
   /// because the server matches on the primary tag only ("es-SV" → es).
   ///

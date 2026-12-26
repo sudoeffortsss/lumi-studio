@@ -33,7 +33,7 @@ empty so the row is renderable but visually plain):
   }
 
 Spanish (`*_es`) content: the server falls back to EN per-row when an
-ES field is NULL (api/main.py `_pick_text` / `_pick_jsonb`), so ES
+ES field is NULL (api/deps.py `pick_text` / `pick_jsonb`), so ES
 fields are optional — but publishing without them means Spanish users
 see English for this look until it is seeded later (that is exactly
 how the 22-template gap of 2026-07 happened). The tool warns loudly when ES

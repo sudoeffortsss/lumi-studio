@@ -16,7 +16,7 @@ class SubscriptionManager:
 
     def check_status_local(self, user_id: str) -> bool:
         """
-        Called by main.py before a generation.
+        Called before a generation.
         Database only, no network. Expiry is handled lazily: a row that has
         passed its date is corrected here rather than by a sweep.
         """

@@ -30,7 +30,7 @@ past rather than a check that keeps holding. These tests are the part that keeps
 holding.
 """
 
-import api.main as main
+import api.routes.generate as generate
 from api.services.entitlement_manager import EntitlementCheck
 from api.tests.conftest import TEST_USER_ID
 
@@ -72,7 +72,7 @@ def test_replayed_request_key_returns_the_existing_generation(
             "which means the request would have been charged"
         )
 
-    monkeypatch.setattr(main.entitlement_manager, "can_generate", _must_not_run)
+    monkeypatch.setattr(generate.entitlement_manager, "can_generate", _must_not_run)
 
     r = client.post("/api/generate", json=_body())
 
@@ -124,7 +124,7 @@ def test_a_request_without_a_key_is_not_deduplicated(
         reached.append(user_id)
         return EntitlementCheck(allowed=False, reason="needs_paywall")
 
-    monkeypatch.setattr(main.entitlement_manager, "can_generate", _gate)
+    monkeypatch.setattr(generate.entitlement_manager, "can_generate", _gate)
 
     r = client.post("/api/generate", json=_body(client_request_id=None))
 
