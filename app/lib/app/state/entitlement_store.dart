@@ -427,6 +427,9 @@ class EntitlementStore extends ChangeNotifier {
     // whatever route brought them here.
     unawaited(markFirstFeedbackPromptShown());
     notifyListeners();
+    // The rest of the answer is still the old one: that the tries are used up,
+    // and that there is a reward to get.
+    unawaited(refresh());
     return FeedbackSubmitResult(
       grantedBonus: granted,
       reason: resp['reason'] as String? ??

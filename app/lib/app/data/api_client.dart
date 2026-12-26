@@ -29,8 +29,9 @@ class ApiClient {
   final String Function()? localeProvider;
 
   static const Duration _readTimeout = Duration(seconds: 10);
-  // Writes — especially POST /api/generate, a synchronous Gemini
-  // round-trip — need a far higher ceiling than reads.
+  // Writes need a far higher ceiling than reads: POST /api/generate is a
+  // synchronous Gemini round-trip, and deleting an account removes every
+  // photo first.
   static const Duration _writeTimeout = Duration(seconds: 90);
   static const int _maxTries = 3;
 
@@ -164,7 +165,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> deleteJson(String path) async {
     final resp = await _sendWithAuth(
-      () => http.delete(_uri(path), headers: _headers()).timeout(_readTimeout),
+      () => http.delete(_uri(path), headers: _headers()).timeout(_writeTimeout),
       idempotent: true,
     );
     return _decode(resp);

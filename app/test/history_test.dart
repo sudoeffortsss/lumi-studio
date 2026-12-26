@@ -1,0 +1,76 @@
+import 'dart:async';
+
+import 'package:beauty_persona/app/data/api_client.dart';
+import 'package:beauty_persona/app/state/generations_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Has some looks, and answers a change only when the test says so.
+class _Server extends ApiClient {
+  _Server(this.looks) : super(baseUrl: '');
+
+  List<String> looks;
+  final change = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) async => {
+        '_list': [
+          for (final id in looks)
+            {
+              'id': id,
+              'image_url': 'https://signed.test/$id',
+              'created_at': '2026-07-01T00:00:00Z',
+              'is_favorite': false,
+            },
+        ],
+      };
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, {Object? body}) =>
+      change.future;
+
+  @override
+  Future<Map<String, dynamic>> deleteJson(String path) => change.future;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  /// A new look arrives at the top of the list while [change] waits.
+  Future<GenerationsStore> during(
+    _Server server,
+    Future<void> Function(GenerationsStore) change,
+    void Function() answer,
+  ) async {
+    final store = GenerationsStore(api: server);
+    await store.loadHistory();
+    final changing = change(store);
+    server.looks = ['new', ...server.looks];
+    await store.loadHistory();
+    answer();
+    await changing.catchError((_) {});
+    return store;
+  }
+
+  test('a heart that could not be saved leaves the other looks alone',
+      () async {
+    final server = _Server(['a', 'b']);
+    final store = await during(
+      server,
+      (store) => store.toggleHistoryFavorite('a'),
+      () => server.change.completeError(ApiException(500, '')),
+    );
+    expect([for (final look in store.history) look.id], ['new', 'a', 'b']);
+  });
+
+  test('a look that could not be deleted is in the list once', () async {
+    final server = _Server(['a', 'b']);
+    final store = await during(
+      server,
+      (store) => store.deleteGeneration('a'),
+      () => server.change.completeError(ApiException(500, '')),
+    );
+    expect([for (final look in store.history) look.id], ['new', 'a', 'b']);
+  });
+}

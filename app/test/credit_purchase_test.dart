@@ -64,6 +64,31 @@ class _DeadServer extends _Server {
       Completer<Map<String, dynamic>>().future;
 }
 
+/// Gives ten looks for the survey, to somebody who has none left.
+class _Rewarding extends ApiClient {
+  _Rewarding() : super(baseUrl: '');
+
+  int left = 0;
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
+    left = 10;
+    return {
+      'granted_bonus_gens': 10,
+      'trial_gens_remaining': left,
+      'reason': 'granted',
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) async => {
+        'allowed': left > 0,
+        'reason': left > 0 ? 'trial' : 'trial_exhausted',
+        'trial_gens_remaining': left,
+        'should_prompt_feedback': left == 0,
+      };
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -134,6 +159,20 @@ void main() {
     expect(ended, isNull);
     await wait(tester, 2);
     expect(ended, CreditPackPurchaseOutcome.serverProcessing);
+  });
+
+  test('the reward for the survey counts at once', () async {
+    final store = EntitlementStore(
+      api: _Rewarding(),
+      subscription: _Store(const PurchaseResult.success()),
+    );
+    addTearDown(store.dispose);
+    await store.refresh();
+    expect(store.allowed, isFalse);
+    await store.submitFeedback(const {}, null);
+    await pumpEventQueue();
+    expect(store.allowed, isTrue);
+    expect(store.shouldPromptFeedback, isFalse);
   });
 
   test('waiting for a parent is not a failure', () {

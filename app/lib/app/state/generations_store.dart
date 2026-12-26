@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -663,55 +664,28 @@ class GenerationsStore extends ChangeNotifier {
   Future<void> toggleHistoryFavorite(String generationId) async {
     final i = _history.indexWhere((g) => g.id == generationId);
     if (i < 0) return;
-    final original = _history[i];
-    _history[i] = GenerationItem(
-      id: original.id,
-      imageUrl: original.imageUrl,
-      originalImageUrl: original.originalImageUrl,
-      createdAt: original.createdAt,
-      templateId: original.templateId,
-      archetypeId: original.archetypeId,
-      thumbPreview: original.thumbPreview,
-      isFavorite: !original.isFavorite,
-    );
-    // Mirror onto the live `_current` job if it points at this row.
-    if (_current?.generationId == generationId) {
-      _current!.isFavorite = !original.isFavorite;
+    final was = _history[i].isFavorite;
+    void show(bool isFavorite) {
+      _syncFavoriteToHistory(generationId, isFavorite);
+      // Mirror onto the live `_current` job if it points at this row.
+      if (_current?.generationId == generationId) {
+        _current!.isFavorite = isFavorite;
+      }
+      notifyListeners();
     }
-    notifyListeners();
-    unawaited(_persistHistoryCache());
+
+    show(!was);
     // Same review cue as the live `toggleFavorite` — only on favoriting.
-    if (!original.isFavorite) unawaited(AppReview.onFavorite());
+    if (!was) unawaited(AppReview.onFavorite());
     try {
       final body = await _api.postJson(
         '/api/generations/$generationId/favorite',
       );
-      final actual = body['is_favorite'] as bool? ?? !original.isFavorite;
-      if (_history[i].isFavorite != actual) {
-        _history[i] = GenerationItem(
-          id: original.id,
-          imageUrl: original.imageUrl,
-          originalImageUrl: original.originalImageUrl,
-          createdAt: original.createdAt,
-          templateId: original.templateId,
-          archetypeId: original.archetypeId,
-          thumbPreview: original.thumbPreview,
-          isFavorite: actual,
-        );
-        if (_current?.generationId == generationId) {
-          _current!.isFavorite = actual;
-        }
-        notifyListeners();
-        unawaited(_persistHistoryCache());
-      }
+      final actual = body['is_favorite'] as bool? ?? !was;
+      if (actual == was) show(actual);
     } catch (e) {
       debugPrint('toggleHistoryFavorite failed: $e — reverting');
-      _history[i] = original;
-      if (_current?.generationId == generationId) {
-        _current!.isFavorite = original.isFavorite;
-      }
-      notifyListeners();
-      unawaited(_persistHistoryCache());
+      show(was);
       rethrow;
     }
   }
@@ -731,7 +705,10 @@ class GenerationsStore extends ChangeNotifier {
       await _api.deleteJson('/api/generations/$generationId');
     } catch (e) {
       debugPrint('deleteGeneration failed: $e — restoring');
-      _history.insert(i, removed);
+      // If the list was loaded again meanwhile, it has the look already.
+      if (!_history.any((g) => g.id == generationId)) {
+        _history.insert(min(i, _history.length), removed);
+      }
       notifyListeners();
       unawaited(_persistHistoryCache());
       rethrow;

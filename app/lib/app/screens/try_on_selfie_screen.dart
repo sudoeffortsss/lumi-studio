@@ -69,6 +69,13 @@ import 'paywall_screen.dart';
 // module-level keeps the guard out of the public API surface.
 bool _openingTryOn = false;
 
+/// What the server says now. After 800 ms the page goes by what the store knew,
+/// so that a slow network does not make a tap feel dead or block the way back.
+/// The server decides again when the look is asked for.
+Future<void> _refreshBriefly(EntitlementStore entitlement) => entitlement
+    .refresh()
+    .timeout(const Duration(milliseconds: 800), onTimeout: () {});
+
 class TryOnSelfieScreen extends StatefulWidget {
   /// The template the user wants to try on. id matches a row in
   /// `assets/look_bundles.json` AND `templates.id` in Supabase.
@@ -143,21 +150,7 @@ class TryOnSelfieScreen extends StatefulWidget {
       // during background, user returned and tapped a tile — first tap
       // showed stale dailyCapHit snackbar, second tap (a few seconds
       // later, after the async sync landed) correctly showed paywall.
-      //
-      // refresh() coalesces — if an in-flight refresh exists (most
-      // likely the one started by _onSubscriptionChanged), this await
-      // joins the same future and returns once it lands. 800ms timeout
-      // bounds the wait so a slow network doesn't make the tap feel
-      // dead; on timeout we fall back to cached state and rely on
-      // _bailIfBlocked + confirmShouldShowPaywall as defense in depth.
-      try {
-        await entitlement.refresh().timeout(const Duration(milliseconds: 800));
-      } on TimeoutException {
-        debugPrint(
-          'TryOnSelfieScreen.open: entitlement.refresh() timed out after '
-          '800ms, falling back to cached state',
-        );
-      }
+      await _refreshBriefly(entitlement);
       if (!context.mounted) return;
 
       final reason = entitlement.reason;
@@ -382,7 +375,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   Future<bool> _bailIfBlockedInner() async {
     final entitlement = EntitlementScope.of(context);
     final navigator = Navigator.of(context);
-    await entitlement.refresh();
+    await _refreshBriefly(entitlement);
     if (!mounted) return false;
 
     final reason = entitlement.reason;
@@ -812,7 +805,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     }
 
     final entitlement = EntitlementScope.of(context);
-    await entitlement.refresh();
+    await _refreshBriefly(entitlement);
     if (!mounted) return;
 
     // Cap-hit states: abort the generation flow and surface a
