@@ -56,7 +56,7 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 64 Dart tests, and 82 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
+`make check` runs 7 repository checks, the Flutter analyzer, 66 Dart tests, and 82 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
 `make test-db` needs a Postgres. It builds the database from its migrations and tries 74 rules, such as who may read which table. Then 40 accounts claim the same reward from 20 connections each at the same moment: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
 

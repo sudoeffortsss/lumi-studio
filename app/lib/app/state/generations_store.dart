@@ -602,12 +602,11 @@ class GenerationsStore extends ChangeNotifier {
       final body = await _api.postJson(
         '/api/generations/${job.generationId}/favorite',
       );
-      final actual = body['is_favorite'] as bool? ?? !original;
-      if (job.isFavorite != actual) {
-        job.isFavorite = actual;
-        _syncFavoriteToHistory(job.generationId!, actual);
-        notifyListeners();
-      }
+      // Also when it is what was sent. A list that was asked for before may
+      // have brought the old one back.
+      job.isFavorite = body['is_favorite'] as bool? ?? !original;
+      _syncFavoriteToHistory(job.generationId!, job.isFavorite);
+      notifyListeners();
     } catch (e) {
       debugPrint('toggleFavorite failed: $e — reverting');
       job.isFavorite = original;
@@ -681,8 +680,7 @@ class GenerationsStore extends ChangeNotifier {
       final body = await _api.postJson(
         '/api/generations/$generationId/favorite',
       );
-      final actual = body['is_favorite'] as bool? ?? !was;
-      if (actual == was) show(actual);
+      show(body['is_favorite'] as bool? ?? !was);
     } catch (e) {
       debugPrint('toggleHistoryFavorite failed: $e — reverting');
       show(was);
@@ -703,6 +701,10 @@ class GenerationsStore extends ChangeNotifier {
     unawaited(_persistHistoryCache());
     try {
       await _api.deleteJson('/api/generations/$generationId');
+      // A list that was asked for before has it again.
+      _history.removeWhere((g) => g.id == generationId);
+      notifyListeners();
+      unawaited(_persistHistoryCache());
     } catch (e) {
       debugPrint('deleteGeneration failed: $e — restoring');
       // If the list was loaded again meanwhile, it has the look already.

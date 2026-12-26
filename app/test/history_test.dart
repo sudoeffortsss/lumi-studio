@@ -73,4 +73,28 @@ void main() {
     );
     expect([for (final look in store.history) look.id], ['new', 'a', 'b']);
   });
+
+  test('a list that was on its way does not undo a heart', () async {
+    final server = _Server(['a', 'b']);
+    final store = await during(
+      server,
+      (store) => store.toggleHistoryFavorite('a'),
+      () => server.change.complete({'is_favorite': true}),
+    );
+    expect(
+      [for (final look in store.history) look.isFavorite],
+      [false, true, false],
+    );
+  });
+
+  test('a list that was on its way does not bring a deleted look back',
+      () async {
+    final server = _Server(['a', 'b']);
+    final store = await during(
+      server,
+      (store) => store.deleteGeneration('a'),
+      () => server.change.complete(const {}),
+    );
+    expect([for (final look in store.history) look.id], ['new', 'b']);
+  });
 }
