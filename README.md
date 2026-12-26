@@ -13,13 +13,13 @@ make demo                     # the same demo on your machine, at http://localho
 
 ## What went wrong
 
-Five problems from when the app was live, and what the code does now. The month says when each was fixed. The service had stopped by December, so those fixes never ran in production. The app had no paying customers, so the purchase code was only ever exercised with test purchases.
+Five problems from building and running the app, and what the code does now. The month says when each was fixed. The service had stopped by December, so those fixes never ran in production. The app had no paying customers, so the purchase code was only ever exercised with test purchases.
 
 - **A retry could charge twice** (June, the rest in December). Now two copies of one request make one look, even at the same moment, and the user is charged only after it is saved. Code: [`generation_requests.py`](api/services/generation_requests.py), [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
 - **The app's word was enough to get credits** (December). Now they are added only when RevenueCat lists the purchase, once for each, and the database refuses everyone but the backend. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
 - **Opening the app offline could cost you your account** (December). There is no password, so a lost session is a lost account. Now a new one is made only when the server refuses the old one. Code: [`sign_in.dart`](app/lib/app/services/sign_in.dart). Story: [F13](docs/findings.md#f13--being-offline-was-taken-for-being-signed-out).
-- **Four systems disagreed about who had subscribed** (May): Apple, RevenueCat, the backend, and the app. Now, when the backend says "pay" and the app still says "subscribed", the app drops its copy and both ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
-- **Photos flashed white for six weeks** (June, the profile photo in December). The code kept one copy of a photo in memory and drew a different one. Now both are the same object. Code: [`user_photo.dart`](app/lib/app/ui/user_photo.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
+- **Four systems disagreed about who had subscribed** (May, the rest in December): Apple, RevenueCat, the backend, and the app. Now, when the backend says "pay" and the app still says "subscribed", the app drops its copy and both ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
+- **Photos flashed white for six weeks** (June, the profile photo in December). There were several causes. The last one came with a fix and stayed for 16 days: the code kept one copy of a photo in memory and drew a different one. Now both are the same object. Code: [`user_photo.dart`](app/lib/app/ui/user_photo.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
 
 ## How a try-on works
 
@@ -38,7 +38,7 @@ The service stopped on September 29, 2026. The first three numbers are from that
 | Looks in the database | 912 |
 | Countries, by the phone's region setting | 34 |
 | Accounts that answered "What did not work about your finished look?" | 59 |
-| Of those, picked "It did not look like me", one of four answers | 31 |
+| Of those, picked "It did not look like me", one of four answers. More than one could be picked | 31 |
 
 That last number is the problem the app did not solve. The survey that found it is in [`feedback_survey_screen.dart`](app/lib/app/screens/feedback_survey_screen.dart).
 
@@ -52,13 +52,13 @@ That last number is the problem the app did not solve. The survey that found it 
 | [`docs/findings.md`](docs/findings.md) | 14 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 
-The history was cleaned before publishing. Private notes, account ids, and all prompts but one are gone, so an old commit can mention something that is not here.
+The history was cleaned before publishing. Private notes, account ids, and all prompts but one are gone, so an old commit can mention something that is not here. The messages of 51 of the 153 commits from before December were edited, because they were garbled, private, or wrong. Authors and dates are unchanged.
 
 ## Test it
 
 `make check` runs 7 repository checks, the Flutter analyzer, 67 Dart tests, and 88 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
-`make test-db` needs a Postgres. It builds the database from its migrations and tries 74 rules, such as who may read which table. Then 40 accounts claim the same reward from 20 connections each at the same moment: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
+`make test-db` needs a Postgres. It builds the database from its migrations and tries 74 rules, such as who may read which table. Then 40 accounts claim the same reward 20 times each, over 20 connections at once: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
 
 To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The database starts empty. The app brings its own copy of the looks and the persona texts. The prompts are not included, except [one as a sample](api/admin_tools/sample_prompt.txt).
 

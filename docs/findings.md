@@ -31,7 +31,7 @@ time, which are not in this repository. The commits show fewer.
 
 | | Finding | When | Cost |
 | --- | --- | --- | --- |
-| [**F14**](#f14--deleting-an-account-left-photos-behind) | Deleting an account left photos behind | 2026-12-25 | live May to September |
+| [**F14**](#f14--deleting-an-account-left-photos-behind) | Deleting an account left photos behind | 2026-12-26 | live May to September |
 | [**F13**](#f13--being-offline-was-taken-for-being-signed-out) | Being offline was taken for being signed out | 2026-12-26 | live until September |
 | [**F12**](#f12--the-apps-own-key-could-hand-out-credits) | The app's own key could hand out credits | 2026-12-25 | live May to September |
 | [**F11**](#f11--the-throttle-was-replaced-and-two-comments-kept-pointing-at-the-old-name) | The throttle was replaced and two comments kept the old name | 2026-09-15 | 4 months unread |
@@ -50,7 +50,7 @@ time, which are not in this repository. The commits show fewer.
 
 ## F14 · Deleting an account left photos behind
 
-**2026-12-25** · account deletion, storage · found by reading the code again before publishing it
+**2026-12-25 to 2026-12-26** · account deletion, storage · found by reading the code again before publishing it
 
 **What was believed.** Deleting an account removes every photo. Apple requires it
 (Guideline 5.1.1(v)), and the privacy policy promised it.
@@ -91,10 +91,13 @@ opening the app offline and then online. On the old code nobody is signed in aft
 and the second one makes a new user.
 
 **What changed.** A new user is only made when there is no session, or when the server refuses the
-one there is (`app/lib/app/services/sign_in.dart`, `185d219`). Two more things came out of it. The
-first screen took a user for a new one when it could not ask who they are, and walked them through
-the start again (`919732c`). And RevenueCat only heard who the user is once, when the app started,
-so a purchase could belong to somebody else than the credits (`1576a69`).
+one there is (`app/lib/app/services/sign_in.dart`, `185d219`). The sign-in library also asks for new
+tokens by itself, and drops the session after "too many requests" and after an answer it cannot
+read. So what counts as a refusal is decided before the library sees it (`4548dc8`). Three more
+things came out of it. The first screen took a user for a new one when it could not ask who they
+are, and walked them through the start again (`919732c`). Home asked somebody who had a persona to
+take the quiz (`3967ff1`). And RevenueCat only heard who the user is once, when the app started, so
+a purchase could belong to somebody else than the credits (`1576a69`).
 
 **Did it ever happen?** It cannot be told. In the data it looks like one more installation.
 
@@ -136,20 +139,22 @@ first pack ever reported that way would have been added twice, once for the empt
 real one.
 
 **What changed.** The endpoint only writes the report down: which pack, and how long ago Apple's
-sheet opened (`bea7587`). Credits are added when RevenueCat lists the purchase, under the App
-Store's own transaction id. Version 2 of its API is asked, the one that takes the key (`aedefb4`).
-The answer is "pending" until the ledger has a purchase of that pack from after the sheet opened, so
-an older one never stands in for it, and for three days every entitlement read asks again.
-`api/tests/test_credit_purchase.py` tries an invented purchase, a late one, the same pack twice, and
-RevenueCat or the database failing halfway. The stand-in for RevenueCat was written from its
-documentation. The service had stopped by then, so this code has never seen a live answer.
+sheet opened (`bea7587`, `be0fe0b`). Credits are added when RevenueCat lists the purchase, under the
+App Store's own transaction id. Version 2 of its API is asked, the one that takes the key
+(`aedefb4`). The answer is "pending" until the ledger has a purchase of that pack from after the
+sheet opened, so an older one never stands in for it, and for three days every entitlement read asks
+again. `api/tests/test_credit_purchase.py` tries an invented purchase, a late one, the same pack
+twice, and RevenueCat or the database failing halfway. The stand-in for RevenueCat was written from
+its documentation. The service had stopped by then, so this code has never seen a live answer.
 
 **The same key, other doors.** The app never touches a table, it goes through the backend. Its key
 could all the same: anyone could read `templates`, which holds the prompt of every look, and a
 signed-in user could edit the rows of their own looks, the path of the photo included, which the
 backend then signed. `20261226000001_tables_backend_only.sql` drops every policy on a table and
-takes the rights away (`15d9f02`). `/api/generate` also took any path as the selfie, and read it
-with a key that opens every folder. It has to be the caller's own now (`242a79f`, `7c0a863`).
+takes the rights away (`15d9f02`). A row that somebody had changed before that stays as it is, so a
+path is checked again before a link is made from it (`baf7d38`). `/api/generate` also took any path
+as the selfie, and read it with a key that opens every folder. It has to be the caller's own now
+(`242a79f`, `7c0a863`).
 
 **Lesson.** The migration's own comment said the caller was responsible for checking the user id.
 The backend was never the only caller, so the function has to refuse for itself. And what the app
@@ -189,12 +194,11 @@ That upgrade is correctly documented where it happened.
 still credited `_syncing`, and the dead field kept those
 references looking live.
 
-**Why that is worse than a plain stale comment.** The next person to read
-`_onSubscriptionChanged` learns that listener storms are "throttled by the `_syncing`
-lock", goes looking for where `_syncing` is read, finds nothing, and has two ways to be
-wrong: conclude there is no throttle and add a redundant one, or conclude the comment is
-noise and stop trusting the other comments in a file of about a thousand lines that is the most
-defect-dense in the repo.
+**Why that is worse than a plain stale comment.** The next person to read `_onSubscriptionChanged`
+learns that listener storms are "throttled by the `_syncing` lock", goes looking for where
+`_syncing` is read, finds nothing, and has two ways to be wrong: conclude there is no throttle and
+add a redundant one, or conclude the comment is noise and stop trusting the other comments in a file
+of about a thousand lines.
 
 **What changed.** The field and both assignments are gone, along with the outer
 `try/finally` that existed only to reset it. The two comments now name `_syncFuture` and
@@ -316,7 +320,7 @@ it does:
 | | Guard | What gets past it |
 | --- | --- | --- |
 | 1 | Per-screen UI boolean | Re-entry from another screen |
-| 2 | Store-level `_isDuplicateInFlight` | A copy resent by the transport or a proxy |
+| 2 | Store-level check for the same look, `_isAlreadyMaking` today | A copy resent by the transport or a proxy |
 | 3 | Retry policy that never resends a POST after a timeout or a 5xx | A POST resent after a dropped connection |
 | 4 | Idempotency key, looked up by the server | Two copies that overlap in time, and a new attempt after a timeout |
 | 5 | **The key claimed before the work, and saved together with the look** | A request without a key, which only old versions of the app sent, and a new try after the app was closed |
@@ -343,8 +347,9 @@ long as the app stays open (`GenerationsStore.retry`).
 
 Two *different* looks at once were a gap of their own. The counters were read, raised in Python and
 written back, so looks that finished together counted as one, and somebody with one try left could
-start several. A look that is still being made now counts as used, and a counter is written only if
-no other look was counted in between (`78ea0c7`, `38a1a63`, `bbebff5`).
+start several. A look that is still being made now counts as used, a counter is written only if no
+other look was counted in between, and whether a look takes a free one or a credit is decided when
+it is done and not when it starts (`78ea0c7`, `38a1a63`, `bbebff5`, `63ad391`).
 
 `api/tests/test_generate_idempotency.py` and `api/tests/test_counting.py` have these cases. One is
 pinned as still not covered: two requests without a key are two looks. `supabase/tests/at_once.sh`
@@ -495,11 +500,18 @@ been renamed. And the V2 response parser was written against a **guessed schema*
 field names that do not exist in RevenueCat's live response, so everything parsed as `None`
 while reporting success.
 
-**What ended it.** `fc8b3cb` rewrote the parser against the schema **verified by dumping the raw
-JSON out of Cloud Run production logs**, with epoch-millisecond normalization and
-duration-bucket period inference. Then `b90b591` made the backend's cached reason authoritative:
-on divergence, invalidate the RevenueCat SDK cache and refetch both sides in parallel, instead of
-trusting whichever cache answered first.
+**What ended it in May.** `fc8b3cb` rewrote the parser against the schema **verified by
+dumping the raw JSON out of Cloud Run production logs**, with epoch-millisecond
+normalization and duration-bucket period inference. Then `b90b591` made the backend's cached
+reason authoritative: on divergence, invalidate the RevenueCat SDK cache and refetch both
+sides in parallel, instead of trusting whichever cache answered first.
+
+**What was still wrong in December.** The webhook said ok to RevenueCat for a change that had not
+been saved, so it was never sent again (`e960665`). A read could undo a renewal that had just been
+written, and somebody who had paid met the paywall (`9eda21a`). The plan, which that period
+inference guesses from the time that is left, was guessed again at every sync, so a weekly plan
+became a yearly one in its last day (`9a7d8a8`). And somebody at the cap of the week who bought the
+month was still refused until the next day (`32dc945`).
 
 **Evidence.** Seventeen commits over three days, `1156086` through `b90b591`, fifteen of
 them on the subscription path, one of which (`804fdf7`) puts back what the one before it changed.
