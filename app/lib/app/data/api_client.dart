@@ -92,10 +92,12 @@ class ApiClient {
   //      the handler ran — no server-side effect, so retrying is safe).
   //   3. On a transient network failure, retry with short backoff —
   //      connection-class errors (SocketException / ClientException) for ANY
-  //      method (nothing reached the server), but timeouts / 5xx only for
-  //      `idempotent` calls. A POST timeout is ambiguous (the request may
-  //      have already taken effect server-side, e.g. /api/generate consumed
-  //      a credit) — we must never auto-duplicate it.
+  //      method, but timeouts / 5xx only for `idempotent` calls. A POST
+  //      timeout is ambiguous (the request may have already taken effect
+  //      server-side, e.g. /api/generate consumed a credit), so it is never
+  //      resent. A dropped connection is usually a request that never
+  //      arrived. When it did arrive, the resend carries the same
+  //      client_request_id.
   // `send` rebuilds its headers each call, so a retry carries a fresh token.
   Future<http.Response> _sendWithAuth(
     Future<http.Response> Function() send, {

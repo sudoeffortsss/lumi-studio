@@ -10,10 +10,9 @@ a fixture.
 None of these values reach a network. create_client and PyJWKClient both
 construct lazily; the tests replace the client objects outright.
 
-Python version note: production runs 3.11-slim (see Dockerfile). This venv is
-3.12, the closest version available on the dev machine. The gap has not caused
-a difference in these tests, but it is a real gap and worth knowing before
-trusting a result here over a result in the container.
+Python version note: production runs 3.11-slim (see api/Dockerfile), and so does
+CI. `make test-api` uses 3.11 when it is installed and the nearest version when it
+is not, so a local result can come from a different version than the container's.
 """
 
 import os

@@ -6,11 +6,11 @@ RevenueCat's webhook + this manager together are the source of truth
 for "is this /api/generate call allowed?".
 
 State sources:
-    1. RevenueCat webhook → users.is_subscribed +
+    1. RevenueCat → users.is_subscribed +
        subscription_period + subscription_end_date
-       (apply_subscription_event below)
-    2. /api/generate first call → users.trial_started_at
-       (start_trial_if_needed below, called from can_generate)
+       (subscription_manager.sync_with_revenuecat)
+    2. The first check, usually when the app opens →
+       users.trial_started_at (_start_trial below)
     3. Each successful /api/generate → counter increments
        (record_generation below)
 
@@ -41,7 +41,8 @@ Cap-hit routing (V1.0.1, post-2026-05-15):
         (3 SKUs: $1.99/5, $4.99/20, $9.99/50). The "Adjust plan →"
         link inside the window still routes to the upgrade-ladder
         paywall (Weekly→{M,Y}, Monthly→{Y}).
-    Trial exhausted: existing PaywallScreen (subscribe to start).
+    Trial exhausted: the credit-pack window, with a link to the
+        subscription plans.
 
     The "friendly snackbar on daily cap" + "upgrade-ladder paywall
     on period cap" behaviors documented in earlier versions of this
@@ -59,7 +60,7 @@ The manager exposes:
         Increment counters. Call AFTER a successful generation —
         failed generations don't burn quota.
     apply_subscription_event(user_id, event_type, product_id) -> None
-        Webhook entrypoint. Idempotent.
+        Not called. The webhook triggers a full sync instead.
 """
 
 from __future__ import annotations
@@ -102,7 +103,8 @@ TRIAL_GEN_CAP = 4
 FEEDBACK_BONUS_GENS = 10
 
 # Daily cap — smooths the burn rate so binge users don't hit period
-# cap mid-week. Resets at UTC midnight via SQL on `generations.created_at`.
+# cap mid-week. Resets at UTC midnight: the cached count is ignored once
+# last_generation_at falls on an earlier date.
 DAILY_CAP_BY_PERIOD = {
     "weekly":  10,
     "monthly":  7,
@@ -125,8 +127,8 @@ PERIOD_DAYS_BY_PERIOD = {
     "yearly":  30,
 }
 
-# RevenueCat event types we care about. The webhook handler maps each
-# to either a "grant" or "revoke" of the subscription state.
+# RevenueCat event types, read only by apply_subscription_event below,
+# which is not called any more.
 RC_GRANT_EVENTS = {
     "INITIAL_PURCHASE",
     "RENEWAL",
@@ -181,9 +183,10 @@ class EntitlementCheck:
     #       "credit" → decrement credit_balance via consume_user_credit RPC
     #       "trial"  → trial_generations_used counter
     #     None when allowed=False.
-    #   can_buy_credits — True iff allowed=False AND user is a subscriber
-    #     AND credit_balance == 0. Frontend opens the PAYG floating
-    #     window when this is True instead of the upgrade-ladder paywall.
+    #   can_buy_credits — True iff allowed=False AND a credit pack would
+    #     unblock the user: a subscriber at a cap, or a free user whose
+    #     trial is used up. Frontend opens the PAYG floating window when
+    #     this is True instead of the subscription paywall.
     credit_balance: int = 0
     consumed_from: Optional[str] = None
     can_buy_credits: bool = False
@@ -350,7 +353,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
     effective_cap = TRIAL_GEN_CAP + feedback_bonus
 
     if trial_started is None:
-        # First-ever generate call — stamp trial_started_at for
+        # First check for this user — stamp trial_started_at for
         # analytics. The counter is bumped by record_generation
         # after the AI call succeeds.
         _start_trial(user_id)

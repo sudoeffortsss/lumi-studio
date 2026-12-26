@@ -42,9 +42,7 @@ V1.0.1 SKUs:
 Design invariant: the Large pack costs the same per generation ($0.20)
 as a fully used Weekly plan, and the same $9.99 as the Monthly plan.
 
-Expiration: 365 days from purchase, recorded per-row. V1.0.1 does
-NOT enforce expiry on read — that's V1.2 sweeper work. The
-users.credits_oldest_expires_at hint lets the UI surface expiry.
+Expiration: none. Credits do not expire (since 2026-05-16).
 """
 
 from __future__ import annotations

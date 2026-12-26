@@ -45,15 +45,15 @@ demo: demo-build  ## run the app in your browser on sample data, at http://local
 check: static analyze test test-api  ## the gate. run this before saying you verified something
 	@printf "\n\033[32mOK\033[0m  all gates passed\n"
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
-	@printf "    Covered: the PSR scoring logic; the at-most-once guarantee on\n"
-	@printf "    /api/generate for a SEQUENTIAL replay (FINDINGS F7); the two\n"
-	@printf "    counter resets in the subscription sync; and which entitlement\n"
-	@printf "    the V2 parser selects.\n"
-	@printf "    Not covered: the purchase-grant guard (F4); the CONCURRENT replay\n"
-	@printf "    window on /api/generate, which is open (F7); and every other path\n"
-	@printf "    through $(API_PY_LINES) lines of Python.\n\n"
+	@printf "    Covered: the PSR scoring logic; a repeat of /api/generate that comes\n"
+	@printf "    after the first has finished (F7); the two counter resets in the\n"
+	@printf "    subscription sync; which entitlement the V2 parser selects; the photo\n"
+	@printf "    sweep behind account deletion; and the demo backend.\n"
+	@printf "    Not covered: the purchase-grant guard (F4); two /api/generate calls\n"
+	@printf "    that overlap, which both run (F7); and every other path through\n"
+	@printf "    $(API_PY_LINES) lines of Python.\n\n"
 
-static:  ## repository checks, one per class of defect already shipped here
+static:  ## repository checks: assets, fonts, translations, migrations, grants, secrets, deploy
 	@printf "\033[1m--- repository checks ---\033[0m\n"
 	@python3 tools/repo_checks.py all
 
@@ -90,13 +90,12 @@ PYTHON ?= $(or $(shell command -v python3.11),$(shell command -v python3.12),$(s
 	@.venv/bin/pip install --quiet --upgrade pip
 	@.venv/bin/pip install --quiet -r api/requirements.txt pytest
 
-# Characterization tests, not correctness tests. They pin what the handler
+# Mostly characterization tests, not correctness tests. They pin what the backend
 # does today, including the parts that are uncomfortable, so that a change in
 # behavior registers as a failure and somebody decides on purpose whether it
-# was wanted. Both were deliberately broken once and observed to fail before
-# being committed.
-test-api: .venv  ## backend characterization tests for the money path
-	@printf "\n\033[1m--- api characterization tests ---\033[0m\n"
+# was wanted.
+test-api: .venv  ## backend tests: generate, subscription sync, account deletion
+	@printf "\n\033[1m--- api tests ---\033[0m\n"
 	@.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings
 
 baseline:  ## what every gate reports today, without failing

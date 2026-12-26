@@ -106,8 +106,8 @@ def ensure_user_exists(
     res = db.table("users").select("id, country, locale_raw").eq("id", user.id).execute()
     if not res.data:
         try:
-            # Trial counters (trial_started_at / trial_generations_used) are
-            # set lazily on first /api/generate, not here.
+            # The trial columns are left alone here. entitlement_manager sets
+            # them.
             new_row = {"id": user.id}
             if locale_raw:
                 new_row["locale_raw"] = locale_raw

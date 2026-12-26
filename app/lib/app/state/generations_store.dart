@@ -33,8 +33,8 @@ class GenerationsStore extends ChangeNotifier {
   /// paywall gate (Gallery/Home/Profile) — reflects the just-
   /// incremented trial counter immediately, without waiting for the
   /// next screen to fire its own refresh. Without this hook, the
-  /// 10th generation succeeds but the cached state still says "1
-  /// remaining"; the user taps another template and gets a flicker
+  /// last free generation succeeds but the cached state still says
+  /// "1 remaining"; the user taps another template and gets a flicker
   /// of TryOnSelfie before the paywall surfaces.
   ///
   /// Failed jobs do NOT fire this — `record_generation` only runs on
@@ -413,8 +413,9 @@ class GenerationsStore extends ChangeNotifier {
   /// Store-boundary backstop against a double charge: a re-tap or
   /// cross-screen re-entry for the SAME template while a job is already
   /// running would fire a second /api/generate = a second credit/trial
-  /// charge (the backend has no idempotency key). Per-screen UI booleans
-  /// are the first line; this makes the store self-protecting regardless.
+  /// charge. The backend cannot tell, because every tap makes its own
+  /// client_request_id. Per-screen UI booleans are the first line; this
+  /// makes the store self-protecting regardless.
   bool _isDuplicateInFlight(String templateId) {
     final job = _current;
     if (job != null && job.isInFlight && job.templateId == templateId) {
@@ -818,8 +819,8 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
-  /// Permanently delete a past generation. Backend wipes both the
-  /// generations table row and the result image from storage; we
+  /// Delete a past generation. The backend hides it (a soft delete) and
+  /// keeps the row and the image until the account is deleted; we
   /// optimistically drop it from the history list locally and revert
   /// on failure.
   Future<void> deleteGeneration(String generationId) async {

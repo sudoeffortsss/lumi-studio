@@ -49,7 +49,7 @@ def get_archetype_bundles(
 
 
 # ==================================================================
-# Data — templates and products (admin / debug).
+# Looks and products.
 # ==================================================================
 @router.get("/api/templates",
          response_model=res_models.LookBundlesResponse,
@@ -66,11 +66,9 @@ def get_templates(
     (γ cardinality: when an archetype owns >1 template, exactly one is
     marked primary — the canonical one ResultScreen jumps to).
 
-    `image_asset` falls back to a derived local path
-    (`assets/looks/<id>.png`) when the DB row has no image_url; this
-    preserves the existing IPA-bundled image flow for the 10 V1 looks
-    while letting newly DB-added templates ship their image_url for
-    Image.network rendering on the client (see SmartLookImage helper).
+    `image_asset` is the row's image_url. A row without one gets the old
+    bundled path (`assets/looks/<id>.png`), which the app no longer
+    ships, so SmartLookImage shows a plain cream tile.
 
     Localization: title/tagline use pick_text (text fallback). palette
     + application_steps use pick_jsonb (JSONB fallback that preserves
@@ -105,8 +103,7 @@ def get_templates(
         looks: list[res_models.LookBundleItem] = []
         for row in templates:
             tid = row["id"]
-            # Prefer DB-stored image_url (post-pipeline new templates);
-            # fall back to the V1 IPA-bundled local asset path.
+            # See image_asset in the docstring.
             img = row.get("image_url") or f"assets/looks/{tid}.png"
             looks.append(
                 res_models.LookBundleItem(

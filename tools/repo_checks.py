@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Static repository checks, one per class of defect this project has actually shipped.
+"""Static repository checks, one per class of defect.
 
-Every check below exists because something in this class already went wrong here, and
-every one of them names that incident. Checks that would need a running database, a
-network call or a real device are deliberately out of scope: this file must stay fast
-enough that `make check` is run without thinking about it.
+All but `secrets` exist because something in that class already went wrong here, and
+each names the incident. Checks that would need a running database, a network call or a
+real device are deliberately out of scope: this file must stay fast enough that
+`make check` is run without thinking about it.
 
 Standard library only. No dependency may be added to make a check possible; if a check
 needs one, it belongs in a test instead.
@@ -277,9 +277,9 @@ SKIP_DIRS = {".git", "build", ".dart_tool", "node_modules", ".venv", "Pods"}
 def check_secrets() -> Result:
     """No credential-shaped literal may sit in a tracked source file.
 
-    Preventive rather than historical: no key has leaked from this repo. It is here
-    because a leak is the one failure in this project that cannot be undone. A push
-    reverts, a deploy rolls back, a key that has been read cannot be un-read.
+    Preventive. It is here because a leak is the one failure in this project that
+    cannot be undone. A push reverts, a deploy rolls back, a key that has been read
+    cannot be un-read.
 
     .env files are skipped: that is where credentials are supposed to live, and
     .gitignore keeps them out of the repository.

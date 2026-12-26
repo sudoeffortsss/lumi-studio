@@ -8,15 +8,16 @@ from api.core.config import settings
 class SubscriptionManager:
     """
     Backend proxy for RevenueCat.
-    
-    check_status_local reads our own database and is what gates a generation.
-    sync_with_revenuecat goes out to RevenueCat and writes the answer back; it
-    runs on app start and on restore-purchases, not on the hot path.
+
+    sync_with_revenuecat asks RevenueCat and writes the answer to our own
+    database. It runs when the app's copy changes, after a purchase or a
+    restore, and on every RevenueCat webhook. A generation is gated by
+    entitlement_manager, which reads only that database.
     """
 
     def check_status_local(self, user_id: str) -> bool:
         """
-        Called before a generation.
+        Answers GET /api/subscription/status.
         Database only, no network. Expiry is handled lazily: a row that has
         passed its date is corrected here rather than by a sweep.
         """

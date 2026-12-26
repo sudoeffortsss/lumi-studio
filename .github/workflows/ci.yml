@@ -4,8 +4,8 @@
 #   "all gates passed" was a statement about that machine, not about this repo.
 #
 #   A gate with no trigger is a gate somebody has to remember. docs/findings.md F9 is
-#   exactly that failure: `flutter test` was documented from the first commit and
-#   the suite still sat red for 114 days, because nothing ran it without being
+#   exactly that failure: the broken file's own header said to run `flutter test`,
+#   and the suite still sat red for 114 days, because nothing ran it without being
 #   asked. The Makefile closed the first half of F9. This file is the other half.
 #
 #   The gate itself is still `make check`. This file does not add a single check.
@@ -40,13 +40,12 @@ jobs:
         with:
           python-version: "3.11"
 
-      # Six repository checks, one per class of defect already shipped here.
       # Runs on the plain `python3` that setup-python just pinned.
       - name: make static
         run: make static
 
-      # The characterization tests for the generate path. PYTHON is overridden so
-      # the venv matches production (3.11) instead of the dev machine's 3.12.
+      # PYTHON is set so the venv is built with the 3.11 pinned above, which is
+      # what production runs.
       - name: make test-api
         run: make PYTHON=python3 test-api
 

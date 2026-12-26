@@ -114,14 +114,13 @@ class SaveQuizResultRequest(BaseModel):
 
 # --- 5. PAYG credit pack purchase (V1.0.1) ---
 class PurchaseCreditPackRequest(BaseModel):
-    """Client confirms a successful Apple consumable IAP purchase via
-    RevenueCat. Server validates the transaction by triggering an RC
-    sync (which fetches non_subscriptions and idempotently grants).
+    """Client reports a finished Apple consumable purchase made through
+    RevenueCat. The server asks RevenueCat to sync, which grants every
+    pack it has on record.
 
-    Both fields are informational; the actual grant is driven by RC's
-    non_subscriptions list (anti-spoof). A malicious client posting a
-    fabricated rc_transaction_id can't inflate balance because that
-    transaction won't appear in RC's response.
+    If RevenueCat has not seen the purchase yet, the server grants from
+    these two fields instead, so they are trusted input. See
+    docs/findings.md F12.
     """
     product_id: str = Field(
         ...,

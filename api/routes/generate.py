@@ -90,9 +90,9 @@ def generate_image(
             )
 
     # Idempotency: if this client_request_id already produced a generation
-    # for this user, return it WITHOUT re-generating or re-charging. Guards a
-    # replayed POST (network retry / proxy / re-tap) from double-charging —
-    # the client guards too; this is the server-side at-most-once guarantee.
+    # for this user, return it WITHOUT re-generating or re-charging. This
+    # holds for a repeat that arrives after the first request has finished.
+    # Two copies that overlap in time both run: docs/findings.md F7.
     if payload.client_request_id:
         dup = (
             db.table("generations")
@@ -144,11 +144,11 @@ def generate_image(
     if not settings.BYPASS_CREDITS:
         check = entitlement_manager.can_generate(user_id)
         if not check.allowed:
-            # 402 with machine-readable reason. V1.0.1 additions:
-            # `can_buy_credits=True` signals to subscriber clients that
-            # the PAYG floating window should open (instead of the
-            # existing upgrade-ladder paywall). `credit_balance` lets
-            # the client surface "X credits remaining" hints.
+            # 402 with machine-readable reason. `can_buy_credits=True`
+            # tells the client to open the credit-pack window instead of
+            # the subscription paywall: for a subscriber at a cap, and
+            # for a free user whose trial is used up. `credit_balance`
+            # lets the client surface "X credits remaining" hints.
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail={
@@ -177,9 +177,8 @@ def generate_image(
         # `look_bundles.json`, but those curation entries only carry
         # name/brand (no image_url / purchase_link / id), which yielded
         # blank-white-tile cards on the client's RECENT PRODUCTS strip.
-        # product_finder.get_products_for_template handles its own
-        # fallback (random 3 from products table) when the template has
-        # no product_tags or no matching rows.
+        # product_finder falls back to three products when the template
+        # has no product_tags. A tag with nothing in stock adds nothing.
         finder_rows = product_finder.get_products_for_template(template_id)
         recommendations = [
             res_models.ProductRecommendation(
@@ -193,13 +192,11 @@ def generate_image(
             for p in finder_rows
         ]
 
-        # Backfill generations.archetype_id if the ai_painter only wrote
-        # template_id. Resolution priority for archetype_id:
-        #   1. payload.archetype_id (client sent it explicitly)
-        #   2. templates.archetype_id (template's bound archetype, if any)
-        # The same query also reads is_favorite back so the client can
-        # hydrate the bookmark chip's filled/outline state without a
-        # follow-up call.
+        # Fill in what the ai_painter did not write on the row:
+        #   archetype_id       the client's, else the template's own
+        #   client_request_id  the key the duplicate lookup above reads
+        # A second query reads is_favorite back, so the client can draw the
+        # bookmark chip without a follow-up call.
         gen_id = ai_result.get("generation_id")
         is_favorite = False
         archetype_id_for_backfill = payload.archetype_id

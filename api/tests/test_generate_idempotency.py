@@ -20,8 +20,8 @@ class this project keeps hitting: a claim written somewhere with no mechanism
 forcing it to stay true.
 
 Why this path and not another: it is the only quota-consuming POST in the API,
-and getting it right took four attempts (FINDINGS F7). Three client-side guards
-each looked sufficient and each covered a narrower case than the last.
+and it needed four guards (FINDINGS F7). Each of the three in the app covers a
+narrower case than it looks like it does.
 
 Production carried 784 of these keys with zero duplicates, plus 7 older rows
 with a null key. That is from a direct query against the production database on

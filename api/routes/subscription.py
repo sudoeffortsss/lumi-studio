@@ -51,7 +51,7 @@ def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
 # Idempotent end-to-end via the UNIQUE rc_transaction_id constraint
 # on credit_pack_purchases. Three converging write paths all hit the
 # same idempotent insert+increment:
-#   (a) Client POST here right after Purchases.purchaseStoreProduct
+#   (a) Client POST here right after Purchases.purchasePackage
 #   (b) RC webhook → sync_with_revenuecat → _reconcile_credits
 #   (c) /api/subscription/sync (restore-purchases path) → same reconcile
 # ==================================================================
@@ -64,28 +64,23 @@ def purchase_credit_pack(
     Apple consumable IAP via RevenueCat.
 
     Flow:
-      1. Client purchases via Purchases.purchaseStoreProduct()
+      1. Client purchases via Purchases.purchasePackage()
       2. Client receives transactionIdentifier
       3. Client POSTs {product_id, rc_transaction_id} here
       4. Server triggers sync_with_revenuecat which fetches RC's
          non_subscriptions and idempotently grants each pack tx
-      5. Server VERIFIES the balance actually grew (catches silent
-         grant failures — see 2026-05-16 silent-grant-fail bug).
-      6. If reconcile didn't grant (RC eventual consistency lag), fall
-         back to direct grant from client-supplied rc_transaction_id.
-      7. Returns authoritative new balance.
+      5. If the balance did not grow by the size of the pack,
+         RevenueCat has not seen the purchase yet (0-30s lag), and
+         the server grants from the two posted fields.
+      6. Returns the balance. A grant that fails in the database is
+         logged and still answers success, with the old balance.
 
-    Anti-spoof:
-      Primary path goes through sync_with_revenuecat, which only
-      grants transactions RC has on record. Fallback path trusts
-      the client's tx_id but only fires when the primary failed —
-      this opens a small spoof window but bounded by the UNIQUE
-      constraint on credit_pack_purchases.rc_transaction_id (a
-      malicious client can't replay-grant since the second insert
-      will be a no-op). The trade-off is intentional: silent failure
-      after a real Apple charge is worse than tolerating bounded
-      spoof risk in the fallback. Tighten by adding rate limit if
-      abuse appears in production.
+    Step 5 trusts the client. The same transaction id never pays
+    twice, because credit_pack_purchases.rc_transaction_id is UNIQUE,
+    but an invented one is new every time, so a signed-in user could
+    give themselves a pack. It was a trade: a paid pack that never
+    arrives is worse. Closing it means looking that one transaction
+    up at RevenueCat first. See docs/findings.md F12.
 
     Switched 2026-05-16 from verify_token to ensure_user_exists so
     first-purchase-before-first-generate users get their users row
@@ -180,10 +175,9 @@ def purchase_credit_pack(
 
 @router.get("/api/credits/balance", tags=["Subscription"])
 def get_credit_balance(user: UserPayload = Depends(verify_token)):
-    """Returns the user's current credit balance. Used by the Flutter
-    EntitlementStore on boot + post-purchase refreshes. Always 200,
-    returns 0 for users with no credits. (Expiration removed 2026-05-16
-    per "credits don't expire" policy.)"""
+    """Returns the user's current credit balance. Always 200, returns 0
+    for users with no credits. The app does not call this: it reads the
+    same number from /api/entitlement."""
     return {
         "credit_balance": credit_manager.get_balance(user.id),
     }
