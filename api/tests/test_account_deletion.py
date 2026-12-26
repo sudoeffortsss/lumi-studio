@@ -90,6 +90,14 @@ def test_an_account_is_not_called_deleted_while_photos_are_left(client, supabase
     assert (supabase.users, supabase.files) == (set(), [])
 
 
+def test_an_account_is_not_called_deleted_while_the_user_is_left(client, supabase, monkeypatch):
+    def refuse(user_id):
+        raise AuthApiError("Database error deleting user", 500, "unexpected_failure")
+
+    monkeypatch.setattr(supabase, "delete_user", refuse)
+    assert client.delete("/api/account").status_code == 500
+
+
 def test_a_second_try_works_when_only_the_answer_got_lost(client, supabase):
     def lost():
         raise ConnectionError("the connection dropped")

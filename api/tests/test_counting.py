@@ -30,7 +30,8 @@ def ask(client, request_id):
     )
 
 
-def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
+@pytest.fixture
+def four_at_the_same_moment(monkeypatch):
     load = entitlement_manager._load_user
 
     def slow_load(user_id):
@@ -38,10 +39,35 @@ def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
         time.sleep(0.02)  # long enough for the others to read the same number
         return row
 
+    def finish():
+        with ThreadPoolExecutor(4) as looks:
+            list(looks.map(lambda _: entitlement_manager.record_generation(TEST_USER_ID), range(4)))
+
     monkeypatch.setattr(entitlement_manager, "_load_user", slow_load)
-    with ThreadPoolExecutor(4) as looks:
-        list(looks.map(lambda _: entitlement_manager.record_generation(TEST_USER_ID), range(4)))
+    return finish
+
+
+def test_looks_that_finish_at_the_same_moment_all_count(user, four_at_the_same_moment):
+    four_at_the_same_moment()
     assert (user["trial_generations_used"], user["total_generations"]) == (4, 4)
+
+
+def test_looks_that_finish_together_take_one_credit_each(user, four_at_the_same_moment, monkeypatch):
+    """The slower ones start over, and must not pay again."""
+    paid = []
+    monkeypatch.setattr(credit_manager, "consume_credit", lambda user_id: paid.append(1) or True)
+    user.update(trial_generations_used=CAP, credit_balance=9)
+    four_at_the_same_moment()
+    assert (len(paid), user["total_generations"]) == (4, 4)
+
+
+def test_only_one_of_several_gets_the_last_free_look(user, four_at_the_same_moment, monkeypatch):
+    paid = []
+    monkeypatch.setattr(credit_manager, "consume_credit", lambda user_id: paid.append(1) or True)
+    now = subscribe(user, period_generations=9, daily_generations=9, credit_balance=9)
+    user["last_generation_at"] = now.isoformat()
+    four_at_the_same_moment()
+    assert (user["daily_generations"], len(paid)) == (10, 3)
 
 
 @pytest.mark.parametrize("ids", [("first", "second"), (None, None)], ids=["new app", "old app"])
@@ -69,6 +95,16 @@ def test_a_claim_written_late_does_not_get_past_a_look_already_let_in(client, us
     }
     generate_db.tables["generation_requests"].append(other)
     assert ask(client, "ours").status_code == 402
+
+
+def test_a_look_that_died_with_its_server_does_not_keep_the_last_try(client, user, generate_db):
+    user["trial_generations_used"] = CAP - 1
+    generate_db.tables["generation_requests"].append({
+        "user_id": TEST_USER_ID,
+        "client_request_id": "died",
+        "started_at": (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat(),
+    })
+    assert ask(client, "ours").status_code == 200
 
 
 @pytest.mark.parametrize("being_made, allowed", [(0, True), (CAP - 1, True), (CAP, False)])
@@ -110,6 +146,13 @@ def test_a_look_paid_with_a_credit_does_not_bring_back_yesterdays_count(user, mo
     entitlement_manager.record_generation(TEST_USER_ID)
     user["period_started_at"] = (now - timedelta(days=8)).isoformat()  # a new week begins
     assert entitlement_manager.can_generate(TEST_USER_ID).daily_gens_remaining == 10
+
+
+def test_a_new_day_starts_with_nothing_used(user):
+    now = subscribe(user, period_generations=10, daily_generations=10)
+    user["last_generation_at"] = (now - timedelta(days=1)).isoformat()
+    entitlement_manager.record_generation(TEST_USER_ID)
+    assert (user["daily_generations"], user["period_generations"]) == (1, 11)
 
 
 def test_a_late_read_does_not_undo_a_renewal(user):

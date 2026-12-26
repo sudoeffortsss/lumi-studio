@@ -243,7 +243,9 @@ def _make_look(
         raise
     except Exception as e:
         # Another copy of this request may have finished first. Then the
-        # database refused this one, and its look is the answer.
+        # database refused this one, and its look is the answer. The same goes
+        # for our own look, when it was saved and only its link failed. That
+        # one is never counted, which is the user's gain.
         look = generation_requests.finished(db, user_id, payload.client_request_id)
         if look:
             return _same_look_again(db, user_id, look, template_id)

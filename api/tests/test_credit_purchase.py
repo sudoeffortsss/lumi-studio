@@ -174,6 +174,24 @@ def test_the_same_pack_again_is_not_called_added_before_it_is(client, db, revenu
     assert balance(client) == 40
 
 
+def test_a_second_report_is_not_answered_with_the_first_purchase(client, db, revenuecat):
+    revenuecat.buy("tx-1", ago(minutes=10))
+    assert report(client, opened_seconds_ago=900) == (200, "added", 20)
+    assert report(client) == (202, "pending", 20)
+
+
+def test_a_report_is_kept_when_the_server_dies_while_it_asks(client, db, revenuecat, monkeypatch):
+    def dies(user_id):
+        raise RuntimeError("the server is gone")
+
+    with monkeypatch.context() as during:
+        during.setattr(subscription_manager.subscription_manager, "look_for_credit_packs", dies)
+        with pytest.raises(RuntimeError):
+            report(client)
+    revenuecat.buy("tx-1")
+    assert balance(client) == 20
+
+
 def test_nothing_is_lost_while_revenuecat_is_down(client, db, revenuecat):
     revenuecat.buy("tx-1")
     revenuecat.is_down = True
@@ -217,6 +235,10 @@ def test_a_purchase_without_the_stores_id_is_not_called_added(client, db, revenu
 def test_somebody_elses_purchase_adds_nothing(client, db, revenuecat):
     revenuecat.buy("theirs", user=OTHER_USER)
     assert report(client) == (202, "pending", 0)
+
+    theirs = {"user_id": OTHER_USER, "product_id": PACK, "purchased_at": ago(seconds=1).isoformat()}
+    db.tables["credit_pack_purchases"].append(theirs)
+    assert report(client) == (202, "pending", 0), "and theirs does not confirm ours"
 
 
 def test_what_the_old_ids_already_paid_for_is_not_added_again(client, db, revenuecat):

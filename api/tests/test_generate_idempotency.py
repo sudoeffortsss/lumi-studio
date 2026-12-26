@@ -7,14 +7,16 @@ database, the storage and the model are stand-ins.
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+from itertools import islice
 
 import pytest
 
 import api.services.entitlement_manager as entitlement_manager
 import api.services.generation_requests as generation_requests
 from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
+from api.tests.memory_db import Query
 
 
 @pytest.fixture
@@ -58,6 +60,23 @@ def test_two_copies_at_the_same_time_make_one_look(client, db, model):
     assert (len(looks(db)), spent(db)) == (1, 1)
 
 
+def test_a_look_finished_between_two_steps_of_the_second_copy_is_not_missed(client, db, model):
+    model.holds = True
+    with ThreadPoolExecutor(2) as phones:
+        first = phones.submit(ask, client)
+        call = model.next_call()
+
+        def nothing_yet_and_then_it_is_finished(look_for_it):
+            nothing = look_for_it()
+            call.go_on.set()
+            first.result(timeout=5)
+            return nothing
+
+        db.once("select", "generations", nothing_yet_and_then_it_is_finished)
+        assert ask(client).json()["generation_id"] == first.result().json()["generation_id"]
+    assert len(model.calls) == 1
+
+
 def test_the_second_copy_takes_over_when_the_first_one_fails(client, db, model):
     model.holds = True
     with ThreadPoolExecutor(2) as phones:
@@ -72,16 +91,39 @@ def test_the_second_copy_takes_over_when_the_first_one_fails(client, db, model):
     assert (len(looks(db)), spent(db)) == (1, 1)
 
 
-def test_a_request_left_by_a_dead_server_is_taken_over(client, db):
-    long_ago = datetime.now(timezone.utc) - timedelta(minutes=3)
+def left_by_a_dead_server(db, ago):
     db.tables["generation_requests"].append({
         "user_id": TEST_USER_ID,
         "client_request_id": "request-1",
-        "started_at": long_ago.isoformat(),
+        "started_at": (datetime.now(timezone.utc) - ago).isoformat(),
     })
+
+
+def test_a_request_left_by_a_dead_server_is_taken_over(client, db):
+    left_by_a_dead_server(db, timedelta(minutes=3))
     assert ask(client).status_code == 200
     assert (len(looks(db)), spent(db)) == (1, 1)
     assert db.tables["generation_requests"] == []
+
+
+def test_a_server_that_counts_as_dead_only_after_a_while_is_noticed(client, db, monkeypatch):
+    monkeypatch.setattr(generation_requests, "LONGEST_WAIT", 2)
+    left_by_a_dead_server(db, generation_requests.ABANDONED_AFTER - timedelta(seconds=0.2))
+    assert ask(client).status_code == 200
+
+
+def test_only_one_of_several_copies_takes_over_from_a_dead_server(client, db, model, monkeypatch):
+    left_by_a_dead_server(db, timedelta(minutes=3))
+    run = Query.execute
+
+    def slowly(query):
+        time.sleep(0.01)  # long enough for the others to see the same row
+        return run(query)
+
+    monkeypatch.setattr(Query, "execute", slowly)
+    with ThreadPoolExecutor(4) as phones:
+        answers = list(phones.map(lambda _: ask(client).json()["generation_id"], range(4)))
+    assert (len(set(answers)), len(model.calls)) == (1, 1)
 
 
 def test_one_is_kept_and_charged_even_when_both_are_made(client, db, model):
@@ -120,10 +162,12 @@ def test_only_a_few_copies_wait_and_the_rest_hear_so_at_once(client, db, model, 
         first = phones.submit(ask, client)
         call = model.next_call()
         copies = [phones.submit(ask, client) for _ in range(11)]
-        while sum(c.done() for c in copies) < 8:
-            time.sleep(0.01)
-        call.go_on.set()
+        try:
+            at_once = [c.result().status_code for c in islice(as_completed(copies, timeout=2), 8)]
+        finally:
+            call.go_on.set()
         answers = sorted(c.result().status_code for c in [first, *copies])
+    assert at_once == [409] * 8
     assert answers == [200] * 4 + [409] * 8
     assert generation_requests._places_to_wait._value == 3, "and the places are free again"
 
@@ -179,10 +223,50 @@ def test_a_look_saved_with_the_answer_lost_keeps_its_photo_and_counts(client, db
     assert (len(looks(db)), spent(db)) == (1, 1)
 
 
+def test_the_photo_stays_when_nobody_can_say_whether_its_look_was_saved(client, db):
+    """The row may be there, and then its photo has to be there too."""
+
+    def saved_and_then_silent(save):
+        save()
+        db.once("select", "generations", no_answer)
+        raise ConnectionError("the connection dropped")
+
+    db.once("insert", "generations", saved_and_then_silent)
+    assert ask(client).json()["storage_path"] in db.storage.buckets["generations"]
+
+
+def test_a_photo_that_was_not_stored_leaves_no_look_and_costs_nothing(client, db):
+    db.storage.is_down = True
+    assert ask(client).status_code == 500
+    assert (looks(db), spent(db)) == ([], 0)
+
+
 def test_a_look_that_was_not_saved_leaves_no_photo_and_costs_nothing(client, db):
     db.once("insert", "generations", no_answer)
     assert ask(client).status_code == 500
     assert (looks(db), spent(db), db.storage.buckets["generations"]) == ([], 0, {})
+
+
+def test_the_last_look_can_be_asked_for_again(client, db):
+    """It was made, and the phone never heard. That must not end with "please pay"."""
+    db.tables["users"][0]["trial_generations_used"] = entitlement_manager.TRIAL_GEN_CAP - 1
+    made = ask(client).json()
+    assert ask(client).json()["generation_id"] == made["generation_id"]
+
+
+def test_a_look_without_a_link_is_not_a_success(client, db, monkeypatch):
+    open_bucket = db.storage.from_
+
+    def without_links(name):
+        bucket = open_bucket(name)
+        bucket.create_signed_url = lambda path, seconds: {}
+        bucket.create_signed_urls = lambda paths, seconds: [{} for _ in paths]
+        return bucket
+
+    with monkeypatch.context() as during:
+        during.setattr(db.storage, "from_", without_links)
+        assert ask(client).status_code == 500
+    assert ask(client).json()["generation_id"] == looks(db)[0]
 
 
 def test_a_refused_request_can_be_sent_again(client, db):
