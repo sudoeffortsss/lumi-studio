@@ -69,12 +69,13 @@ import 'paywall_screen.dart';
 // module-level keeps the guard out of the public API surface.
 bool _openingTryOn = false;
 
-/// What the server says now. After 800 ms the page goes by what the store knew,
-/// so that a slow network does not make a tap feel dead or block the way back.
-/// The server decides again when the look is asked for.
-Future<void> _refreshBriefly(EntitlementStore entitlement) => entitlement
+/// Asks the server what the user may do, and says whether it has answered. After
+/// 800 ms the page goes on without, so that a slow network does not make a tap
+/// feel dead or block the way back. The server decides again when the look is
+/// asked for.
+Future<bool> _refreshBriefly(EntitlementStore entitlement) => entitlement
     .refresh()
-    .timeout(const Duration(milliseconds: 800), onTimeout: () {});
+    .timeout(const Duration(milliseconds: 800), onTimeout: () => false);
 
 class TryOnSelfieScreen extends StatefulWidget {
   /// The template the user wants to try on. id matches a row in
@@ -93,10 +94,8 @@ class TryOnSelfieScreen extends StatefulWidget {
   /// every successful generation (wired in main.dart via
   /// `GenerationsStore.onGenerationSuccess`).
   ///
-  /// [_bailIfBlocked] inside the screen's initState provides
-  /// defense-in-depth — it does an awaited refresh + recheck after
-  /// landing, catching the rare cross-device sync window where
-  /// cached state is stale.
+  /// [_bailIfBlocked] inside the screen's initState asks once more after
+  /// landing, for the rare case that another device used the last try.
   static Future<void> open(
     BuildContext context, {
     required String templateId,
@@ -375,7 +374,9 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
   Future<bool> _bailIfBlockedInner() async {
     final entitlement = EntitlementScope.of(context);
     final navigator = Navigator.of(context);
-    await _refreshBriefly(entitlement);
+    // The page was opened because the user may go on, or has just paid. Only
+    // a new answer can change that, and not what was known before.
+    if (!await _refreshBriefly(entitlement)) return false;
     if (!mounted) return false;
 
     final reason = entitlement.reason;
@@ -805,92 +806,11 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     }
 
     final entitlement = EntitlementScope.of(context);
-    await _refreshBriefly(entitlement);
+    final isAnswered = await _refreshBriefly(entitlement);
     if (!mounted) return;
-
-    // Cap-hit states: abort the generation flow and surface a
-    // transient top capsule (4s) so the user sees why their Next
-    // tap didn't go anywhere.
-    if (entitlement.reason == EntitlementReason.dailyCapHit) {
-      setState(() => _busy = false);
-      LumiNotifications.show(
-        context,
-        AppLocalizations.of(context)!.capDailyHit,
-        icon: null,
-        duration: const Duration(seconds: 4),
-      );
-      return;
-    }
-    if (entitlement.reason == EntitlementReason.periodCapHit &&
-        entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
-      setState(() => _busy = false);
-      LumiNotifications.show(
-        context,
-        AppLocalizations.of(context)!.capPeriodHit,
-        icon: null,
-        duration: const Duration(seconds: 4),
-      );
-      return;
-    }
-
-    // All other blocked states → paywall, possibly filtered to the
-    // upgrade ladder (weekly cap-hit → monthly+yearly only;
-    // monthly cap-hit → yearly only).
-    //
-    // confirmShouldShowPaywall: divergence-aware. If RC SDK actually
-    // says the user is pro, sync backend first; if backend then
-    // agrees, fall through to startGeneration instead of paywalling
-    // a paying customer.
-    if (await entitlement.confirmShouldShowPaywall()) {
-      if (!mounted) return;
-      setState(() => _busy = false);
-      final reason = entitlement.reason;
-      final period = entitlement.subscriptionPeriod;
-      // PAYG-first trial wall (2026-07-08): a trial-exhausted FREE
-      // user gets the credit-pack window (Small preselected) instead
-      // of the subscription paywall, so the first price they see is
-      // $1.99 rather than $6.99 a week. Subscriptions remain one
-      // tap away via the window's "see plans" ghost link. The
-      // divergence guard above still ran, so a stale trial_exhausted
-      // for an actually-pro user never reaches this branch.
-      if (reason == EntitlementReason.trialExhausted) {
-        // No survey offer on the wall (decided 2026-07-19) — see
-        // the matching note in `TryOnSelfieScreen.open`. Straight to the
-        // PAYG credit window; unblocked → fall through to startGeneration.
-        final unblocked = await CreditPackFloatingWindow.showForTrialExhausted(
-          context,
-        );
-        if (!unblocked) return;
-        if (!mounted) return;
-        setState(() => _busy = true);
-      } else {
-        // Only override the headline for upgrade-ladder cases (weekly
-        // / monthly cap-hit) where context-specific copy is genuinely
-        // useful.
-        String? headline;
-        if (reason == EntitlementReason.periodCapHit) {
-          final l10n = AppLocalizations.of(context)!;
-          if (period == SubscriptionPeriod.weekly) {
-            headline = l10n.capUpgradePromptWeekly;
-          } else if (period == SubscriptionPeriod.monthly) {
-            headline = l10n.capUpgradePromptMonthly;
-          }
-        }
-        final unlocked = await PaywallScreen.show(
-          context,
-          contextHeadline: headline,
-          restrictToTiers: entitlement.upgradeLadderTargets,
-        );
-        // User dismissed without subscribing → stay on this screen
-        // with the selfie still picked so they can decide. User
-        // completed purchase/restore → fall through to the generation
-        // kickoff below; their tap on Continue is honored seamlessly
-        // without a second tap.
-        if (!unlocked) return;
-        if (!mounted) return;
-        setState(() => _busy = true);
-      }
-    }
+    // Without an answer the look is asked for anyway. If the server refuses
+    // it, the page of the look offers the ways to go on.
+    if (isAnswered && !await _mayGoOn(entitlement)) return;
     if (!mounted) return;
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
@@ -919,6 +839,95 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       Navigator.of(context)
           .pushReplacement(FullLookScreen.route(widget.templateId));
     });
+  }
+
+  /// Whether the server's answer lets the look be made. If not, this says why,
+  /// or offers what would change it, and waits for that.
+  Future<bool> _mayGoOn(EntitlementStore entitlement) async {
+    // Cap-hit states: abort the generation flow and surface a
+    // transient top capsule (4s) so the user sees why their Next
+    // tap didn't go anywhere.
+    if (entitlement.reason == EntitlementReason.dailyCapHit) {
+      setState(() => _busy = false);
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capDailyHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
+      return false;
+    }
+    if (entitlement.reason == EntitlementReason.periodCapHit &&
+        entitlement.subscriptionPeriod == SubscriptionPeriod.yearly) {
+      setState(() => _busy = false);
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.capPeriodHit,
+        icon: null,
+        duration: const Duration(seconds: 4),
+      );
+      return false;
+    }
+
+    // All other blocked states → paywall, possibly filtered to the
+    // upgrade ladder (weekly cap-hit → monthly+yearly only;
+    // monthly cap-hit → yearly only).
+    //
+    // confirmShouldShowPaywall: divergence-aware. If RC SDK actually
+    // says the user is pro, sync backend first; if backend then
+    // agrees, fall through to startGeneration instead of paywalling
+    // a paying customer.
+    if (await entitlement.confirmShouldShowPaywall()) {
+      if (!mounted) return false;
+      setState(() => _busy = false);
+      final reason = entitlement.reason;
+      final period = entitlement.subscriptionPeriod;
+      // PAYG-first trial wall (2026-07-08): a trial-exhausted FREE
+      // user gets the credit-pack window (Small preselected) instead
+      // of the subscription paywall, so the first price they see is
+      // $1.99 rather than $6.99 a week. Subscriptions remain one
+      // tap away via the window's "see plans" ghost link. The
+      // divergence guard above still ran, so a stale trial_exhausted
+      // for an actually-pro user never reaches this branch.
+      if (reason == EntitlementReason.trialExhausted) {
+        // No survey offer on the wall (decided 2026-07-19) — see
+        // the matching note in `TryOnSelfieScreen.open`. Straight to the
+        // PAYG credit window; unblocked → fall through to startGeneration.
+        final unblocked = await CreditPackFloatingWindow.showForTrialExhausted(
+          context,
+        );
+        if (!unblocked) return false;
+        if (!mounted) return false;
+        setState(() => _busy = true);
+      } else {
+        // Only override the headline for upgrade-ladder cases (weekly
+        // / monthly cap-hit) where context-specific copy is genuinely
+        // useful.
+        String? headline;
+        if (reason == EntitlementReason.periodCapHit) {
+          final l10n = AppLocalizations.of(context)!;
+          if (period == SubscriptionPeriod.weekly) {
+            headline = l10n.capUpgradePromptWeekly;
+          } else if (period == SubscriptionPeriod.monthly) {
+            headline = l10n.capUpgradePromptMonthly;
+          }
+        }
+        final unlocked = await PaywallScreen.show(
+          context,
+          contextHeadline: headline,
+          restrictToTiers: entitlement.upgradeLadderTargets,
+        );
+        // User dismissed without subscribing → stay on this screen
+        // with the selfie still picked so they can decide. User
+        // completed purchase/restore → fall through to the generation
+        // kickoff below; their tap on Continue is honored seamlessly
+        // without a second tap.
+        if (!unlocked) return false;
+        if (!mounted) return false;
+        setState(() => _busy = true);
+      }
+    }
+    return true;
   }
 
   @override

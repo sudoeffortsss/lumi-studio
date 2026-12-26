@@ -64,6 +64,19 @@ class _DeadServer extends _Server {
       Completer<Map<String, dynamic>>().future;
 }
 
+/// Answers a purchase at once, and other questions only when the test does.
+class _SlowServer extends _Server {
+  _SlowServer() : super(listedAfter: 0);
+
+  final questions = <Completer<Map<String, dynamic>>>[];
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) {
+    questions.add(Completer());
+    return questions.last.future;
+  }
+}
+
 /// Gives ten looks for the survey, to somebody who has none left.
 class _Rewarding extends ApiClient {
   _Rewarding() : super(baseUrl: '');
@@ -159,6 +172,35 @@ void main() {
     expect(ended, isNull);
     await wait(tester, 2);
     expect(ended, CreditPackPurchaseOutcome.serverProcessing);
+  });
+
+  test('credits that were just bought count, whatever was said before',
+      () async {
+    const refusal = {
+      'allowed': false,
+      'reason': 'trial_exhausted',
+      'credit_balance': 0,
+    };
+    final server = _SlowServer();
+    final store = EntitlementStore(
+      api: server,
+      subscription: _Store(const PurchaseResult.success()),
+    );
+    addTearDown(store.dispose);
+    store.recordRefusal(refusal);
+    final asked = store.refresh();
+
+    final outcome = await store.purchaseCreditPack(_package);
+    expect(outcome, CreditPackPurchaseOutcome.success);
+    expect(store.allowed, isTrue);
+    expect(await store.confirmShouldShowPaywall(), isFalse);
+
+    server.questions.first.complete(refusal);
+    await pumpEventQueue();
+    expect(store.allowed, isTrue, reason: 'asked before the purchase');
+    expect(server.questions, hasLength(2), reason: 'so it asks again');
+    server.questions.last.complete({'allowed': true, 'reason': 'credit_only'});
+    expect(await asked, isTrue);
   });
 
   test('the reward for the survey counts at once', () async {

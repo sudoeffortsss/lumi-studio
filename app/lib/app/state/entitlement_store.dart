@@ -479,8 +479,12 @@ class EntitlementStore extends ChangeNotifier {
   //
   // Fix: coalesce concurrent callers onto a single in-flight future
   // and have all callers actually await that future's completion.
-  Future<void>? _refreshFuture;
+  Future<bool>? _refreshFuture;
   Future<void>? _syncFuture;
+
+  /// Counts the packs that were bought, so that an answer can tell whether it
+  /// was asked for before the last one.
+  int _purchases = 0;
 
   /// True if the most recent backend / RC check says generate is
   /// allowed. Optimistic on first boot — flips to false once
@@ -655,21 +659,25 @@ class EntitlementStore extends ChangeNotifier {
   ///
   /// Failures are swallowed — the store keeps its previous state
   /// rather than flapping to a "blocked" UI on a network blip.
-  Future<void> refresh() async {
+  /// Returns whether the server answered.
+  Future<bool> refresh() async {
     final pending = _refreshFuture;
     if (pending != null) return pending;
     final future = _doRefresh();
     _refreshFuture = future;
     try {
-      await future;
+      return await future;
     } finally {
       _refreshFuture = null;
     }
   }
 
-  Future<void> _doRefresh() async {
+  Future<bool> _doRefresh() async {
     try {
+      final before = _purchases;
       final body = await _api.getJson('/api/entitlement');
+      // An answer from before a purchase would take the credits away again.
+      if (_purchases != before) return await _doRefresh();
       _allowed = body['allowed'] as bool? ?? false;
       _reason = EntitlementReason.fromString(body['reason'] as String?);
       _trialGensRemaining = body['trial_gens_remaining'] as int?;
@@ -690,8 +698,10 @@ class EntitlementStore extends ChangeNotifier {
       unawaited(_observeTrialRemaining(_trialGensRemaining));
       _loaded = true;
       notifyListeners();
+      return true;
     } catch (e) {
       debugPrint('EntitlementStore.refresh failed: $e');
+      return false;
     }
   }
 
@@ -882,8 +892,16 @@ class EntitlementStore extends ChangeNotifier {
     // rest comes with a refresh that nobody waits for. Waiting for it put 200
     // to 500 ms between Apple's "thank you" and ours (2026-05-17).
     final serverBalance = added['credit_balance'] as int?;
+    _purchases++;
     if (serverBalance != null) {
       _creditBalance = serverBalance;
+      if (serverBalance > 0 && !_allowed) {
+        // What the server said before the purchase is over.
+        _allowed = true;
+        _reason = _subscriptionPeriod == null
+            ? EntitlementReason.creditOnly
+            : EntitlementReason.subscribed;
+      }
       notifyListeners();
     }
     unawaited(refresh());
