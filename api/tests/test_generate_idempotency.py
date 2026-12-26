@@ -162,6 +162,14 @@ def test_a_failed_lookup_does_not_block_the_next_try(client, db):
     assert ask(client).status_code == 200
 
 
+def test_a_claim_written_with_the_answer_lost_does_not_block_the_next_try(client, db):
+    db.once("upsert", "generation_requests", answer_lost)
+    with pytest.raises(ConnectionError):
+        ask(client)
+    assert db.tables["generation_requests"] == []
+    assert ask(client).status_code == 200
+
+
 def test_a_look_saved_with_the_answer_lost_keeps_its_photo_and_counts(client, db):
     db.once("insert", "generations", answer_lost)
     made = ask(client)

@@ -58,6 +58,18 @@ def test_the_last_try_starts_one_look_and_not_two(client, user, model, ids):
     assert user["trial_generations_used"] == CAP
 
 
+def test_a_claim_written_late_does_not_get_past_a_look_already_let_in(client, user, generate_db):
+    """Ours is a second older on paper. The other one was checked before ours was there."""
+    user["trial_generations_used"] = CAP - 1
+    other = {
+        "user_id": TEST_USER_ID,
+        "client_request_id": "other",
+        "started_at": (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat(),
+    }
+    generate_db.tables["generation_requests"].append(other)
+    assert ask(client, "ours").status_code == 402
+
+
 @pytest.mark.parametrize("being_made, allowed", [(0, True), (CAP - 1, True), (CAP, False)])
 def test_a_new_user_gets_the_free_looks_and_no_more(user, being_made, allowed):
     user["trial_started_at"] = None

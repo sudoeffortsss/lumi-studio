@@ -41,12 +41,13 @@ def turn(db, user_id: str, request_id: str) -> Iterator[dict | None]:
     Claim first, look second. The other way round, the first copy could finish in
     between: its look would be missed and a second one made.
     """
-    claim, waiting = None, False
+    mark, waiting = "", False
     try:
         for _ in range(MOST_LOOKS):
-            claim = _claim(db, user_id, request_id)
+            mark = datetime.now(timezone.utc).isoformat()
+            ours = _claim(db, user_id, request_id, mark)
             look = finished(db, user_id, request_id)
-            if look or claim:
+            if look or ours:
                 break
             waiting = waiting or _places_to_wait.acquire(blocking=False)
             if not waiting:
@@ -61,8 +62,8 @@ def turn(db, user_id: str, request_id: str) -> Iterator[dict | None]:
     finally:
         if waiting:
             _places_to_wait.release()
-        if claim:
-            _let_go(db, user_id, request_id, claim)
+        # By its mark, also when nobody told us that the claim was written.
+        _let_go(db, user_id, request_id, mark)
 
 
 def finished(db, user_id: str, request_id: str) -> dict | None:
@@ -78,25 +79,24 @@ def finished(db, user_id: str, request_id: str) -> dict | None:
 
 
 def others_being_made(db, user_id: str, request_id: str) -> int:
-    """How many other looks this user has started before this one and not finished."""
+    """How many other looks this user has started and not finished. Also those that
+    started later: our claim may have been written after they were let in. Two that
+    start at the very same moment can both be refused, and asking again helps."""
     cutoff = datetime.now(timezone.utc) - ABANDONED_AFTER
     rows = (
         db.table("generation_requests")
-        .select("client_request_id, started_at")
+        .select("client_request_id")
         .eq("user_id", user_id)
+        .neq("client_request_id", request_id)
         .gte("started_at", cutoff.isoformat())
         .execute()
     ).data or []
-    started = {r["client_request_id"]: datetime.fromisoformat(r["started_at"]) for r in rows}
-    ours = started.pop(request_id, None)
-    # Of two that start together, one has to go first. The id decides a tie.
-    return sum(ours is None or (at, other) < (ours, request_id) for other, at in started.items())
+    return len(rows)
 
 
-def _claim(db, user_id: str, request_id: str) -> str | None:
-    """Our mark on the row if the claim is ours, None if somebody else has it."""
-    now = datetime.now(timezone.utc)
-    mark = now.isoformat()
+def _claim(db, user_id: str, request_id: str, mark: str) -> bool:
+    """Whether the row is ours now. The mark is the time on it, and tells our claim
+    from a later one for the same request."""
     new = (
         db.table("generation_requests")
         .upsert(
@@ -111,16 +111,16 @@ def _claim(db, user_id: str, request_id: str) -> str | None:
         .execute()
     )
     if new.data:
-        return mark
+        return True
     abandoned = (
         db.table("generation_requests")
         .update({"started_at": mark})
         .eq("user_id", user_id)
         .eq("client_request_id", request_id)
-        .lt("started_at", (now - ABANDONED_AFTER).isoformat())
+        .lt("started_at", (datetime.fromisoformat(mark) - ABANDONED_AFTER).isoformat())
         .execute()
     )
-    return mark if abandoned.data else None
+    return bool(abandoned.data)
 
 
 def _let_go(db, user_id: str, request_id: str, mark: str) -> None:
