@@ -94,8 +94,8 @@ begin
 end $$;
 
 
--- F7. One request id makes one look. The statements are the ones the backend sends
--- (api/services/generation_requests.py).
+-- F7. One request id makes one look. The statements are like the ones the backend sends
+-- (api/services/generation_requests.py), which writes its own time into started_at.
 do $$
 declare
   me     uuid := '00000000-0000-0000-0000-000000000001';
@@ -118,6 +118,22 @@ begin
     test.run('service_role', format(look, me, 'r-1')), 'refused');
   perform test.holds('somebody else may use the same id',
     test.run('service_role', format(look, other, 'r-1')), '1 row(s)');
+end $$;
+
+
+-- A selfie that is sent again replaces the first one, and only in the user's own folder.
+do $$
+declare
+  photo  text := 'insert into storage.objects (bucket_id, name) values (''user_uploads'', %L)
+                  on conflict (bucket_id, name) do update set name = excluded.name';
+  mine   text := '00000000-0000-0000-0000-000000000001/selfie.jpg';
+  theirs text := '00000000-0000-0000-0000-000000000002/selfie.jpg';
+begin
+  perform test.holds('a selfie can be uploaded', test.run('authenticated', format(photo, mine)), '1 row(s)');
+  perform test.holds('and sent again', test.run('authenticated', format(photo, mine)), '1 row(s)');
+  perform test.holds('not into the folder of somebody else',
+    test.run('authenticated', format(photo, theirs)), 'refused');
+  perform test.holds('and not without signing in', test.run('anon', format(photo, mine)), 'refused');
 end $$;
 
 

@@ -31,9 +31,12 @@ create schema storage;
 create table storage.objects (
   id        uuid primary key default gen_random_uuid(),
   bucket_id text,
-  name      text
+  name      text,
+  unique (bucket_id, name)
 );
 alter table storage.objects enable row level security;
+grant usage on schema storage to anon, authenticated;
+grant all on storage.objects to anon, authenticated;
 create function storage.foldername(name text) returns text[] language sql immutable as $$
   select string_to_array(name, '/')
 $$;

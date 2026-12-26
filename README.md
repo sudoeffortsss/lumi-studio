@@ -47,7 +47,7 @@ That last number is the problem the app did not solve. The survey that found it 
 | --- | --- |
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
 | [`api/`](api/) | The FastAPI backend that ran on Cloud Run: 28 endpoints, one file per area in `routes/`. |
-| [`supabase/`](supabase/) | The Postgres schema, as 31 migrations. |
+| [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. |
 | [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 
@@ -55,7 +55,7 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 24 Dart tests, and 77 API tests. CI runs the same steps on every push. `make test-db` builds the database from its migrations on a real Postgres and tries 70 rules, such as who may read which table. Then it sends the same purchase and the same reward from 20 connections at once. CI runs that too. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
+`make check` runs 7 repository checks, the Flutter analyzer, 24 Dart tests, and 77 API tests. CI runs the same steps on every push. `make test-db` builds the database from its migrations on a real Postgres and tries 74 rules, such as who may read which table. Then it sends the same purchase and the same reward from 20 connections at once. CI runs that too. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
 To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The content is not here: the tables with the looks and the persona texts start empty. [The prompt of one look](api/admin_tools/sample_prompt.txt) is included as a sample.
 
