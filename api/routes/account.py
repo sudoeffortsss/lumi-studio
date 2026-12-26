@@ -1,6 +1,7 @@
 """Account deletion."""
 
 from fastapi import APIRouter, Depends, HTTPException
+from supabase_auth.errors import AuthApiError
 
 from api.auth.security import UserPayload, get_current_user as verify_token
 from api.core.database import supabase_admin
@@ -11,24 +12,29 @@ router = APIRouter()
 # ==================================================================
 # Account — Apple App Store Guideline 5.1.1(v) account deletion.
 # ==================================================================
-def _sweep_user_storage(admin, bucket: str, user_id: str) -> int:
-    """Delete every object under <user_id>/ in `bucket`, and say how many.
+def _sweep(bucket, folder: str) -> int:
+    """Delete every file under `folder`, and say how many there were.
 
-    Both the `generations` and `user_uploads` buckets key every object
-    under a flat "<user_id>/<filename>" path (see ai_painter_gemini.py
-    and the Flutter selfie_uploader), so listing that one folder
-    catches everything — including try-on selfies that never produced
-    a generations row. list() returns at most 100, and removing a page
-    moves the rest up, so this lists from the start each time until
-    nothing is left. Raises when files stay behind.
+    Both buckets keep a user's files in "<user_id>/<filename>" (see
+    ai_painter_gemini.py and the Flutter selfie_uploader), try-on selfies that
+    never became a look included. list() returns at most 100, and removing a
+    page moves the rest up, so this lists from the start each time until nothing
+    is left. Raises when something stays behind.
     """
-    store = admin.storage.from_(bucket)
     removed = 0
-    while files := store.list(path=user_id, options={"limit": 100}):
-        gone = store.remove([f"{user_id}/{file['name']}" for file in files])
-        if not gone:
-            raise RuntimeError(f"{bucket}: none of {len(files)} files were removed")
-        removed += len(gone)
+    while entries := bucket.list(path=folder, options={"limit": 100}):
+        before = removed
+        files = []
+        for entry in entries:
+            path = f"{folder}/{entry['name']}"
+            if entry["id"] is None:  # a folder, which the app never makes
+                removed += _sweep(bucket, path)
+            else:
+                files.append(path)
+        if files:
+            removed += len(bucket.remove(files))
+        if removed == before:
+            raise RuntimeError(f"{len(entries)} entries under {folder} cannot be removed")
     return removed
 
 
@@ -59,6 +65,7 @@ def delete_account(user: UserPayload = Depends(verify_token)):
     The photos go first, because once the user is gone nobody can ask
     for them again. If one of them cannot be removed, or the identity
     cannot, the answer is a 500 and the app lets the user try again.
+    That also works when only the answer got lost and the user is gone.
     """
     user_id = user.id
     admin = supabase_admin
@@ -72,14 +79,18 @@ def delete_account(user: UserPayload = Depends(verify_token)):
         )
 
     try:
-        photos = sum(
-            _sweep_user_storage(admin, bucket, user_id)
-            for bucket in ("generations", "user_uploads")
-        )
+        buckets = [admin.storage.from_(name) for name in ("generations", "user_uploads")]
+        photos = sum(_sweep(bucket, user_id) for bucket in buckets)
         # Cascades through public.users to generations / quiz_results /
         # referral_codes; credit_pack_purchases.user_id is SET NULL
         # (ledger preserved).
-        admin.auth.admin.delete_user(user_id)
+        try:
+            admin.auth.admin.delete_user(user_id)
+        except AuthApiError as e:
+            if e.status != 404:  # 404 is an earlier try whose answer got lost
+                raise
+        # A look that was being made can have saved its photo in between.
+        photos += sum(_sweep(bucket, user_id) for bucket in buckets)
     except Exception as e:
         print(f"🔥 account-delete failed for {user_id}: {type(e).__name__}: {e}")
         raise HTTPException(
