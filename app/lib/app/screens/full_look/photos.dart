@@ -295,12 +295,8 @@ class HeroPhoto extends StatelessWidget {
   /// can re-mint the live-job signed URL via the history fallback.
   final VoidCallback? onLoadFailed;
 
-  /// Tapped from the failed-job error placeholder. Re-fires
-  /// `/api/generate` against the same `templateId` + uploaded selfie
-  /// path. Null when retry isn't meaningful here (e.g. the failure
-  /// was an entitlement 402 — the screen has already routed to the
-  /// paywall or the snackbar, and a retry CTA
-  /// would mislead the user into hammering a guaranteed-fail call).
+  /// Tapped on the failed photo. Sends the same request again, with the
+  /// selfie that is already uploaded.
   final VoidCallback? onRetry;
 
   /// Stable-key salt: bumped by the screen on load failure
@@ -373,16 +369,12 @@ class HeroPhoto extends StatelessWidget {
       // counter-reset bug, and saw the template model image
       // back as if that were their generated selfie.
       //
-      // New behaviour: explicit error placeholder. When the failure
-      // is NOT an entitlement 402 (i.e. paywallReason is null), the
-      // placeholder is tappable and re-fires the generation against
-      // the same uploaded selfie path. When paywallReason IS set,
-      // the screen's didChangeDependencies has already routed to
-      // paywall/snackbar — surface only the message, no retry CTA.
+      // New behaviour: an error placeholder that can be tapped to try
+      // again. After a refusal for payment too: the user may have paid
+      // since, and if not, the payment window opens again.
       final l10n = AppLocalizations.of(context)!;
       final hasUpload = (job!.storagePath ?? '').isNotEmpty;
-      final canRetry =
-          job!.paywallReason == null && hasUpload && onRetry != null;
+      final canRetry = hasUpload && onRetry != null;
       content = _ShimmerPlaceholder(
         tone: _PlaceholderTone.error,
         message: l10n.fullLookGenerationFailed,

@@ -165,6 +165,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     _generations = GenerationsStore(
       api: _api,
       onGenerationSuccess: _entitlement.refresh,
+      onRefused: _entitlement.recordRefusal,
     );
 
     // Connectivity drives the offline banner + flushes the quiz-result

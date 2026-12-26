@@ -217,11 +217,11 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   int _heroRetryCount = 0;
   int _histRetryCount = 0;
 
-  /// Tracks which failed-job we've already routed to the paywall, so
-  /// a single 402 from /api/generate doesn't push the paywall on
-  /// every InheritedNotifier rebuild. Keyed by job.startedAt because
-  /// jobs don't carry a stable id field.
-  DateTime? _paywallPushedForJobAt;
+  /// The refused job the user has been asked to pay for.
+  GenerationJob? _askedToPayFor;
+
+  /// The request that was sent again without the user asking for it.
+  String? _sentAgain;
 
   /// The live generation job **iff it belongs to the look on screen** —
   /// the one guarded handle every reader on this screen should use.
@@ -291,98 +291,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // didChangeDependencies first ran with status=generating.
     _refreshPins();
 
-    // Entitlement-block detection: if the live job failed with a 402
-    // from /api/generate (typically: trial just exhausted on another
-    // device, or webhook hadn't propagated subscription expiration
-    // yet), GenerationsStore stamped paywallReason on the job. Route
-    // to paywall OR friendly snackbar depending on reason + current
-    // subscription period (upgrade ladder). Guard with
-    // `_paywallPushedForJobAt` so every InheritedNotifier rebuild
-    // doesn't re-stack paywalls.
+    // Once per job, because this runs on every rebuild. After the frame,
+    // because it opens a window.
     if (job != null &&
         job.isFailed &&
         job.paywallReason != null &&
-        _paywallPushedForJobAt != job.startedAt) {
-      _paywallPushedForJobAt = job.startedAt;
-      final entitlement = EntitlementScope.of(context);
-      final reason = EntitlementReason.fromString(job.paywallReason);
-      final period = entitlement.subscriptionPeriod;
-
-      if ((reason == EntitlementReason.dailyCapHit ||
-              reason == EntitlementReason.periodCapHit) &&
-          entitlement.creditBalance == 0) {
-        // V1.0.1: PAYG floating window for any cap-hit on subscriber
-        // (any tier). The window's show() falls back to the legacy
-        // snackbar / upgrade-ladder paywall flow when the credit pack
-        // Offering isn't loaded yet (Apple IAP review pending), so
-        // this single branch handles both PAYG-on and dormant states.
-        //
-        // Race-condition guard 2026-05-18: also require
-        // `creditBalance == 0`. After a successful PAYG purchase
-        // `_creditBalance` is updated locally before the success
-        // returns, but the server-derived `reason` field stays
-        // capHit until the next /api/entitlement call. Without this
-        // guard, a user who just bought credits and quickly taps
-        // another template gets the PAYG popup re-spawned. With
-        // creditBalance > 0 we trust the credits and let them
-        // proceed — /api/generate consumes a credit.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          CreditPackFloatingWindow.show(context, reason: reason);
-        });
-      } else if (reason.shouldShowPaywallFor(period)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) async {
-          if (!mounted) return;
-          // Divergence-aware pre-paywall check (added 2026-05-14).
-          // The job carries paywallReason from the backend's 402,
-          // but the backend's state may be stale if the RENEWAL
-          // webhook was dropped — RC SDK could still know the user
-          // is pro. confirmShouldShowPaywall forces a backend sync
-          // when there's a divergence; if backend then agrees user
-          // is pro, retry the generation rather than paywalling a
-          // paying customer.
-          final stillPaywall = await entitlement.confirmShouldShowPaywall();
-          if (!mounted) return;
-          if (!stillPaywall) {
-            // Sync revealed the user is actually pro. Retry the
-            // generation against the same uploaded selfie path.
-            _retryGeneration(unblocked: true);
-            return;
-          }
-          // PAYG-first trial wall (2026-07-08) — mirrors the TryOn
-          // precheck site. Trial-exhausted free users see the
-          // credit-pack window (Small preselected, plans link inside)
-          // instead of the subscription paywall. On purchase, retry
-          // the failed generation against the same uploaded selfie —
-          // same continuation the divergence path uses above.
-          if (reason == EntitlementReason.trialExhausted) {
-            // The feedback survey is NOT offered on this wall (decided
-            // 2026-07-19). It is no longer a pay-alternative —
-            // it lives permanently on Home + Settings, plus the one-time
-            // automatic prompt below. Straight to the PAYG window.
-            final unblocked =
-                await CreditPackFloatingWindow.showForTrialExhausted(context);
-            if (!mounted) return;
-            if (unblocked) _retryGeneration(unblocked: true);
-            return;
-          }
-          // Only override the headline for upgrade-ladder cases.
-          String? headline;
-          if (reason == EntitlementReason.periodCapHit) {
-            final l10n = AppLocalizations.of(context)!;
-            if (period == SubscriptionPeriod.weekly) {
-              headline = l10n.capUpgradePromptWeekly;
-            } else if (period == SubscriptionPeriod.monthly) {
-              headline = l10n.capUpgradePromptMonthly;
-            }
-          }
-          PaywallScreen.show(
-            context,
-            contextHeadline: headline,
-            restrictToTiers: entitlement.upgradeLadderTargets,
-          );
-        });
-      }
+        !identical(job, _askedToPayFor)) {
+      _askedToPayFor = job;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askToPay(job));
     }
 
     // The one-time first-survey prompt is NOT shown here any more — it
@@ -587,41 +503,54 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     });
   }
 
-  /// Tapped from the failed-job error placeholder in [HeroPhoto], or
-  /// called with [unblocked] when the job was refused for payment and the
-  /// user has since paid. [GenerationsStore.retry] sends the same request
-  /// again, with the selfie that is already uploaded.
+  /// The server refused to make this look before the user pays. Shows what
+  /// they can buy, and makes the look if they did.
   ///
-  /// Pre-conditions enforced upstream (in [HeroPhoto]'s build):
-  ///   - failure must NOT carry a paywallReason (those are routed to
-  ///     paywall/snackbar by didChangeDependencies, retry would
-  ///     guarantee another 402), unless [unblocked]
-  ///   - job must have a non-empty storagePath (upload completed,
-  ///     so the path is reusable; if upload itself failed there's
-  ///     no path to reuse and the user must retake)
-  ///
-  /// Defense-in-depth: re-check the live job here too in case the
-  /// store's `_current` flipped between the `HeroPhoto` build and
-  /// this tap (e.g. another tab pushed a new generation).
-  void _retryGeneration({bool unblocked = false}) {
+  /// If they did not, or the purchase is not confirmed yet, the photo stays the
+  /// failed one, which can be tapped to try again. Another refusal ends up here
+  /// once more.
+  Future<void> _askToPay(GenerationJob job) async {
     if (!mounted) return;
-    final store = GenerationsScope.of(context);
-    // Guarded handle: if `current` flipped to a *different* look between
-    // the HeroPhoto build and this tap, this is null and we abort rather
-    // than retry a foreign look's job.
+    final entitlement = EntitlementScope.of(context);
+    final reason = EntitlementReason.fromString(job.paywallReason);
+    final atCap = reason == EntitlementReason.dailyCapHit ||
+        reason == EntitlementReason.periodCapHit;
+
+    // Credits that arrived since, or a subscription the server had not heard
+    // of. Send it again without asking, but only once. A server that keeps
+    // seeing it differently would otherwise be asked for ever.
+    if (entitlement.creditBalance > 0 ||
+        (!atCap && !await entitlement.confirmShouldShowPaywall())) {
+      if (_sentAgain == job.clientRequestId) return;
+      _sentAgain = job.clientRequestId;
+      _retryGeneration();
+      return;
+    }
+    if (!mounted) return;
+    final canGoOn = await switch (reason) {
+      EntitlementReason.trialExhausted =>
+        CreditPackFloatingWindow.showForTrialExhausted(context),
+      EntitlementReason.needsPaywall => PaywallScreen.show(
+          context,
+          restrictToTiers: entitlement.upgradeLadderTargets,
+        ),
+      _ => CreditPackFloatingWindow.show(context, reason: reason),
+    };
+    if (canGoOn) _retryGeneration();
+  }
+
+  /// Make the look again, after a tap on the failed photo or a payment.
+  /// [GenerationsStore.retry] sends the same request, with the selfie that is
+  /// already uploaded.
+  void _retryGeneration() {
+    if (!mounted) return;
+    // Null when another look was started in the meantime.
     final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
-    if (failedJob.paywallReason != null && !unblocked) return;
-    final selfiePath = failedJob.storagePath;
-    if (selfiePath == null || selfiePath.isEmpty) return;
-    debugPrint(
-      '[FullLook] retrying generation · templateId=${failedJob.templateId} '
-      '· selfiePath=$selfiePath',
-    );
-    // Reset hero-load retry counter — the new job's signedUrl will be
-    // a fresh artifact, any prior URL-decoding failures don't apply.
+    if ((failedJob.storagePath ?? '').isEmpty) return;
+    // The new photo has a new URL, so earlier load failures do not count.
     _heroRetryCount = 0;
-    store.retry(failedJob);
+    GenerationsScope.of(context).retry(failedJob);
   }
 
   Future<void> _toggleFavorite() async {

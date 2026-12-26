@@ -189,21 +189,20 @@ class TryOnSelfieScreen extends StatefulWidget {
       if ((reason == EntitlementReason.dailyCapHit ||
               reason == EntitlementReason.periodCapHit) &&
           entitlement.creditBalance == 0) {
-        // Atomic-purchase-flow continuation (2026-05-18). show() returns
-        // the outcome so we can preserve the user's original intent:
+        // Atomic-purchase-flow continuation (2026-05-18). show() says
+        // whether to go on, to preserve the user's original intent:
         // they tapped Template X wanting to TryOn it, hit cap, bought
         // credits — they should land in TryOn(X) viewfinder
         // automatically, NOT be dropped back on Gallery to re-tap.
         //
         // Cancel / dialog close / failure → silent return to Gallery
         // (no toast, no haptic) 2026-05-18.
-        final outcome = await CreditPackFloatingWindow.show(
+        final canGoOn = await CreditPackFloatingWindow.show(
           context,
           reason: reason,
         );
         if (!context.mounted) return;
-        if (outcome != null &&
-            outcome.kind == CreditPackPurchaseOutcomeKind.success) {
+        if (canGoOn) {
           // Push the viewfinder for the originally-tapped template.
           // Bypasses the cap-check that we just resolved (user now has
           // credits, /api/generate will consume one).

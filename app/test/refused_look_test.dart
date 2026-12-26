@@ -1,0 +1,93 @@
+import 'dart:convert';
+
+import 'package:beauty_persona/app/data/api_client.dart';
+import 'package:beauty_persona/app/screens/full_look_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support.dart';
+
+/// Refuses to make a look until the user has paid, or for ever.
+class _Server extends ApiClient {
+  _Server(this.reason, {this.neverConvinced = false}) : super(baseUrl: '');
+
+  final String reason;
+  final bool neverConvinced;
+  final ids = <String>[];
+  int credits = 0;
+
+  Map<String, Object> get _refusal =>
+      {'allowed': false, 'reason': reason, 'credit_balance': credits};
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
+    if (path == '/api/credits/purchase') {
+      credits = 50;
+      return {'status': 'added', 'credit_balance': credits};
+    }
+    if (path != '/api/generate') return const {};
+    ids.add((body! as Map)['client_request_id'] as String);
+    if (neverConvinced || credits == 0) {
+      throw ApiException(402, jsonEncode({'detail': _refusal}));
+    }
+    return {'signed_url': 'https://signed.test/look', 'generation_id': 'look-1'};
+  }
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) async =>
+      path == '/api/entitlement' ? _refusal : {'_list': []};
+}
+
+final _buy = find.text('Continue with 50 looks');
+final _failed = find.text("Couldn't create your look");
+
+void main() {
+  setUpAll(signInToDemo);
+
+  Future<void> openLook(WidgetTester tester, _Server server, [Shop? shop]) async {
+    await pumpAppWithLook(
+      tester,
+      server: server,
+      shop: shop,
+      page: (look) => FullLookScreen(lookBundleId: look),
+    );
+    await frames(tester);
+  }
+
+  for (final reason in ['trial_exhausted', 'daily_cap_hit', 'period_cap_hit']) {
+    testWidgets('$reason: the look is made once a pack is bought',
+        (tester) async {
+      final server = _Server(reason);
+      await openLook(tester, server);
+      expect(server.ids, hasLength(1));
+      await tester.tap(_buy);
+      await frames(tester);
+      expect(server.ids, [server.ids.first, server.ids.first]);
+      expect(_failed, findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+    });
+  }
+
+  testWidgets('closing the window leaves a way to try again', (tester) async {
+    final server = _Server('trial_exhausted');
+    await openLook(tester, server);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded).last);
+    await frames(tester);
+    expect(_buy, findsNothing);
+    await tester.tap(_failed);
+    await frames(tester);
+    expect(server.ids, hasLength(2));
+    expect(_buy, findsOneWidget, reason: 'still not paid, so it asks again');
+  });
+
+  testWidgets('a server that does not believe RevenueCat is asked twice, not for ever',
+      (tester) async {
+    final server = _Server('trial_exhausted', neverConvinced: true);
+    await openLook(tester, server, Shop(isPro: true));
+    await frames(tester, 30);
+    expect(server.ids, hasLength(2));
+    await tester.tap(_failed);
+    await frames(tester);
+    expect(server.ids, hasLength(3), reason: 'but the user can still ask');
+  });
+}

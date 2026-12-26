@@ -22,8 +22,11 @@ import '../services/selfie_uploader.dart';
 /// done. GenerationsScope sits high in the tree so the in-flight state
 /// persists across route transitions.
 class GenerationsStore extends ChangeNotifier {
-  GenerationsStore({required ApiClient api, this.onGenerationSuccess})
-      : _api = api;
+  GenerationsStore({
+    required ApiClient api,
+    this.onGenerationSuccess,
+    this.onRefused,
+  }) : _api = api;
 
   final ApiClient _api;
 
@@ -41,6 +44,10 @@ class GenerationsStore extends ChangeNotifier {
   /// the backend after success, so cached state stays correct for
   /// failures.
   final void Function()? onGenerationSuccess;
+
+  /// /api/generate refused a look for payment. Wired in main.dart to
+  /// `EntitlementStore.recordRefusal()`, so every screen knows at once.
+  final void Function(Map<String, dynamic> detail)? onRefused;
 
   GenerationJob? _current;
 
@@ -630,14 +637,9 @@ class GenerationsStore extends ChangeNotifier {
       if (decoded is Map<String, dynamic>) {
         // FastAPI HTTPException wraps the detail under `detail`.
         final detail = decoded['detail'];
-        if (detail is Map<String, dynamic>) {
-          final reason = detail['reason'];
-          if (reason is String) {
-            job.paywallReason = reason;
-          }
-        } else if (detail is String) {
-          // Legacy plain-string detail — treat as generic paywall.
-          job.paywallReason = 'needs_paywall';
+        if (detail is Map<String, dynamic> && detail['reason'] is String) {
+          job.paywallReason = detail['reason'] as String;
+          onRefused?.call(detail);
         }
       }
     } catch (_) {

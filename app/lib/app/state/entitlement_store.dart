@@ -847,33 +847,21 @@ class EntitlementStore extends ChangeNotifier {
     return shouldShowPaywall;
   }
 
-  /// Report a 402 outcome from /api/generate. Some calls might
-  /// surprise the client (e.g. another device just used the last
-  /// trial gen). Pass the parsed `detail` map from the API exception
-  /// so the store can update its cached state without a full
-  /// round-trip.
-  void recordBackendBlock({
-    required String reason,
-    int? trialGensRemaining,
-    int? dailyGensRemaining,
-    int? periodGensRemaining,
-    String? subscriptionPeriod,
-    int? creditBalance,
-    bool? canBuyCredits,
-  }) {
+  /// /api/generate refused a look, so what this store thought was out of date,
+  /// for example because another device used the last try. The answer has the
+  /// same fields as /api/entitlement.
+  void recordRefusal(Map<String, dynamic> detail) {
     _allowed = false;
-    _reason = EntitlementReason.fromString(reason);
-    _trialGensRemaining = trialGensRemaining ?? _trialGensRemaining;
-    if (trialGensRemaining != null) {
-      unawaited(_observeTrialRemaining(trialGensRemaining));
+    _reason = EntitlementReason.fromString(detail['reason'] as String?);
+    _periodGensRemaining =
+        detail['period_gens_remaining'] as int? ?? _periodGensRemaining;
+    _creditBalance = detail['credit_balance'] as int? ?? _creditBalance;
+    _canBuyCredits = detail['can_buy_credits'] as bool? ?? _canBuyCredits;
+    final triesLeft = detail['trial_gens_remaining'] as int?;
+    if (triesLeft != null) {
+      _trialGensRemaining = triesLeft;
+      unawaited(_observeTrialRemaining(triesLeft));
     }
-    _dailyGensRemaining = dailyGensRemaining ?? _dailyGensRemaining;
-    _periodGensRemaining = periodGensRemaining ?? _periodGensRemaining;
-    if (subscriptionPeriod != null) {
-      _subscriptionPeriod = SubscriptionPeriod.fromString(subscriptionPeriod);
-    }
-    if (creditBalance != null) _creditBalance = creditBalance;
-    if (canBuyCredits != null) _canBuyCredits = canBuyCredits;
     notifyListeners();
   }
 

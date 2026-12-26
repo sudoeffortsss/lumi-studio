@@ -85,11 +85,10 @@ class CreditPackFloatingWindow {
     'tm_credits_50_999': '\$9.99',
   };
 
-  /// Open the window. Returns the purchase outcome so callers can
-  /// continue the user's original intent (e.g. push TryOn viewfinder
-  /// on success). Returns `null` if the offering wasn't available
-  /// (fell back to legacy) or the user closed the dialog without
-  /// completing a purchase.
+  /// Open the window. Returns true once the user can go on with what they
+  /// wanted to do: they bought a pack here, or subscribed on the paywall this
+  /// falls back to. False when they closed it, and also while a purchase is
+  /// still being confirmed.
   ///
   /// **Atomic purchase flow (2026-05-18 v2):**
   ///   - Pre-Continue (window open, user hasn't committed yet): NO
@@ -115,7 +114,7 @@ class CreditPackFloatingWindow {
   ///
   /// If the credit pack Offering isn't yet available (Apple IAP
   /// review pending), falls back to legacy cap-hit behavior.
-  static Future<CreditPackPurchaseOutcome?> show(
+  static Future<bool> show(
     BuildContext context, {
     required EntitlementReason reason,
     String? titleOverride,
@@ -140,82 +139,17 @@ class CreditPackFloatingWindow {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
 
-    // V1.0.1 debug: force fresh fetch on every open instead of reusing
-    // the SDK-cached offering. RC SDK caches offerings per session; if
-    // Apple sandbox propagation finished AFTER the first cache load,
-    // the cached offering is missing the newly-available product.
-    // Always re-fetching costs ~1 extra HTTP round-trip per cap-hit
-    // (~200ms) but eliminates the "I added a product to ASC 10 min ago
-    // and it's still missing from the floating window" bug class.
+    // Asked for again on every open. The SDK keeps the packs for the whole
+    // session, so one that Apple releases in the meantime would stay missing.
     await subscription.loadOfferings();
-    if (!context.mounted) return null;
+    if (!context.mounted) return false;
     final offering = subscription.creditPackOffering;
     if (offering == null || offering.availablePackages.isEmpty) {
       debugPrint(
         '[PAYG] no credit_packs offering OR empty packages — '
         'falling back to legacy. offering=$offering',
       );
-      _onPacksUnavailable(context, reason, entitlement, proactive);
-      return null;
-    }
-
-    // Log what RC actually returned via Offering. Diagnoses "I only
-    // see N of 3 tiles" — typically Apple sandbox propagation lag,
-    // RC dashboard offering missing a package, or a product missing
-    // localization for the user's locale.
-    debugPrint(
-      '[PAYG] offering=${offering.identifier} '
-      'packages.count=${offering.availablePackages.length}',
-    );
-    for (final p in offering.availablePackages) {
-      debugPrint(
-        '[PAYG]   pkg.id=${p.identifier} '
-        'product=${p.storeProduct.identifier} '
-        'price=${p.storeProduct.priceString}',
-      );
-    }
-
-    // V1.0.1 deep-dive debug — bypass the RC Offering layer entirely
-    // and ask the underlying Purchases.getProducts API directly. This
-    // splits the diagnosis cleanly:
-    //   - returns 3/3 → Apple sandbox DOES have all products. The RC
-    //     Offering layer is filtering one out (RC dashboard config
-    //     issue, e.g. package not bound to product correctly).
-    //   - returns 2/3 → Apple sandbox is NOT returning the missing
-    //     product. Issue is on Apple side (ASC metadata, sandbox
-    //     propagation, or some Apple processing quirk specific to
-    //     that product). No amount of RC dashboard tweaking will fix
-    //     it; need to fix it on the ASC side (often: edit + re-save
-    //     a localization to force Apple to re-process the product).
-    try {
-      // Bounded so this debug-only probe can never extend the tap stall
-      // on a flaky network (it has no UI; pure diagnostics).
-      final directProducts = await Purchases.getProducts(_orderedProductIds)
-          .timeout(const Duration(seconds: 8), onTimeout: () => const []);
-      debugPrint(
-        '[PAYG][direct] requested=${_orderedProductIds.length} '
-        'returned=${directProducts.length}',
-      );
-      final returnedIds = <String>{};
-      for (final p in directProducts) {
-        returnedIds.add(p.identifier);
-        debugPrint(
-          '[PAYG][direct]   GOT ${p.identifier} '
-          'price=${p.priceString}',
-        );
-      }
-      for (final id in _orderedProductIds) {
-        if (!returnedIds.contains(id)) {
-          debugPrint(
-            '[PAYG][direct]   MISSING $id — Apple sandbox StoreKit '
-            'is NOT returning this product. Issue is Apple-side, not '
-            'RC. Most common fix: edit + re-save a localization on '
-            'this product in ASC to force Apple to re-process.',
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('[PAYG][direct] fetch error: $e');
+      return _onPacksUnavailable(context, reason, entitlement, proactive);
     }
 
     final tiles = <_TileSpec>[];
@@ -234,17 +168,12 @@ class CreditPackFloatingWindow {
           package: pkg,
         ));
       } else {
-        debugPrint(
-          '[PAYG]   MISSING product=$productId not in RC offering. '
-          'Check (1) ASC product status is "Prepare for Submission" or higher, '
-          '(2) RC dashboard credit_packs offering has a package bound '
-          'to this product, (3) Apple sandbox 15-30 min propagation.',
-        );
+        debugPrint('[Credits] $productId is not in the RevenueCat offering');
       }
     }
     if (tiles.isEmpty) {
-      _onPacksUnavailable(context, reason, entitlement, proactive);
-      return null;
+      if (!context.mounted) return false;
+      return _onPacksUnavailable(context, reason, entitlement, proactive);
     }
 
     // NOTE 2026-05-18 (revision): the global isInPurchaseFlow
@@ -263,7 +192,7 @@ class CreditPackFloatingWindow {
     // tap-throughs only become possible during Apple-sheet ↔ dialog-
     // dismiss transitions, which is exactly when _purchasing=true
     // engages the lock.
-    final outcome = await showDialog<CreditPackPurchaseOutcome>(
+    final bought = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.42),
       // barrierDismissible: false stays — prevents accidental dismiss
@@ -279,7 +208,7 @@ class CreditPackFloatingWindow {
         onSeePlansTap: onSeePlansTap,
       ),
     );
-    return outcome;
+    return bought ?? false;
   }
 
   /// Trial wall entry (PAYG-first experiment 2026-07-08). Shows the
@@ -296,20 +225,14 @@ class CreditPackFloatingWindow {
   /// paying customer.
   static Future<bool> showForTrialExhausted(BuildContext context) async {
     var plansRequested = false;
-    final outcome = await show(
+    final bought = await show(
       context,
       reason: EntitlementReason.trialExhausted,
       defaultProductId: _orderedProductIds.first,
       onSeePlansTap: () => plansRequested = true,
     );
-    if (outcome != null &&
-        outcome.kind == CreditPackPurchaseOutcomeKind.success) {
-      return true;
-    }
-    if (plansRequested && context.mounted) {
-      return PaywallScreen.show(context);
-    }
-    return false;
+    if (bought || !plansRequested || !context.mounted) return bought;
+    return PaywallScreen.show(context);
   }
 
   /// **DevOnly — for ASC IAP review screenshots.** Renders the dialog
@@ -333,7 +256,7 @@ class CreditPackFloatingWindow {
     // here — but barrierDismissible stays false for visual parity
     // with the real dialog (the ASC review screenshot should reflect
     // the actual modal behavior).
-    await showDialog<CreditPackPurchaseOutcome>(
+    await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.42),
       barrierDismissible: false,
@@ -350,15 +273,15 @@ class CreditPackFloatingWindow {
   /// an honest network-error capsule instead. A real cap-hit caller
   /// (proactive=false) still routes to the unchanged [_showLegacyFallback]
   /// so its "Daily limit reached" / upgrade-ladder behavior is preserved.
-  static void _onPacksUnavailable(
+  static Future<bool> _onPacksUnavailable(
     BuildContext context,
     EntitlementReason reason,
     EntitlementStore entitlement,
     bool proactive,
-  ) {
+  ) async {
     if (proactive) {
       final l10n = AppLocalizations.of(context);
-      if (l10n == null) return;
+      if (l10n == null) return false;
       final available = SubscriptionScope.of(context).isAvailable;
       LumiNotifications.show(
         context,
@@ -367,18 +290,18 @@ class CreditPackFloatingWindow {
         tone: available ? LumiCapsuleTone.error : LumiCapsuleTone.primary,
         duration: const Duration(seconds: 4),
       );
-      return;
+      return false;
     }
-    _showLegacyFallback(context, reason, entitlement);
+    return _showLegacyFallback(context, reason, entitlement);
   }
 
-  static void _showLegacyFallback(
+  static Future<bool> _showLegacyFallback(
     BuildContext context,
     EntitlementReason reason,
     EntitlementStore entitlement,
-  ) {
+  ) async {
     final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
+    if (l10n == null) return false;
     final period = entitlement.subscriptionPeriod;
 
     if (reason == EntitlementReason.dailyCapHit) {
@@ -388,7 +311,7 @@ class CreditPackFloatingWindow {
         icon: null,
         duration: const Duration(seconds: 4),
       );
-      return;
+      return false;
     }
 
     if (reason == EntitlementReason.periodCapHit) {
@@ -399,7 +322,7 @@ class CreditPackFloatingWindow {
           icon: null,
           duration: const Duration(seconds: 4),
         );
-        return;
+        return false;
       }
       String? headline;
       if (period == SubscriptionPeriod.weekly) {
@@ -407,12 +330,11 @@ class CreditPackFloatingWindow {
       } else if (period == SubscriptionPeriod.monthly) {
         headline = l10n.capUpgradePromptMonthly;
       }
-      PaywallScreen.show(
+      return PaywallScreen.show(
         context,
         contextHeadline: headline,
         restrictToTiers: entitlement.upgradeLadderTargets,
       );
-      return;
     }
 
     // Trial wall (PAYG-first, 2026-07-08): the credit-pack offering
@@ -420,8 +342,9 @@ class CreditPackFloatingWindow {
     // the subscription paywall. Without this branch a trial-exhausted
     // user in the offering-missing state would see nothing at all.
     if (reason == EntitlementReason.trialExhausted) {
-      PaywallScreen.show(context);
+      return PaywallScreen.show(context);
     }
+    return false;
   }
 }
 
@@ -571,11 +494,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
 
       switch (outcome.kind) {
         case CreditPackPurchaseOutcomeKind.success:
-          // Pop with the outcome so the caller (e.g.
-          // TryOnSelfieScreen.open) can decide whether to continue
-          // the user's original intent (push viewfinder for the
-          // template they originally tapped).
-          navigator.pop(outcome);
+          navigator.pop(true);
           if (l10n != null) {
             final credits =
                 CreditPackFloatingWindow.creditsByProductId[tile.productId];
@@ -610,10 +529,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
           // failure. Close the dialog and reassure via a primary capsule
           // (error-red inline copy or the word "failed" would invite a
           // double purchase). The store keeps refreshing until they land.
-          // Popping with the outcome is safe: the only kind== caller
-          // (TryOnSelfieScreen) treats non-success as a silent return, so
-          // it won't push the viewfinder on an unconfirmed credit.
-          navigator.pop(outcome);
+          navigator.pop(false);
           if (l10n != null) {
             LumiNotifications.show(
               context,
