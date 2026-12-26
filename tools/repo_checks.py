@@ -341,7 +341,7 @@ def check_deploy() -> Result:
         return r
     for i, line in enumerate(cb.read_text().splitlines(), 1):
         code = line.split("#", 1)[0]
-        for flag in ("MOCK_AI", "SKIP_AUTH", "DEBUG"):
+        for flag in ("MOCK_AI", "BYPASS_CREDITS", "SKIP_AUTH", "DEBUG"):
             if re.search(rf"\b{flag}\s*=\s*(true|1|True)\b", code):
                 r.fail(f"api/cloudbuild.yaml:{i} sets {flag} to a truthy value")
     return r
