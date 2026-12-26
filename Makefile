@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help demo demo-build check analyze test test-api test-db static baseline preview lock
+.PHONY: help demo demo-build check analyze test test-api test-db load-test static baseline preview lock
 
 # Counted, not typed. The figure written here on 2026-09-15 was exact that day and
 # 8 lines stale the next. A number with nothing forcing it to keep up is a number
@@ -112,6 +112,10 @@ test-db:  ## the rules that live in the database, on a real Postgres: who may do
 	@supabase/tests/at_once.sh
 	@supabase/tests/at_once.sh careless >/dev/null; [ $$? = 1 ] \
 		|| { echo "at_once.sh does not notice when the locks are gone"; exit 1; }
+
+# Not part of `make check` either: it takes a minute and wants the machine for itself.
+load-test: .venv  ## 60 looks at once: what does everybody else notice, before and after
+	@.venv/bin/python tools/load_test.py
 
 baseline:  ## what every gate reports today, without failing
 	@-python3 tools/repo_checks.py all
