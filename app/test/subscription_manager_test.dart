@@ -6,10 +6,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _RevenueCat extends SubscriptionManager {
   final users = <String>[];
+  bool isOnline = true;
 
   @override
-  Future<void> configure({required String appUserId}) async =>
-      users.add(appUserId);
+  Future<bool> configure({required String appUserId}) async {
+    users.add(appUserId);
+    return isOnline;
+  }
 }
 
 AuthState _signedIn(AuthChangeEvent event, String user) => AuthState(
@@ -40,7 +43,27 @@ void main() {
       ..add(_signedIn(AuthChangeEvent.tokenRefreshed, 'me'))
       ..add(_signedIn(AuthChangeEvent.signedIn, 'somebody-new'));
     await pumpEventQueue();
-    await revenueCat.customerIsSet;
+    expect(await revenueCat.customerIsSet(), isTrue);
     expect(revenueCat.users, ['me', 'somebody-new']);
+  });
+
+  test('RevenueCat is told again when it could not be told', () async {
+    final signIns = StreamController<AuthState>();
+    final revenueCat = _RevenueCat()..follow(signIns.stream);
+    addTearDown(revenueCat.dispose);
+    signIns.add(_signedIn(AuthChangeEvent.signedIn, 'me'));
+    await pumpEventQueue();
+
+    revenueCat.isOnline = false;
+    signIns.add(_signedIn(AuthChangeEvent.signedIn, 'somebody-new'));
+    await pumpEventQueue();
+    expect(await revenueCat.customerIsSet(), isFalse);
+
+    revenueCat.isOnline = true;
+    expect(await revenueCat.customerIsSet(), isTrue);
+    expect(revenueCat.users.toSet(), {'me', 'somebody-new'});
+    final told = revenueCat.users.length;
+    expect(await revenueCat.customerIsSet(), isTrue);
+    expect(revenueCat.users, hasLength(told), reason: 'it knows');
   });
 }

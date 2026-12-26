@@ -104,8 +104,10 @@ class SubscriptionManager extends ChangeNotifier {
     return '';
   }
 
+  /// Who is signed in, and who RevenueCat thinks is.
+  String? _user;
   String? _customer;
-  Future<void> _customerIsSet = Future.value();
+  Future<void> _telling = Future.value();
   StreamSubscription<AuthState>? _signIns;
 
   /// Keeps RevenueCat on the user who is signed in. An app that was opened
@@ -115,29 +117,34 @@ class SubscriptionManager extends ChangeNotifier {
   void follow(Stream<AuthState> signIns) {
     _signIns = signIns.listen(
       (change) {
-        final user = change.session?.user.id;
-        if (user == null || user == _customer) return;
-        _customer = user;
-        _customerIsSet =
-            _customerIsSet.then((_) => configure(appUserId: user));
+        _user = change.session?.user.id ?? _user;
+        customerIsSet();
       },
       onError: (_) {}, // a refresh that failed. The library has logged it.
     );
   }
 
-  /// Done once RevenueCat knows the user who is signed in now.
-  Future<void> get customerIsSet => _customerIsSet;
+  /// Tells RevenueCat who is signed in, unless it knows, and says whether it
+  /// does now. When that fails, the next call tries again.
+  Future<bool> customerIsSet() async {
+    await (_telling = _telling.then((_) async {
+      final user = _user;
+      if (user == null || user == _customer) return;
+      if (await configure(appUserId: user)) _customer = user;
+    }));
+    return _customer == _user;
+  }
 
   /// Configure RevenueCat. Safe to call multiple times — only the
   /// first call wires the SDK; subsequent calls just refresh
-  /// [_customerInfo].
+  /// [_customerInfo]. Returns false when RevenueCat could not be told.
   ///
   /// Pass the Supabase user UUID as [appUserId]. RevenueCat keys
   /// entitlements by this ID, so the user's subscription must use
   /// the same identifier server-side (the backend webhook also keys
   /// by it). Anonymous Supabase users still have a stable UUID,
   /// so this works even before name onboarding.
-  Future<void> configure({required String appUserId}) async {
+  Future<bool> configure({required String appUserId}) async {
     final apiKey = _apiKeyForPlatform();
     if (apiKey.isEmpty) {
       debugPrint(
@@ -146,7 +153,7 @@ class SubscriptionManager extends ChangeNotifier {
         '--dart-define=REVENUECAT_IOS_KEY=appl_xxx '
         '(or REVENUECAT_ANDROID_KEY=goog_xxx).',
       );
-      return;
+      return true; // there is nobody to tell
     }
 
     if (!_configured) {
@@ -163,7 +170,7 @@ class SubscriptionManager extends ChangeNotifier {
         _configured = true;
       } catch (e, st) {
         debugPrint('SubscriptionManager.configure FAILED: $e\n$st');
-        return;
+        return false;
       }
     } else {
       // Already configured — make sure the SDK is bound to the
@@ -173,6 +180,7 @@ class SubscriptionManager extends ChangeNotifier {
         await Purchases.logIn(appUserId);
       } catch (e) {
         debugPrint('SubscriptionManager.logIn failed: $e');
+        return false;
       }
     }
 
@@ -194,6 +202,7 @@ class SubscriptionManager extends ChangeNotifier {
         }
       }
     }
+    return true;
   }
 
   void _onCustomerInfoUpdate(CustomerInfo info) {
@@ -239,8 +248,8 @@ class SubscriptionManager extends ChangeNotifier {
   /// The result has no transaction id. [CustomerInfo] can still be without the
   /// new purchase here, and its latest transaction is then an older one.
   Future<PurchaseResult> purchaseConsumable(Package package) async {
-    if (!_configured) {
-      return const PurchaseResult.failure('RevenueCat not configured');
+    if (!await customerIsSet() || !_configured) {
+      return const PurchaseResult.failure('RevenueCat does not know the user');
     }
     try {
       _onCustomerInfoUpdate(await Purchases.purchasePackage(package));
@@ -302,9 +311,9 @@ class SubscriptionManager extends ChangeNotifier {
       '[Restore] start · configured=$_configured · '
       'currentAppUserId=${_customerInfo?.originalAppUserId ?? "<unknown>"}',
     );
-    if (!_configured) {
-      debugPrint('[Restore] EARLY EXIT: RC SDK not configured');
-      return const RestoreResult.failure('RevenueCat not configured');
+    if (!await customerIsSet() || !_configured) {
+      debugPrint('[Restore] EARLY EXIT: RevenueCat does not know the user');
+      return const RestoreResult.failure('RevenueCat does not know the user');
     }
     try {
       final info = await Purchases.restorePurchases();

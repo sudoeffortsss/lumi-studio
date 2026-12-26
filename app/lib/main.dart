@@ -235,7 +235,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     // 2026-05-03: RevenueCat gets the Supabase user UUID before the
     // entitlement refresh, so backend and client agree on the same
     // customer id. Safe-no-op when keys are absent in dev.
-    await _subscription.customerIsSet;
+    await _subscription.customerIsSet();
 
     // Drain any quiz result that failed to persist on a previous offline
     // session before re-loading history from the backend.
