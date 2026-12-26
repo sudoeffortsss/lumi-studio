@@ -884,9 +884,8 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       final period = entitlement.subscriptionPeriod;
       // PAYG-first trial wall (2026-07-08): a trial-exhausted FREE
       // user gets the credit-pack window (Small preselected) instead
-      // of the subscription paywall, so the first price they see is
-      // $1.99 rather than $6.99 a week. Subscriptions remain one
-      // tap away via the window's "see plans" ghost link. The
+      // of the subscription paywall. Subscriptions remain one tap
+      // away via the window's "see plans" ghost link. The
       // divergence guard above still ran, so a stale trial_exhausted
       // for an actually-pro user never reaches this branch.
       if (reason == EntitlementReason.trialExhausted) {

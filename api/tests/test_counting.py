@@ -46,7 +46,7 @@ def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
 
 @pytest.mark.parametrize("ids", [("first", "second"), (None, None)], ids=["new app", "old app"])
 def test_the_last_try_starts_one_look_and_not_two(client, user, model, ids):
-    """Versions of the app from before June sent no id."""
+    """Versions of the app from before June 18 sent no id."""
     user["trial_generations_used"] = CAP - 1
     model.holds = True
     with ThreadPoolExecutor(1) as phone:

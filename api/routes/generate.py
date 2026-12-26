@@ -137,7 +137,7 @@ def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
-    # Versions of the app from before June sent no id. A made-up one cannot show that two
+    # Versions of the app from before June 18 sent no id. A made-up one cannot show that two
     # requests are copies, but the look counts as used while it is being made.
     payload.client_request_id = payload.client_request_id or str(uuid4())
 

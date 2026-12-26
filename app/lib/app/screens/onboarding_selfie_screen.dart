@@ -40,8 +40,7 @@ import 'main_shell.dart';
 /// Rationale (locked 2026-05-03): selfie was the highest
 /// drop-off point in onboarding. Moving it after the persona reveal
 /// (a) lowers friction up front, (b) gives the user a payoff to
-/// commit to before the camera ask, (c) matches the genre standard
-/// (Glow Up, Glam AI all do quiz-first → selfie). The screen file is
+/// commit to before the camera ask. The screen file is
 /// kept under the `onboarding_selfie_` name as a routing anchor —
 /// all entry points still come from a "fresh onboarding" flow.
 ///

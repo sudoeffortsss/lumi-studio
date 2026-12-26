@@ -113,9 +113,8 @@ class CreditPackFloatingWindow {
     // a proactive shopper never hit a limit. See [_onPacksUnavailable].
     bool proactive = false,
     // Preselected SKU. Defaults to [recommendedProductId] (Large) —
-    // the default for subscribers since 2026-05-15. The trial wall
-    // overrides to Small, so the first price a free user sees is $1.99
-    // rather than $9.99 (PAYG-first, 2026-07-08). The SAVE badge stays
+    // the default for subscribers since 2026-05-15. Somebody who has used
+    // up the free looks gets Small, since 2026-07-08. The SAVE badge stays
     // on Large regardless.
     String? defaultProductId,
     // Non-null → render a GhostButton under the CTA that closes the

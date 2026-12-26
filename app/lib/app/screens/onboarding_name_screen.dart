@@ -64,9 +64,8 @@ class _OnboardingNameScreenState extends State<OnboardingNameScreen> {
     // 2026-05-03: Onboarding restructured — quiz comes before selfie
     // capture. Rationale: lower friction (selfie is the highest drop-off
     // point in onboarding), better commitment (user invested in quiz
-    // before being asked for a photo), matches industry standard for
-    // quiz-driven AI photo apps (Glow Up, Glam AI). Selfie now happens
-    // post-result via ResultScreen "Try this look on me" CTA.
+    // before being asked for a photo). Selfie now happens post-result
+    // via ResultScreen "Try this look on me" CTA.
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const QuizScreen()),
     );
