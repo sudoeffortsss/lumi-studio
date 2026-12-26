@@ -4,6 +4,7 @@ import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/data/subscription_manager.dart';
 import 'package:beauty_persona/app/screens/full_look_screen.dart';
 import 'package:beauty_persona/app/screens/paywall_screen.dart';
+import 'package:beauty_persona/app/ui/lumi_top_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -124,6 +125,23 @@ void main() {
     await frames(tester);
     expect(server.ids, hasLength(1));
     expect(find.byType(PaywallScreen), findsNothing);
+  });
+
+  testWidgets('a look refused after its page was left is not lost',
+      (tester) async {
+    final server = _Server('trial_exhausted');
+    await pumpAppWithLook(
+      tester,
+      server: server,
+      page: (_) => const Scaffold(),
+    );
+    await frames(tester);
+    await tester.tap(find.byType(LumiCapsule).first);
+    await frames(tester);
+    await tester.tap(_buy);
+    await frames(tester);
+    expect(server.ids, hasLength(2));
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('closing the window leaves a way to try again', (tester) async {

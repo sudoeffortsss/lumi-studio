@@ -154,6 +154,9 @@ class _MainShellState extends State<MainShell> with RouteAware {
   /// post-frame.
   void _maybeShowWall() {
     if (!mounted || _wallInFlight) return;
+    // Never over another page, such as the look that was just made. [didPopNext]
+    // asks again when that one is closed.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     final e = _entitlement ?? _readEntitlement();
     if (e == null) return;
     if (!e.shouldPromptFeedback || e.firstFeedbackPromptShown) return;

@@ -485,10 +485,9 @@ class _BannerSlot extends StatelessWidget {
   ///     acknowledged the success/failure capsule. The job data
   ///     itself stays in `_current` (so FullLookScreen keeps its
   ///     hero) — only the banner hides.
-  ///   - Paywall-routing failure: PaywallScreen is already covering
-  ///     the user's view; a red "Generation failed" toast on top of
-  ///     it reads like a real AI failure (which it isn't — entitlement
-  ///     gating succeeded as designed).
+  ///   - Refused for payment while its page is on top. That page asks the
+  ///     user to pay, and a red "Generation failed" above it would read
+  ///     like a real AI failure. Anywhere else nobody has told them.
   ///
   /// Everything else gets a capsule:
   ///   - uploading / generating: working state with spinner
@@ -498,7 +497,7 @@ class _BannerSlot extends StatelessWidget {
   bool _shouldShowGenerationBanner(GenerationJob job) {
     if (job.bannerDismissed) return false;
     if (job.status == GenerationStatus.failed && job.paywallReason != null) {
-      return false;
+      return !_isOpen(job.templateId);
     }
     return true;
   }
@@ -546,16 +545,25 @@ class _BannerSlot extends StatelessWidget {
     );
   }
 
-  /// Back to the look that is being made, unless it is the page on top.
-  void _openLook(String look) {
-    final pages = navigator.currentState;
-    if (pages == null) return;
-    var isOpen = false;
-    pages.popUntil((top) {
-      isOpen = top.settings.arguments == look;
+  Route<dynamic>? get _pageOnTop {
+    Route<dynamic>? page;
+    navigator.currentState?.popUntil((top) {
+      page = top;
       return true; // only looking, nothing is popped
     });
-    if (!isOpen) pages.push(FullLookScreen.route(look));
+    return page;
+  }
+
+  bool _isOpen(String look) => _pageOnTop?.settings.arguments == look;
+
+  /// Back to the look that is being made, unless it is the page on top. A page
+  /// that cannot be left is waiting for something, such as Apple. It will close
+  /// or replace itself, and with another page above it, it would close that one.
+  void _openLook(String look) {
+    final isWaiting =
+        _pageOnTop?.popDisposition == RoutePopDisposition.doNotPop;
+    if (isWaiting || _isOpen(look)) return;
+    navigator.currentState?.push(FullLookScreen.route(look));
   }
 }
 

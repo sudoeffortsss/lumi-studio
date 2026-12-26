@@ -38,4 +38,17 @@ void main() {
       expect(find.byType(FullLookScreen, skipOffstage: false), findsOneWidget);
     }
   });
+
+  testWidgets('it does not cover a page that is waiting for something',
+      (tester) async {
+    await pumpAppWithLook(
+      tester,
+      server: _Server(),
+      page: (_) => const PopScope(canPop: false, child: Scaffold()),
+    );
+    await tester.pump();
+    await tester.tap(find.byType(LumiCapsule).first);
+    await frames(tester);
+    expect(find.byType(FullLookScreen), findsNothing);
+  });
 }

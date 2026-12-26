@@ -402,6 +402,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   /// once more.
   Future<void> _askToPay(GenerationJob job) async {
     if (!mounted) return;
+    GenerationsScope.of(context).dismiss(); // the user hears about it here
     final entitlement = EntitlementScope.of(context);
     final reason = EntitlementReason.fromString(job.paywallReason);
     final atCap = reason == EntitlementReason.dailyCapHit ||
