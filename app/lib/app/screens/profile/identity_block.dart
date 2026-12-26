@@ -155,10 +155,9 @@ class _IdentityBlockState extends State<IdentityBlock> {
       final signedUrl = url;
       if (!mounted || _signedForPath != path) return;
       setState(() => _signedUrl = signedUrl);
-      // Re-pin against the freshly-signed URL. PaintingBinding's
-      // imageCache keys by URL, so a re-signed token is a new entry
-      // — the previous pin auto-detaches inside `pin()`.
-      _avatarPin.pin(signedUrl);
+      // The token is not part of the key, so a re-signed URL is still
+      // the photo that is already in memory.
+      _avatarPin.pin(signedUrl, cacheKey: _avatarCacheKey(signedUrl));
       // Persist the fresh URL + path so the next cold start hydrates
       // `_signedUrl` via `cachedAvatarUrlFor` on first frame, skipping
       // the mascot-flash gap. Fire-and-forget — failure here only
@@ -373,6 +372,12 @@ class _LumiQueenBadge extends StatelessWidget {
   }
 }
 
+/// The avatar's one cache key, for the pin and for the photo on screen:
+/// the URL without its token. The URL is signed again on every profile
+/// refresh, and a key with the token in it would download the photo and
+/// flash each time.
+String _avatarCacheKey(String signedUrl) => signedUrl.split('?').first;
+
 class _Avatar extends StatelessWidget {
   final String? signedUrl;
   final VoidCallback? onLoadFailed;
@@ -426,11 +431,7 @@ class _Avatar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: CachedNetworkImage(
         imageUrl: signedUrl!,
-        // Cache by the URL path (token stripped), not the full signed
-        // URL — the avatar's signed URL is re-minted on every profile
-        // refresh, and a token-keyed cache would re-download + flash
-        // each time. Same stable-key fix as the Wardrobe / Home grids.
-        cacheKey: signedUrl!.split('?').first,
+        cacheKey: _avatarCacheKey(signedUrl!),
         useOldImageOnUrlChange: true,
         fit: BoxFit.cover,
         fadeInDuration: Duration.zero,

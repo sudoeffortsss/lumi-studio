@@ -43,8 +43,9 @@ class PinnedImage {
   /// [cacheKey] MUST match whatever cacheKey the rendering
   /// [CachedNetworkImage] uses, or the pin and the widget will be
   /// keyed under two separate cache entries and the pin will be
-  /// useless. When null, defaults to the URL itself (matches
-  /// [CachedNetworkImageProvider]'s default).
+  /// useless. It is required so that nobody leaves it out by accident:
+  /// the Profile avatar did. Null is for a widget that passes no
+  /// cacheKey either, and means the URL itself.
   ///
   /// Concretely: FullLookScreen feeds its [CachedNetworkImage] a
   /// stable cacheKey (URL minus `?token=...`) so signed-URL JWT
@@ -65,7 +66,7 @@ class PinnedImage {
   /// fires while the heavy in-app browser is open) without re-decoding.
   void pin(
     String? url, {
-    String? cacheKey,
+    required String? cacheKey,
     int? memCacheWidth,
     int? memCacheHeight,
   }) {

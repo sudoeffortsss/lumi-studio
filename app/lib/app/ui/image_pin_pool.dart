@@ -53,7 +53,7 @@ class ImagePinPool {
   /// painted and the pool does nothing for the on-screen bitmap.
   void pin(
     String url, {
-    String? cacheKey,
+    required String? cacheKey,
     int? memCacheWidth,
     int? memCacheHeight,
   }) {

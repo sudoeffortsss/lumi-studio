@@ -297,13 +297,10 @@ so all three agree on the key. `b2ad07a` downsamples full-bleed photos and paint
 placeholder as an always-present base. The final key is stable by construction: a generation
 id, or the URL with the token stripped.
 
-**Where it still stands.** The Profile avatar is in the list above and only half of it was
-converted. It *paints* on the stripped key (`identity_block.dart:433`,
-`cacheKey: signedUrl.split('?').first`) but it *pins* the full signed URL, token included
-(`identity_block.dart:161`). Pin key and paint key therefore still disagree on that one
-surface, which is precisely the defect this finding is about.
-`grep -n '\.pin(' app/lib/app/screens/profile/identity_block.dart` finds it in one step, so it is named
-here rather than left to be found.
+**The last one.** The Profile avatar was in the list above, and only half of it was converted. It
+painted on the stripped key and pinned the full signed URL, token included, until this was read
+again on 2026-12-25. Both now take the key from one function, and `pin()` requires it
+(`app/lib/app/ui/pinned_image.dart`), so a caller that leaves it out does not compile.
 
 **Lesson.** An image pin only protects the exact cache key that is painted. Thread the decode
 dimensions through display, pin and precache together, or you are protecting something nobody
