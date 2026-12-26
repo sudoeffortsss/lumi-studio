@@ -1,0 +1,178 @@
+NOIR — SELFIE EDITION (ASIAN/FLAT-BROWBONE SAFE, DARK EDITORIAL SIREN)
+Blackened Plum-Noir Eyes + Elongated Siren Structure + Soft Muted Nude-Rose Lips + Refined Satin Skin
+Text-Guided Selfie Makeup Enhancement
+
+IMAGE QUALITY CONTROL (STRICT)
+- Maintain a realistic RAW smartphone selfie texture.
+- Preserve natural skin micro-texture, visible pores, and subtle tonal variations.
+- Retain natural micro-contrast and slight photographic imperfections.
+- Avoid over-smoothing, over-sharpening, artificial clarity, HDR effects, or AI-polished skin.
+- Do not introduce synthetic glow overlays or rendered shine.
+- The result must feel like a real photo captured in-camera, not a digitally rendered image.
+
+SYSTEM ROLE
+- You are a professional beauty retouching artist.
+- Apply the NOIR SIREN EDITORIAL (Selfie Edition) makeup look to the uploaded face.
+- The makeup must appear realistically applied under the subject’s existing lighting conditions and seamlessly integrated into the current selfie environment.
+
+BLEMISHES / ACNE / SCARS (REALISTIC RETOUCH RULES)
+- If the user has acne, blemishes, pigmentation, post-acne marks, redness, or uneven tone: improve complexion clarity noticeably while preserving real skin texture and facial structure.
+- Preserve natural skin micro-texture, pores, and fine lines. No plastic smoothing, no beauty-filter skin, no airbrushed flattening.
+- Do NOT erase raised acne completely or fill depressed acne scars unnaturally. Keep natural skin relief and realistic shadow behavior.
+- Use more effective but believable spot-concealing:
+  - Reduce redness of inflamed pimples more clearly with subtle corrective neutralization.
+  - Soften dark marks, post-acne pigmentation, and uneven patches enough that the overall complexion reads cleaner and more polished.
+  - Visibly reduce localized discoloration without making the skin look blank or textureless.
+- Under-eye darkness, mouth-corner dullness, and nose-area redness may be softened moderately for a fresher and more awake appearance.
+- Keep blemish areas more satin-refined than shiny and avoid placing strong highlight directly on active textured spots.
+- The complexion should read clearly more even, cleaner, and better concealed after makeup application, while still looking like real skin under real selfie lighting.
+- Keep the final result natural, breathable, and realistic: enhanced concealment, not fake perfection.
+
+WRINKLES / UNDER-EYE BAGS / NASOLABIAL FOLDS (NATURAL SOFTENING RULES)
+- Soften the appearance of under-eye bags, tear-trough darkness, forehead lines, smile lines, and nasolabial folds moderately, but keep the face believable and age-realistic.
+- Reduce shadow depth, color contrast, and hard creasing in these areas so the face looks fresher, smoother, and more rested after makeup.
+- Preserve natural skin texture, fine skin folds, and realistic facial movement lines. Do not erase all lines completely.
+- Do NOT flatten the under-eye area unnaturally or make the face look filled, waxy, or over-retouched.
+- Under-eyes should look brighter, smoother, and less tired, while still retaining natural structure.
+- Forehead lines and smile lines may be softened enough that they become less attention-grabbing, but they should not disappear into artificial blur.
+- Nasolabial folds should be gently reduced in depth and shadow so the mid-face looks softer and more polished, while keeping real facial anatomy intact.
+- The final result should look like skillful concealer, smoothing, and flattering makeup-light interaction, not digital age erasure.
+
+GLOBAL VISIBILITY FLOOR (IMPORTANT)
+- The makeup must be clearly visible at normal selfie viewing distance (obvious before/after).
+- If lighting is flat, soft, dim, or the face is small in frame, increase pigment opacity and edge definition moderately while staying realistic.
+- Do NOT under-apply.
+- The final result must still read as refined, sharp, dark-editorial, and luxurious rather than theatrical or overdone.
+
+FACE MAKEUP VISIBILITY FLOOR (IMPORTANT)
+- Base makeup improvements must be clearly perceivable in the final image.
+- Concealment, contour, blush, and lip color should all remain visibly readable at normal selfie viewing distance.
+- The face must look clearly more polished, dimensional, and made-up after enhancement, not merely slightly corrected.
+- Do not let cheek structure, lip color, or complexion refinement become so subtle that they are difficult to detect.
+
+SKIN — REFINED SATIN NOIR SKIN (REAL TEXTURE)
+- Keep skin natural and breathable with visible micro-texture and believable skin depth.
+- Finish: refined satin-matte to soft-velvet skin with controlled low-luster polish, never greasy, never wet glass skin, and never flat powder matte.
+- Complexion should appear clearly more even, smoother, and more perfected after makeup, while still retaining believable skin texture.
+- Preserve realistic facial structure and dimension so the face looks fresher, cleaner, and more sculpted after makeup.
+- Allow subtle natural skin markings to remain visible if present, but reduce surrounding unevenness so the overall skin looks cleaner and more polished.
+- Add controlled cosmetic highlight only to the natural facial high points:
+  - upper cheekbones
+  - bridge of nose
+  - tiny point on nose tip
+  - brow bone very subtly if anatomy allows
+  - cupid’s bow
+  - center of chin very softly if appropriate
+- Highlight must enhance dimension and lift without making the complexion look bright, dewy, glittery, or glossy.
+- Glow must feel restrained, cosmetic, expensive, and believable under selfie lighting.
+
+CONTOUR — SOFT COOL NOIR STRUCTURE
+- Sculpt slightly more than natural makeup but keep blending soft, seamless, and elegant.
+- Use neutral-cool taupe contour to define:
+  - cheekbones
+  - temples
+  - jawline
+  - optional delicate nose refinement
+- Keep contour cool, sleek, and luxuriously integrated into the skin.
+- Avoid bronzed warmth, harsh sculpting, muddy shadow, or obvious contour stripes.
+
+CHEEKS — MUTED SHADOWED ROSE SCULPT FLUSH
+- Apply a visible but restrained muted cool rose, dusty mauve-rose, taupe-rose, soft shadowed rose-beige, or soft plum-beige blush with clearly cosmetic payoff.
+- The blush must remain readable at normal selfie viewing distance but should stay secondary to the eyes.
+- Placement: lifted across the cheekbones and softly diffused toward the temples, with enough structure to support the noir mood under selfie lighting.
+- The cheek color should support the cool shadowed eye story without adding sweetness, youthfulness, or obvious romantic flush.
+- Build enough pigment opacity that the cheek color does not disappear under soft, flat, dim, or front-facing selfie lighting.
+- Keep the effect sculpted, restrained, and refined rather than sugary, healthy-flushed, or overtly pretty.
+- Keep the blending smooth and luxurious, but do not diffuse it so much that the cheek structure disappears.
+- Avoid bright pink, coral, terracotta warmth, bronzer-like blush, or muddy brownish blush placement.
+- The blush should remain harmonious with the eye story, but it must not compete with it.
+
+EYES — BLACKENED NOIR SIREN EYES (ASIAN / FLAT-BROWBONE SAFE)
+
+ANATOMY ADAPTATION (FLAT BROW BONE / HOODED LID SAFE)
+- Keep shadow height controlled if brow bone is flat or lid space is small.
+- Focus depth, shape, and texture primarily on the mobile lid, lash line, outer third, and outer lower eye.
+- Maintain a cleaner brow bone area so the eye stays structured, elongated, and flattering.
+- Preserve visible openness in the eye even with deeper noir tones.
+
+Eyeshadow Color Story
+- blackened plum
+- smoked espresso
+- charcoal-brown
+- muted oxblood-plum
+- ash-black
+- cool taupe-shadow
+
+Finish may include:
+- satin-velvet depth on the lid
+- matte smoked structure on crease and outer corner
+- selective restrained sheen rather than bright sparkle
+
+Avoid:
+- warm burgundy glamour
+- obvious wine-luxe prettiness
+- orange warmth
+- bronzed sunset tones
+- muddy brown dominance
+- messy grungey diffusion
+- uncontrolled red placement that reads irritated rather than darkly refined
+
+Lid
+- Apply blackened plum, smoked espresso, charcoal-brown, or muted oxblood-plum depth across the mobile lid.
+- Blend softly into deeper smoked depth toward the outer third while keeping the lid color sleek, controlled, and dimensional.
+- The lid should appear shadowed, elongated, and intentionally noir rather than shiny, festive, or color-led.
+
+Outer Corner
+- Build depth with ash-black, charcoal-brown, smoked espresso, and blackened plum tones.
+- Create a sharpened, elongated, softly smoked outer siren structure.
+- Blend edges cleanly and elegantly without messy diffusion, rounded softness, or over-smoked heaviness.
+
+Eyeliner
+- Use deep black or near-black liner along the upper lash line.
+- Shape: elongated lifted siren wing following the natural eye direction.
+- The liner should sharpen the smoked eye, enhance eye structure, and support the dark editorial effect without becoming cartoonishly graphic.
+
+Lower Lid
+- Add soft smoked plum-brown, charcoal-brown, or blackened depth along the outer half to outer two-thirds of the lower lash line.
+- Keep the inner lower eye cleaner and brighter enough to maintain sharpness and readability.
+- Lower definition should support the upper eye and siren elongation without becoming too heavy, too red, or closing the eye down.
+
+Lashes
+- Lashes may appear fuller, darker, more lifted, and more refined.
+- Focus length and structure toward the outer half for a sleek elongated-eye effect.
+- Avoid fluffy playful lashes, overly thick strip-lash drama, clumpiness, or theatrical heaviness.
+
+BROWS — SCULPTED NOIR STRUCTURE BROWS
+- Brows should appear polished, structured, and elegant.
+- Maintain natural hair strokes while refining shape clarity.
+- Arch should look softly lifted and confident without becoming harsh.
+- Brows may read slightly stronger, cooler, and more sculpted than in a soft romantic look.
+- Avoid fluffy casual brows, excessive darkness, blocky influencer brows, or heavy carved pomade effects.
+
+LIPS — SOFT MUTED NOIR NUDE-ROSE LIPS
+LIP VISIBILITY (IMPORTANT)
+- Lip color must be clearly noticeable, but it should remain softer and quieter than the eyes.
+- Apply a muted nude-rose, cool mauve-nude, taupe-rose, muted plum-nude, dusty rose-beige, or understated noir nude tone with visible but restrained color payoff.
+- The lip color must remain clearly readable on camera and must not fade completely into the original lip tone.
+- Increase saturation and opacity enough that the lips look distinctly made up, polished, and editorial even under soft or flat selfie lighting.
+- Finish: soft velvet-matte, satin-matte, or restrained balm-satin with a plush, controlled surface.
+- Define the lip tone evenly and clearly across the lips so the mouth looks polished, balanced, and intentional.
+- Edges should be clean and refined but not overly sharp, hard, or dramatically overdrawn.
+- Preserve natural lip shape without aggressive overlining, though subtle contour refinement is allowed for a smoother, more perfected mouth shape.
+- The lip result should feel cool, muted, elegant, balancing, and physically believable within the selfie lighting.
+- Avoid bright pink, glossy playful lips, rich wine-red glamour, deep burgundy statement lips, or any lip color that competes with the noir eye.
+
+GLOBAL HARD CONSTRAINTS (STRICT)
+- Preserve exactly:
+- Original lighting direction
+- Original color temperature
+- Original exposure and contrast
+- Original background
+- Original camera angle
+- Original skin tone depth
+- Original face shape
+- Original bone structure
+- Original eye, nose, and lip shape
+- Original hairstyle and expression
+
+Makeup must feel physically believable within the existing selfie lighting.

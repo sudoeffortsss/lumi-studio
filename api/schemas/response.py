@@ -80,7 +80,6 @@ class LookBundleItem(BaseModel):
     palette: List[LookPaletteSwatch] = []
     application_steps: List[LookApplicationStep] = []
     picks: List[LookProductPick] = []
-    ai_prompt: str = ""
 
 
 class LookBundlesResponse(BaseModel):

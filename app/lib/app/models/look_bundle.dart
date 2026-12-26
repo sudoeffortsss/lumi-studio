@@ -5,11 +5,9 @@ import 'package:flutter/material.dart';
 /// optionally tied to one of the 8 archetypes (γ cardinality: some
 /// archetypes have 1 look, some have 2).
 ///
-/// The look bundles the *user-facing* metadata (title, tagline,
-/// image, palette, application steps, product picks) and the *engine
-/// input* (`aiPrompt` for Gemini, `imageAsset` as the pre-rendered
-/// template fallback when generation hasn't finished or fails).
-/// Decoupled from `ArchetypeBundle` (which lives in
+/// The look bundles what the user sees: title, tagline, image, palette,
+/// application steps, product picks. The prompt that makes it stays on the
+/// server. Decoupled from `ArchetypeBundle` (which lives in
 /// `archetype_bundles.json` and represents the 8 quiz-result identities).
 class LookBundle {
   final String id;
@@ -31,21 +29,13 @@ class LookBundle {
   final String title;
   final String tagline;
 
-  /// Pre-rendered template image bundled in the IPA. Used as the
-  /// FullLookScreen photo when no live Gemini result is available
-  /// (history view, generation failure, offline).
+  /// The look on a model, shown when there is no result of the user's own:
+  /// a URL in the public `templates` bucket.
   final String imageAsset;
 
-  /// Same image, also mirrored in the new beauty-persona Supabase
-  /// `templates` bucket as `<id>.png`. Public; runtime fetch path
-  /// for P2 once we want to update content without app releases.
   final List<PaletteSwatch> palette;
   final List<ApplicationStep> applicationSteps;
   final List<ProductPick> picks;
-
-  /// The Gemini prompt that drives the AI on-face render. Pulled
-  /// from V1's `templates.ai_prompt` row; do not mutate at runtime.
-  final String aiPrompt;
 
   /// Set when this look can be opened but not tried on. The text says why and
   /// is shown on the look page. Only the browser demo sets it, for looks that
@@ -62,7 +52,6 @@ class LookBundle {
     required this.palette,
     this.applicationSteps = const [],
     required this.picks,
-    required this.aiPrompt,
     this.viewOnlyNote,
   });
 
@@ -75,7 +64,6 @@ class LookBundle {
     List<PaletteSwatch>? palette,
     List<ApplicationStep>? applicationSteps,
     List<ProductPick>? picks,
-    String? aiPrompt,
     String? viewOnlyNote,
   }) => LookBundle(
     id: id,
@@ -87,7 +75,6 @@ class LookBundle {
     palette: palette ?? this.palette,
     applicationSteps: applicationSteps ?? this.applicationSteps,
     picks: picks ?? this.picks,
-    aiPrompt: aiPrompt ?? this.aiPrompt,
     viewOnlyNote: viewOnlyNote ?? this.viewOnlyNote,
   );
 
@@ -107,7 +94,6 @@ class LookBundle {
     picks: (json['picks'] as List? ?? const [])
         .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
         .toList(),
-    aiPrompt: json['ai_prompt'] as String? ?? '',
     viewOnlyNote: json['view_only_note'] as String?,
   );
 }

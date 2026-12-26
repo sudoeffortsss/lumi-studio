@@ -79,11 +79,18 @@ def get_templates(
     """
     db = supabase_admin or supabase
     try:
-        # SELECT * picks up the ES columns (title_es / tagline_es /
-        # palette_es / application_steps_es) added in migration
-        # 20260512000002 automatically — no column list maintenance.
+        # Named columns, because the row also holds ai_prompt. That one is for
+        # the model, and a copy of it used to go to every phone.
         templates = (
-            db.table("templates").select("*").execute().data or []
+            db.table("templates")
+            .select(
+                "id, archetype_id, image_url, display_name, picks, "
+                "title, tagline, palette, application_steps, "
+                "title_es, tagline_es, palette_es, application_steps_es"
+            )
+            .execute()
+            .data
+            or []
         )
         # Pull primary_template_id mapping in one query so we can derive
         # is_primary per template without per-row N+1.
@@ -131,7 +138,6 @@ def get_templates(
                         res_models.LookProductPick(**pk)
                         for pk in (row.get("picks") or [])
                     ],
-                    ai_prompt=row.get("ai_prompt") or "",
                 )
             )
         return res_models.LookBundlesResponse(looks=looks)
