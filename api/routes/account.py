@@ -50,7 +50,8 @@ def delete_account(user: UserPayload = Depends(verify_token)):
         `user_uploads` buckets (result images + every selfie);
       - the auth.users identity. Deleting it cascades through the
         public.users FK (ON DELETE CASCADE) to public.users, and from
-        there to generations, quiz_results, and referral_codes.
+        there to generations, generation_requests, quiz_results,
+        feedback_submissions, credit_pack_reports, and referral_codes.
 
     Deliberately KEPT: credit_pack_purchases rows. They are the
     idempotency ledger for consumable IAP — UNIQUE(rc_transaction_id)
@@ -71,9 +72,8 @@ def delete_account(user: UserPayload = Depends(verify_token)):
     try:
         buckets = [supabase_admin.storage.from_(name) for name in ("generations", "user_uploads")]
         photos = sum(_sweep(bucket, user_id) for bucket in buckets)
-        # Cascades through public.users to generations / quiz_results /
-        # referral_codes; credit_pack_purchases.user_id is SET NULL
-        # (ledger preserved).
+        # Takes the rows named above along. credit_pack_purchases.user_id
+        # is SET NULL (ledger preserved).
         try:
             supabase_admin.auth.admin.delete_user(user_id)
         except AuthApiError as e:

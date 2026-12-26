@@ -57,9 +57,10 @@ time, which are not in this repository. The commits show fewer.
 
 **What was found.** Storage lists 100 files at a time. The code removed a page and moved its offset
 forward, but removing a page moves the rest up, so every second page stayed. An account with 250
-photos kept 100. And when photos could not be removed at all, the answer was still "deleted". After
-that nobody could ask again, because the user was gone. The copies on the phone stayed as well: the
-app emptied its cache of photos, and the library behind that forgot them and left the files.
+photos in one bucket kept 100. And when photos could not be removed at all, the answer was still
+"deleted". After that nobody could ask again, because the user was gone. The copies on the phone
+stayed as well: the app emptied its cache of photos, and the library behind that forgot them and
+left the files.
 
 **What changed.** The sweep lists from the start until nothing is left (`37a9dac`). The user goes
 last, and only when every photo is gone (`66f6700`). If the answer gets lost, asking again works
@@ -94,8 +95,9 @@ and the second one makes a new user.
 
 **What changed.** A new user is only made when there is no session, or when the server refuses the
 one there is (`app/lib/app/services/sign_in.dart`, `185d219`). The sign-in library also asks for new
-tokens by itself, and drops the session after "too many requests" and after an answer it cannot
-read. So what counts as a refusal is decided before the library sees it (`4548dc8`, `557e5cc`).
+tokens by itself, and drops the session after answers that say nothing about it, such as "too many
+requests" or a redirect. So what counts as a refusal is decided before the library sees it
+(`4548dc8`, `557e5cc`).
 Three more things came out of it. The first screen took a user for a new one when it could not ask
 who they are, and walked them through the start again (`919732c`). Home asked somebody who had a
 persona to take the quiz (`3967ff1`). And RevenueCat only heard who the user is once, when the app

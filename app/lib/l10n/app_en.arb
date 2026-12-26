@@ -1000,7 +1000,7 @@
 
   "deleteAccountFailed": "Couldn't delete your account. Check your connection and try again.",
   "@deleteAccountFailed": {
-    "description": "Capsule toast shown when DELETE /api/account fails. Nothing was removed; the user stays signed in and can retry."
+    "description": "Capsule toast shown when DELETE /api/account fails. The user stays signed in and can try again, also when some photos are gone already."
   },
 
   "deleteAccountRestartHint": "Your account was deleted. Please close and reopen Lumi Studio.",

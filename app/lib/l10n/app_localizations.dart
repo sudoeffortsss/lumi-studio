@@ -1256,7 +1256,7 @@ abstract class AppLocalizations {
   /// **'Delete account'**
   String get deleteAccountDialogConfirm;
 
-  /// Capsule toast shown when DELETE /api/account fails. Nothing was removed; the user stays signed in and can retry.
+  /// Capsule toast shown when DELETE /api/account fails. The user stays signed in and can try again, also when some photos are gone already.
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t delete your account. Check your connection and try again.'**
