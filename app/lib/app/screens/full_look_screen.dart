@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -25,6 +24,7 @@ import '../ui/glass_chip.dart';
 import '../ui/image_pin_pool.dart';
 import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
+import '../ui/user_photo.dart';
 import 'main_shell.dart';
 import 'paywall_screen.dart';
 import 'try_on_selfie_screen.dart';
@@ -217,24 +217,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   final PinnedImage _afterPin = PinnedImage();
   final PinnedImage _beforePin = PinnedImage();
 
-  /// Bounded retry counters for the three [CachedNetworkImage] surfaces
-  /// on this screen — BEFORE photo, AFTER (live job) photo, AFTER
-  /// (historical) photo. Failed loads stick because we feed the package
-  /// a stable cacheKey (see [stableImageCacheKey]) so signed-URL token
-  /// rotation no longer flashes the photo — but that same stability
-  /// means a transient first-load failure would also stick forever
-  /// without an explicit retry signal. Each `errorWidget` posts a
-  /// retry through the matching `_on*LoadFailed` hook below; the hook
-  /// bumps this counter, which folds into the widget's `retryEpoch`,
-  /// which folds into the cacheKey — so the package re-fetches.
-  /// Capped at 1 retry so a genuinely-broken URL can't ping-pong
-  /// forever. Mirrors the pattern in `_IdentityBlockState`
-  /// (profile_screen.dart) and the thumb widgets on Home / Wardrobe.
-  static const int _maxImageRetries = 1;
-  int _beforeRetryCount = 0;
-  int _heroRetryCount = 0;
-  int _histRetryCount = 0;
-
   /// The refused job the user has been asked to pay for.
   GenerationJob? _askedToPayFor;
 
@@ -383,55 +365,20 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
-  /// Compute current AFTER + BEFORE URLs and ask the [PinnedImage]
-  /// holders to keep them resident in `PaintingBinding.imageCache`,
-  /// and additionally register them with [ImagePinPool] so the bitmap
-  /// survives this screen popping and a few subsequent navigations.
-  /// Cheap to call repeatedly: each pin diffs the URL against its
-  /// current pin and only re-attaches a listener when the URL
-  /// actually changes; the pool LRU-bumps the entry on re-pin.
-  ///
-  /// `cacheKey` must match the one fed to the rendering
-  /// [CachedNetworkImage] (see [stableImageCacheKey]) — otherwise
-  /// the pin lives under a different cache entry than the painted
-  /// bitmap and doesn't protect it from LRU eviction. retryEpoch is
-  /// fixed at 0 here: the pin tracks the steady-state cache entry, not
-  /// transient retry rotations.
+  /// Keep both photos decoded while this screen is open, and for a few screens
+  /// after that ([ImagePinPool]). They are pinned as the same [Photo] that is
+  /// shown, or the one on screen could still be evicted, for example by the
+  /// heavy in-app Sephora browser, and flash on the next Compare.
   void _refreshPins() {
-    final histItem = widget.historicalItem;
+    final look = widget.historicalItem;
     final job = _jobForThisLook;
-    final String? afterUrl = histItem != null
-        ? histItem.imageUrl
-        : ((job != null && job.isComplete) ? job.signedUrl : null);
-    final String? beforeUrl = histItem?.originalImageUrl ?? _beforeUrl;
-    final String? afterKey = afterUrl == null
-        ? null
-        : stableImageCacheKey(afterUrl, 0);
-    final String? beforeKey = beforeUrl == null
-        ? null
-        : stableImageCacheKey(beforeUrl, 0);
-    // Pin the EXACT resized entry these surfaces paint. The hero / BEFORE
-    // CachedNetworkImages decode at `memCacheHeight: fullBleedDecodeCap`,
-    // so the pin must too — otherwise it holds the full-size entry while
-    // the painted (resized) one stays unpinned and gets evicted under
-    // memory pressure (the heavy in-app Sephora browser), flashing on the
-    // next Compare toggle / return.
-    final int cap = fullBleedDecodeCap(context);
-    _afterPin.pin(afterUrl, cacheKey: afterKey, memCacheHeight: cap);
-    _beforePin.pin(beforeUrl, cacheKey: beforeKey, memCacheHeight: cap);
-    if (afterUrl != null) {
-      ImagePinPool.instance.pin(
-        afterUrl,
-        cacheKey: afterKey,
-        memCacheHeight: cap,
-      );
-    }
-    if (beforeUrl != null) {
-      ImagePinPool.instance.pin(
-        beforeUrl,
-        cacheKey: beforeKey,
-        memCacheHeight: cap,
-      );
+    final after = look?.imageUrl ??
+        (job != null && job.isComplete ? job.signedUrl : null);
+    final before = look?.originalImageUrl ?? _beforeUrl;
+    for (final (pin, url) in [(_afterPin, after), (_beforePin, before)]) {
+      final photo = url == null ? null : fullBleedPhoto(context, url);
+      pin.pin(photo);
+      if (photo != null) ImagePinPool.instance.pin(photo);
     }
   }
 
@@ -445,80 +392,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
 
   void _togglePeeking() {
     setState(() => _peeking = !_peeking);
-  }
-
-  /// errorBuilder hook for `BeforePhoto`. Two source paths:
-  ///   - historical viewing → `liveHist?.originalImageUrl` came from
-  ///     `/api/generations`; refresh via `loadHistory()`, the strip
-  ///     rebuilds with a freshly-signed URL on next paint.
-  ///   - live / fresh flow → `_beforeUrl` came from a direct
-  ///     `Supabase.storage.createSignedUrl()` in [_fetchBeforeUrl];
-  ///     re-call it (the in-flight `_signing` flag dedupes).
-  /// Capped via [_beforeRetryCount] so a genuinely-missing object
-  /// (e.g. dev sentinel selfie) can't ping-pong forever.
-  void _onBeforeLoadFailed() {
-    if (_beforeRetryCount >= _maxImageRetries) return;
-    if (!mounted) return;
-    setState(() => _beforeRetryCount++);
-    final isHistorical = widget.historicalItem != null;
-    final path = _signedForPath;
-    debugPrint(
-      '[FullLook] BEFORE photo load failed — retry $_beforeRetryCount '
-      '(historical=$isHistorical)',
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (isHistorical) {
-        GenerationsScope.of(context).loadHistory();
-      } else if (path != null && path.isNotEmpty) {
-        _fetchBeforeUrl(path);
-      }
-    });
-  }
-
-  /// errorBuilder hook for `HistoricalHeroPhoto` (AFTER photo when
-  /// entered from Wardrobe). Bumps `_histRetryCount`, which folds into
-  /// the widget's `retryEpoch` and rotates its [stableImageCacheKey]
-  /// salt → [CachedNetworkImage] re-fetches. Also kicks a history
-  /// refresh so the URL itself gets a fresh JWT (handles the case
-  /// where the cached URL really did expire).
-  void _onHistLoadFailed() {
-    if (_histRetryCount >= _maxImageRetries) return;
-    if (!mounted) return;
-    setState(() => _histRetryCount++);
-    debugPrint(
-      '[FullLook] historical AFTER photo load failed — retry '
-      '$_histRetryCount',
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      GenerationsScope.of(context).loadHistory();
-    });
-  }
-
-  /// errorBuilder hook for `HeroPhoto` (AFTER photo on the live
-  /// fresh-flow job). The job's `signedUrl` was minted once by
-  /// `/api/generate`; if it goes negative-cached we can't re-mint
-  /// from `/api/generate` (would re-run Gemini), but the same row
-  /// also lives in `/api/generations` history. So we bump
-  /// `_heroRetryCount` (rotates the widget's [stableImageCacheKey]
-  /// salt so [CachedNetworkImage] re-fetches), then refresh history
-  /// + copy the freshly-signed URL from `_history[generationId]`
-  /// onto the live job so the underlying URL is also fresh.
-  void _onHeroLoadFailed() {
-    if (_heroRetryCount >= _maxImageRetries) return;
-    if (!mounted) return;
-    setState(() => _heroRetryCount++);
-    debugPrint(
-      '[FullLook] live AFTER photo load failed — retry $_heroRetryCount',
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      final store = GenerationsScope.of(context);
-      await store.loadHistory();
-      if (!mounted) return;
-      store.refreshCurrentSignedUrlFromHistory();
-    });
   }
 
   /// The server refused to make this look before the user pays. Shows what
@@ -564,8 +437,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // Null when another look was started in the meantime.
     final failedJob = _jobForThisLook;
     if (failedJob == null || !failedJob.isFailed) return;
-    // The new photo has a new URL, so earlier load failures do not count.
-    _heroRetryCount = 0;
     GenerationsScope.of(context).retry(failedJob);
   }
 
@@ -596,9 +467,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
-  /// Resolves the after-makeup image via [DefaultCacheManager] (same
-  /// disk cache family as [CachedNetworkImage]) so a tap reuses bytes
-  /// already fetched for display instead of a redundant full download.
+  /// Takes the photo from the disk cache, under the key it was shown with, so
+  /// that sharing does not download it again and also works offline.
   Future<void> _share(String url, String lookTitle) async {
     // Debounce rapid taps. Without this, a second tap fires a new
     // Share.shareXFiles while the first sheet is still being
@@ -609,7 +479,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     if (_sharing) return;
     _sharing = true;
     try {
-      final file = await DefaultCacheManager().getSingleFile(url);
+      final file = await DefaultCacheManager()
+          .getSingleFile(url, key: Photo(url).key);
       // Stamp the Lumi wordmark before the image leaves the app, so the
       // shared (or saved-to-Photos) copy carries the brand — the
       // distribution hook. The in-app image and the disk cache are
@@ -761,17 +632,14 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                 HistoricalHeroPhoto(
                   imageUrl: liveHist.imageUrl,
                   lqip: liveHist.thumbPreview,
-                  fallbackAsset: widget.look.imageAsset,
-                  onLoadFailed: _onHistLoadFailed,
-                  retryEpoch: _histRetryCount,
+                  newLink: store.loadHistory,
                 )
               else
                 HeroPhoto(
                   job: job,
                   fallbackAsset: widget.look.imageAsset,
-                  onLoadFailed: _onHeroLoadFailed,
+                  newLink: store.refreshCurrentPhoto,
                   onRetry: _retryGeneration,
-                  retryEpoch: _heroRetryCount,
                 ),
               // BEFORE photo — always mounted, only visible while
               // peeking. maintainState + maintainAnimation +
@@ -791,8 +659,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
                   // the signed originalImageUrl below).
                   localPath: liveHist == null ? job?.localImagePath : null,
                   signedUrl: liveHist?.originalImageUrl ?? _beforeUrl,
-                  onLoadFailed: _onBeforeLoadFailed,
-                  retryEpoch: _beforeRetryCount,
+                  newLink: () async => liveHist != null
+                      ? store.loadHistory()
+                      : _fetchBeforeUrl(_signedForPath!),
                 ),
               ),
             ],

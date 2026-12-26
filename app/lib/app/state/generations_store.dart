@@ -647,22 +647,14 @@ class GenerationsStore extends ChangeNotifier {
     unawaited(_persistHistoryCache());
   }
 
-  /// After [loadHistory] runs, if the live `_current` job has a
-  /// `generationId` matching a row in [_history], rebind the live
-  /// job's `signedUrl` to the freshly-minted history URL. Used by
-  /// FullLookScreen's hero-photo errorBuilder to recover from a
-  /// stale / negative-cached signedUrl on the in-flight job — same
-  /// playbook as the avatar / thumb retry hooks elsewhere, but for
-  /// the live-job path which doesn't go through `_history` for its
-  /// rendering URL.
-  void refreshCurrentSignedUrlFromHistory() {
+  /// A new link for the photo of the look that was just made. /api/generate
+  /// gives one only once, but the list has the same look.
+  Future<void> refreshCurrentPhoto() async {
+    await loadHistory();
     final job = _current;
-    if (job == null || job.generationId == null) return;
-    final i = _history.indexWhere((h) => h.id == job.generationId);
-    if (i < 0) return;
-    final freshUrl = _history[i].imageUrl;
-    if (freshUrl == job.signedUrl) return;
-    job.signedUrl = freshUrl;
+    final i = _history.indexWhere((look) => look.id == job?.generationId);
+    if (job == null || i < 0) return;
+    job.signedUrl = _history[i].imageUrl;
     notifyListeners();
   }
 

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -10,31 +9,7 @@ import '../../models/generation_item.dart';
 import '../../models/generation_job.dart';
 import '../../ui/smart_look_image.dart';
 import '../../ui/tokens.dart';
-
-/// Stable cache key for [CachedNetworkImage]. Strips the `?token=...`
-/// query suffix from Supabase signed URLs so a re-signed URL (same
-/// underlying object, fresh JWT) reuses the cached bitmap instead of
-/// being treated as a new image — which would flash the placeholder
-/// for a frame while re-decoding.
-///
-/// Why this matters: every `/api/generations` GET mints fresh signed
-/// URLs for every history row. Each successful generation triggers a
-/// `loadHistory()` that fans out as a global `notifyListeners()`. The
-/// FullLookScreen subscribes to that store, so generating B while
-/// viewing A would rebuild A's CachedNetworkImage with a *new* URL
-/// string (same path, new `?token=`), invalidate its cacheKey, flash
-/// cream, then re-render. Stabilising the key on the path-only prefix
-/// makes those rebuilds no-ops at the image-cache layer.
-///
-/// `retryEpoch` is folded in so an `errorWidget`-triggered retry can
-/// bump the salt and force a fresh fetch — preserving the existing
-/// `_on*LoadFailed` recovery contract without re-introducing the
-/// signed-URL-rotation flash.
-String stableImageCacheKey(String url, int retryEpoch) {
-  final q = url.indexOf('?');
-  final path = q < 0 ? url : url.substring(0, q);
-  return retryEpoch == 0 ? path : '$path#retry$retryEpoch';
-}
+import '../../ui/user_photo.dart';
 
 /// Physical-pixel decode cap for the full-bleed photos on this screen
 /// (hero AFTER, Compare BEFORE). Decodes to roughly the displayed size —
@@ -54,6 +29,10 @@ int fullBleedDecodeCap(BuildContext context) {
   return (mq.size.longestSide * mq.devicePixelRatio).round();
 }
 
+/// A photo as this screen shows it.
+Photo fullBleedPhoto(BuildContext context, String url) =>
+    Photo(url, height: fullBleedDecodeCap(context));
+
 /// "Before" photo — the user's actual selfie. The signed URL is
 /// resolved by the screen and passed in. If it hasn't resolved yet
 /// (fetch in flight, or no path on the profile), we render a neutral cream backdrop rather than the
@@ -70,21 +49,13 @@ class BeforePhoto extends StatelessWidget {
 
   final String? signedUrl;
 
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint the signed URL.
-  final VoidCallback? onLoadFailed;
-
-  /// Stable-key salt: bumped by the screen on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const BeforePhoto({super.key, 
+  /// See [UserPhoto.newLink].
+  final Future<void> Function() newLink;
+  const BeforePhoto({
+    super.key,
     this.localPath,
     this.signedUrl,
-    this.onLoadFailed,
-    this.retryEpoch = 0,
+    required this.newLink,
   });
 
   @override
@@ -114,25 +85,11 @@ class BeforePhoto extends StatelessWidget {
       return const SizedBox.expand(child: ColoredBox(color: Color(0xFFEFE9E0)));
     }
     return SizedBox.expand(
-      child: CachedNetworkImage(
-        imageUrl: url,
-        cacheKey: stableImageCacheKey(url, retryEpoch),
-        fit: BoxFit.cover,
+      child: UserPhoto(
+        fullBleedPhoto(context, url),
+        newLink: newLink,
         alignment: const Alignment(0, -0.4),
-        // Downsample the stored full-res selfie to display size — see
-        // [fullBleedDecodeCap].
-        memCacheHeight: fullBleedDecodeCap(context),
-        fadeInDuration: Duration.zero,
-        placeholder: (_, _) => const ColoredBox(color: Color(0xFFEFE9E0)),
-        errorWidget: (_, _, _) {
-          // Defer past the build phase — see profile_screen `_Avatar`
-          // for the canonical writeup of why this can't be synchronous.
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return const ColoredBox(color: Color(0xFFEFE9E0));
-        },
+        placeholder: const ColoredBox(color: Color(0xFFEFE9E0)),
       ),
     );
   }
@@ -186,29 +143,13 @@ class HistoricalHeroPhoto extends StatelessWidget {
   /// just sharpens in place. Null → cream backdrop, as before.
   final String? lqip;
 
-  /// Kept on the API for symmetry with [HeroPhoto] and so the call
-  /// site doesn't have to branch the prop list, even though we no
-  /// longer paint it. Useful if a future variant wants to opt back
-  /// into the V1 model fallback for some reason — keep it threaded.
-  // ignore: unused_element_parameter
-  final String fallbackAsset;
-
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint history-derived URLs.
-  final VoidCallback? onLoadFailed;
-
-  /// Stable-key salt: bumped by the screen on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const HistoricalHeroPhoto({super.key, 
+  /// See [UserPhoto.newLink].
+  final Future<void> Function() newLink;
+  const HistoricalHeroPhoto({
+    super.key,
     required this.imageUrl,
     this.lqip,
-    required this.fallbackAsset,
-    this.onLoadFailed,
-    this.retryEpoch = 0,
+    required this.newLink,
   });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
@@ -243,24 +184,12 @@ class HistoricalHeroPhoto extends StatelessWidget {
               alignment: const Alignment(0, -0.75),
               gaplessPlayback: true,
             ),
-          CachedNetworkImage(
-            imageUrl: imageUrl,
-            cacheKey: stableImageCacheKey(imageUrl, retryEpoch),
-            fit: BoxFit.cover,
+          // Transparent until it is decoded, so the preview or the cream
+          // beneath shows. Never the photo of the model, and never white.
+          UserPhoto(
+            fullBleedPhoto(context, imageUrl),
+            newLink: newLink,
             alignment: const Alignment(0, -0.75),
-            // Decode at display size, not source size — see [fullBleedDecodeCap].
-            memCacheHeight: fullBleedDecodeCap(context),
-            fadeInDuration: Duration.zero,
-            // Transparent while decoding so the LQIP/cream beneath shows —
-            // never the V1 model PNG ("someone else's face") and never white.
-            placeholder: (_, _) => const SizedBox.expand(),
-            errorWidget: (_, _, _) {
-              final cb = onLoadFailed;
-              if (cb != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-              }
-              return const SizedBox.expand();
-            },
           ),
         ],
       ),
@@ -291,25 +220,18 @@ class HeroPhoto extends StatelessWidget {
   /// reload takes, then the user's signed-URL re-resolves on top.
   final String fallbackAsset;
 
-  /// Called via post-frame from `errorBuilder` so the parent state
-  /// can re-mint the live-job signed URL via the history fallback.
-  final VoidCallback? onLoadFailed;
+  /// See [UserPhoto.newLink].
+  final Future<void> Function() newLink;
 
   /// Tapped on the failed photo.
   final VoidCallback onRetry;
 
-  /// Stable-key salt: bumped by the screen on load failure
-  /// so the CachedNetworkImage cacheKey rotates and the package retries
-  /// the network fetch. Decouples retry-triggering from signed-URL
-  /// token rotation — see [stableImageCacheKey] for the no-flash
-  /// rationale.
-  final int retryEpoch;
-  const HeroPhoto({super.key, 
+  const HeroPhoto({
+    super.key,
     this.job,
     required this.fallbackAsset,
-    this.onLoadFailed,
+    required this.newLink,
     required this.onRetry,
-    this.retryEpoch = 0,
   });
 
   static const Widget _creamFallback = ColoredBox(color: Color(0xFFEFE9E0));
@@ -336,25 +258,13 @@ class HeroPhoto extends StatelessWidget {
       // jumping into FullLook from history or non-personalised flows.
       content = _assetImage();
     } else if (job!.isComplete && job!.signedUrl != null) {
-      content = CachedNetworkImage(
-        imageUrl: job!.signedUrl!,
-        cacheKey: stableImageCacheKey(job!.signedUrl!, retryEpoch),
-        fit: BoxFit.cover,
+      // Cream until it is decoded. It reads as "loading my photo", not as
+      // somebody else's face.
+      content = UserPhoto(
+        fullBleedPhoto(context, job!.signedUrl!),
+        newLink: newLink,
         alignment: const Alignment(0, -0.75),
-        // Decode at display size, not source size — see [fullBleedDecodeCap].
-        memCacheHeight: fullBleedDecodeCap(context),
-        fadeInDuration: Duration.zero,
-        // Cream during the very first decode + on error. Once pinned,
-        // this branch is rarely seen; when it is, it reads as
-        // "loading my photo" not "showing someone else's face."
-        placeholder: (_, _) => _creamFallback,
-        errorWidget: (_, _, _) {
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return _creamFallback;
-        },
+        placeholder: _creamFallback,
       );
     } else if (job!.isFailed) {
       // Generation failed (Gemini error, network drop, 5xx, or 402

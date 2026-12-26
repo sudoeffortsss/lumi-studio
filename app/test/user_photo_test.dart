@@ -1,0 +1,113 @@
+import 'dart:convert';
+
+import 'package:beauty_persona/app/ui/pinned_image.dart';
+import 'package:beauty_persona/app/ui/user_photo.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file/memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// One orange pixel.
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP40OAAAA'
+  'QUAbGYhFLMAAAAAElFTkSuQmCC',
+);
+
+/// Stands in for the network and the disk. A link that has expired gives an
+/// error, as storage does.
+class _Photos extends Fake implements BaseCacheManager {
+  final asked = <(String, String?)>[];
+
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) async* {
+    asked.add((url, key));
+    if (url.endsWith('expired')) throw Exception('400: the link has expired');
+    final file = MemoryFileSystem().file('photo.png')..writeAsBytesSync(_png);
+    yield FileInfo(file, FileSource.Online, DateTime(2099), url);
+  }
+}
+
+const _path = 'https://photos.test/me/look.png';
+
+void main() {
+  late _Photos photos;
+
+  setUp(() {
+    photos = _Photos();
+    CachedNetworkImageProvider.defaultCacheManager = photos;
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  });
+
+  /// Loading and decoding take real time, which a widget test does not have.
+  Future<void> load(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
+  bool shows(WidgetTester tester) => tester
+      .widgetList<RawImage>(find.byType(RawImage))
+      .any((image) => image.image != null);
+
+  testWidgets('an expired link is replaced, and the photo appears',
+      (tester) async {
+    var url = '$_path?token=expired';
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (_, setState) => UserPhoto(
+          Photo(url),
+          newLink: () async => setState(() => url = '$_path?token=new'),
+        ),
+      ),
+    );
+    await load(tester);
+    expect(shows(tester), isTrue);
+    expect(photos.asked, [
+      ('$_path?token=expired', _path),
+      ('$_path?token=new', _path),
+    ]);
+  });
+
+  testWidgets('a photo that is gone is asked for three times, not for ever',
+      (tester) async {
+    await tester.pumpWidget(
+      UserPhoto(
+        const Photo('$_path?token=expired'),
+        newLink: () async {},
+        failed: const Icon(
+          Icons.face,
+          textDirection: TextDirection.ltr,
+        ),
+      ),
+    );
+    await load(tester);
+    await load(tester);
+    expect(photos.asked, hasLength(3));
+    expect(find.byIcon(Icons.face), findsOneWidget);
+  });
+
+  testWidgets('what is pinned is what is shown, also under a new link',
+      (tester) async {
+    final pin = PinnedImage()..pin(const Photo('$_path?token=1', width: 300));
+    addTearDown(pin.unpin);
+    await load(tester);
+    await tester.pumpWidget(
+      UserPhoto(
+        const Photo('$_path?token=2', width: 300),
+        newLink: () async {},
+      ),
+    );
+    expect(shows(tester), isTrue, reason: 'at once, without loading it again');
+    expect(photos.asked, hasLength(1));
+  });
+}

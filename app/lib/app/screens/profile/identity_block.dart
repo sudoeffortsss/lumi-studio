@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,6 +14,7 @@ import '../../ui/crown_icon.dart';
 import '../../ui/lumi.dart';
 import '../../ui/pinned_image.dart';
 import '../../ui/tokens.dart';
+import '../../ui/user_photo.dart';
 import '../onboarding_selfie_screen.dart';
 
 // ── Identity block ─────────────────────────────────────────────────
@@ -49,11 +49,6 @@ class _IdentityBlockState extends State<IdentityBlock> {
   String? _signedUrl;
   String? _signedForPath;
 
-  /// Bounded retry counter for [CachedNetworkImage] failures after a sign
-  /// — guards against an infinite re-sign loop when the underlying
-  /// storage object is genuinely missing (Lumi fallback wins after
-  /// the cap). Reset whenever the source path changes.
-  int _retryCount = 0;
   bool _signing = false;
   static const int _maxRetries = 2;
 
@@ -68,10 +63,9 @@ class _IdentityBlockState extends State<IdentityBlock> {
 
   /// Long-lived signed URL TTL — 24h. The original 3600s was the
   /// silent root cause of "avatar disappeared after a while": once an
-  /// hour rolled over, the URL stopped resolving and [CachedNetworkImage]
-  /// fell to `errorWidget`; with no `didChangeDependencies` change to
-  /// trigger a re-sign, the failure stuck. Cold launches always re-
-  /// sign anyway, so 24h is comfortably inside the safe window.
+  /// hour rolled over, the URL stopped resolving, and nothing asked for a
+  /// new one. Cold launches always re-sign anyway, so 24h is comfortably
+  /// inside the safe window.
   static const int _signTtlSeconds = 60 * 60 * 24;
 
   @override
@@ -81,7 +75,6 @@ class _IdentityBlockState extends State<IdentityBlock> {
     if (path == null || path.isEmpty) return;
     if (path == _signedForPath && _signedUrl != null) return;
     _signedForPath = path;
-    _retryCount = 0;
     // Cold-start fast path: if ProfileStore has a signed URL from the
     // previous session that matches this exact path, seed `_signedUrl`
     // so the first build paints from the disk image cache (CachedNetwork-
@@ -114,7 +107,6 @@ class _IdentityBlockState extends State<IdentityBlock> {
       _signedForPath = null;
     } else if (path != _signedForPath) {
       _signedForPath = path;
-      _retryCount = 0;
       _fetchSignedUrl(path);
     }
   }
@@ -155,9 +147,7 @@ class _IdentityBlockState extends State<IdentityBlock> {
       final signedUrl = url;
       if (!mounted || _signedForPath != path) return;
       setState(() => _signedUrl = signedUrl);
-      // The token is not part of the key, so a re-signed URL is still
-      // the photo that is already in memory.
-      _avatarPin.pin(signedUrl, cacheKey: _avatarCacheKey(signedUrl));
+      _avatarPin.pin(_photo(signedUrl));
       // Persist the fresh URL + path so the next cold start hydrates
       // `_signedUrl` via `cachedAvatarUrlFor` on first frame, skipping
       // the mascot-flash gap. Fire-and-forget — failure here only
@@ -174,24 +164,17 @@ class _IdentityBlockState extends State<IdentityBlock> {
     }
   }
 
+  /// The photo at the size of the avatar. It is a camera photo, and pinned at
+  /// its full size it would take tens of megabytes.
+  Photo _photo(String url) => Photo(
+        url,
+        width: (88 * MediaQuery.devicePixelRatioOf(context)).round(),
+      );
+
   @override
   void dispose() {
     _avatarPin.unpin();
     super.dispose();
-  }
-
-  /// Called from `_Avatar`'s `errorWidget` when the signed URL fails to
-  /// resolve (transient network blip, cached failure from a previously
-  /// expired URL). Issues a fresh sign so the next paint hits a new
-  /// URL — a re-signed token is what gets us past the cached-failure
-  /// entry. Capped at [_maxRetries] so a missing storage object can't
-  /// ping-pong forever.
-  void _onAvatarLoadFailed() {
-    final path = widget.selfiePath;
-    if (path == null || path.isEmpty) return;
-    if (_retryCount >= _maxRetries) return;
-    _retryCount++;
-    _fetchSignedUrl(path);
   }
 
   /// Tap-to-change the Profile avatar. Reuses [OnboardingSelfieScreen]
@@ -241,8 +224,8 @@ class _IdentityBlockState extends State<IdentityBlock> {
                 onTap: _changeAvatar,
                 behavior: HitTestBehavior.opaque,
                 child: _Avatar(
-                  signedUrl: _signedUrl,
-                  onLoadFailed: _onAvatarLoadFailed,
+                  photo: _signedUrl == null ? null : _photo(_signedUrl!),
+                  newLink: () => _fetchSignedUrl(_signedForPath!),
                 ),
               ),
               // Camera badge — signals the avatar is tappable to swap
@@ -372,16 +355,12 @@ class _LumiQueenBadge extends StatelessWidget {
   }
 }
 
-/// The avatar's one cache key, for the pin and for the photo on screen:
-/// the URL without its token. The URL is signed again on every profile
-/// refresh, and a key with the token in it would download the photo and
-/// flash each time.
-String _avatarCacheKey(String signedUrl) => signedUrl.split('?').first;
-
 class _Avatar extends StatelessWidget {
-  final String? signedUrl;
-  final VoidCallback? onLoadFailed;
-  const _Avatar({required this.signedUrl, this.onLoadFailed});
+  final Photo? photo;
+
+  /// See [UserPhoto.newLink].
+  final Future<void> Function() newLink;
+  const _Avatar({required this.photo, required this.newLink});
 
   /// Mascot shown when there's no real selfie (user skipped the
   /// onboarding capture) or a photo URL fails to load. Bare Lumi face:
@@ -405,7 +384,7 @@ class _Avatar extends StatelessWidget {
     // container below exists to crop a real photo; stacked around the
     // mascot's own round face (plus its stardust ring) it read as a
     // cluttered double ring.
-    if (signedUrl == null) {
+    if (photo == null) {
       return const SizedBox(width: 88, height: 88, child: _fallback);
     }
 
@@ -429,25 +408,7 @@ class _Avatar extends StatelessWidget {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: CachedNetworkImage(
-        imageUrl: signedUrl!,
-        cacheKey: _avatarCacheKey(signedUrl!),
-        useOldImageOnUrlChange: true,
-        fit: BoxFit.cover,
-        fadeInDuration: Duration.zero,
-        placeholder: (_, _) => const SizedBox.expand(),
-        errorWidget: (_, _, _) {
-          // Defer past the build phase — calling back into the parent's
-          // setState directly inside errorWidget would schedule a
-          // rebuild during build. The post-frame callback fires after
-          // this paint settles.
-          final cb = onLoadFailed;
-          if (cb != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) => cb());
-          }
-          return _fallback;
-        },
-      ),
+      child: UserPhoto(photo!, newLink: newLink, failed: _fallback),
     );
   }
 }

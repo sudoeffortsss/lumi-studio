@@ -1,5 +1,5 @@
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/painting.dart';
+import 'pinned_image.dart';
+import 'user_photo.dart';
 
 /// App-wide LRU pool that holds bitmap references across screen pops.
 ///
@@ -24,12 +24,7 @@ import 'package:flutter/painting.dart';
 /// pinned), comfortably under the 256 MB `imageCache` budget set in
 /// `main.dart` and leaving room for the active rendering set.
 ///
-/// **Cache-key contract**: the [cacheKey] passed here MUST match the
-/// `cacheKey` the rendering `CachedNetworkImage` uses (see
-/// `stableImageCacheKey` in `full_look/photos.dart`). Otherwise the
-/// pool pins one cache entry and the widget paints another and the
-/// pin is useless. When `cacheKey` is null, the URL is used as the
-/// key (matches `CachedNetworkImageProvider`'s default).
+/// Give it the [Photo] that is on screen, for the reason in its own comment.
 class ImagePinPool {
   // ignore: unused_element_parameter
   ImagePinPool._({this.capacity = 15});
@@ -38,65 +33,15 @@ class ImagePinPool {
 
   final int capacity;
 
-  /// Insertion-ordered map ⇒ first key = least-recently-pinned entry.
-  /// Re-pinning an existing entry moves it to the end (LRU bump).
-  final Map<String, _PoolEntry> _entries = <String, _PoolEntry>{};
+  /// In the order they were pinned, so the first one is the oldest.
+  final _pins = <Photo, PinnedImage>{};
 
-  /// Pin the bitmap for [url] in `PaintingBinding.imageCache` and
-  /// register it with this pool. Idempotent — pinning an already-
-  /// pooled key bumps it to most-recently-used without re-fetching.
-  ///
-  /// [memCacheWidth]/[memCacheHeight] MUST match what the rendering
-  /// `CachedNetworkImage` passes — it renders through octo_image, which
-  /// wraps the provider in `ResizeImage.resizeIfNeeded(...)`, so a bare
-  /// provider pools a different (full-size) entry than the resized bitmap
-  /// painted and the pool does nothing for the on-screen bitmap.
-  void pin(
-    String url, {
-    required String? cacheKey,
-    int? memCacheWidth,
-    int? memCacheHeight,
-  }) {
-    if (url.isEmpty) return;
-    final key = cacheKey ?? url;
-
-    final existing = _entries.remove(key);
-    if (existing != null) {
-      _entries[key] = existing; // LRU bump (insertion-ordered map)
-      return;
-    }
-
-    final ImageProvider provider = ResizeImage.resizeIfNeeded(
-      memCacheWidth,
-      memCacheHeight,
-      CachedNetworkImageProvider(url, cacheKey: cacheKey),
-    );
-    final stream = provider.resolve(ImageConfiguration.empty);
-    final listener = ImageStreamListener((_, _) {}, onError: (_, _) {});
-    stream.addListener(listener);
-    _entries[key] = _PoolEntry(stream: stream, listener: listener);
-
-    while (_entries.length > capacity) {
-      final oldestKey = _entries.keys.first;
-      _entries.remove(oldestKey)?.detach();
+  /// Pin [photo], or make it the most recent one if it is here already.
+  void pin(Photo photo) {
+    if (photo.url.isEmpty) return;
+    _pins[photo] = (_pins.remove(photo) ?? PinnedImage())..pin(photo);
+    while (_pins.length > capacity) {
+      _pins.remove(_pins.keys.first)!.unpin();
     }
   }
-
-  /// Test-only: drop everything. Production code never needs this —
-  /// LRU eviction handles capacity automatically.
-  // ignore: unused_element
-  void clearForTest() {
-    for (final e in _entries.values) {
-      e.detach();
-    }
-    _entries.clear();
-  }
-}
-
-class _PoolEntry {
-  _PoolEntry({required this.stream, required this.listener});
-  final ImageStream stream;
-  final ImageStreamListener listener;
-
-  void detach() => stream.removeListener(listener);
 }

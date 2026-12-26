@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -14,6 +13,7 @@ import '../ui/glow_backdrop.dart';
 import '../ui/lumi_top_banner.dart';
 import '../ui/pinned_image.dart';
 import '../ui/tokens.dart';
+import '../ui/user_photo.dart';
 import 'full_look_screen.dart';
 
 /// Wardrobe — the user's personal portfolio of every generation
@@ -182,17 +182,6 @@ class _CreationCellState extends State<_CreationCell> {
   /// (legacy rows, pre-backfill) — the cream box shows through.
   Uint8List? _previewBytes;
 
-  /// Bounded retry counter — same negative-cache fix as
-  /// `_CreationThumb` on Home and `_IdentityBlockState` on Profile.
-  /// [CachedNetworkImage] never auto-retries; a failed load sticks the
-  /// failure forever. On failure, `loadHistory()` re-fetches the row
-  /// with a freshly-signed `imageUrl` so the next attempt has a valid
-  /// source. (The cacheKey, [item.id], is stable — once the bytes
-  /// download successfully they stay cached.) Capped at 1 retry per
-  /// URL to avoid API spamming when the object is genuinely broken.
-  int _retryCount = 0;
-  static const int _maxRetries = 1;
-
   /// Re-entry guards for the heart + trash tap targets. Rapid taps
   /// otherwise queue concurrent /favorite or /delete POSTs against
   /// the same row — the second response races the optimistic UI
@@ -200,38 +189,32 @@ class _CreationCellState extends State<_CreationCell> {
   bool _toggling = false;
   bool _deleting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _previewBytes = _decodePreview();
-    // The pin lives in didChangeDependencies, not here: it must use the
-    // tile's memCacheWidth so it pins the exact resized entry the grid
-    // paints, and that needs MediaQuery (unavailable in initState).
-  }
+  /// The photo at the size of a tile. Shown, pinned and preloaded as this one
+  /// [Photo], so that coming back from FullLook or the Sephora browser finds
+  /// it decoded.
+  late Photo _photo;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _imagePin.pin(
-      widget.item.imageUrl,
-      cacheKey: widget.item.id,
-      memCacheWidth: _tileMemCacheWidth(context),
-    );
-    _precacheThumb();
+    _takePhoto();
   }
 
   @override
   void didUpdateWidget(covariant _CreationCell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.imageUrl == widget.item.imageUrl) return;
-    _retryCount = 0;
-    _imagePin.pin(
+    _takePhoto();
+  }
+
+  void _takePhoto() {
+    final media = MediaQuery.of(context);
+    final tileW = (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
+    _photo = Photo(
       widget.item.imageUrl,
-      cacheKey: widget.item.id,
-      memCacheWidth: _tileMemCacheWidth(context),
+      width: (tileW * media.devicePixelRatio).round(),
     );
+    _imagePin.pin(_photo);
     _previewBytes = _decodePreview();
-    _precacheThumb();
   }
 
   @override
@@ -254,51 +237,6 @@ class _CreationCellState extends State<_CreationCell> {
       );
       return null;
     }
-  }
-
-  /// Decode width for this tile — MUST equal the value fed to the
-  /// rendering [CachedNetworkImage] below, so the pin + precache warm the
-  /// exact *resized* cache entry painted (cached_network_image renders via
-  /// octo_image, which wraps the provider in `ResizeImage.resizeIfNeeded`),
-  /// not the full-size one. Mismatch = the on-screen bitmap is unprotected
-  /// → evicted under memory pressure (e.g. the heavy in-app Sephora
-  /// browser) → re-decodes and flashes on return.
-  int _tileMemCacheWidth(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final tileW = (media.size.width - AppSpace.md * 2 - AppSpace.md) / 2;
-    return (tileW * media.devicePixelRatio).round();
-  }
-
-  void _precacheThumb() {
-    if (widget.item.imageUrl.isEmpty) return;
-    // Precache the EXACT entry the grid paints — same cacheKey AND same
-    // memCacheWidth (wrapped through ResizeImage the way octo_image does) —
-    // so returning from FullLook / the Sephora browser finds every visible
-    // tile already decoded, with no load flash. A bare provider warmed a
-    // different (full-size) entry than the one actually rendered.
-    precacheImage(
-      ResizeImage.resizeIfNeeded(
-        _tileMemCacheWidth(context),
-        null,
-        CachedNetworkImageProvider(
-          widget.item.imageUrl,
-          cacheKey: widget.item.id,
-        ),
-      ),
-      context,
-      onError: (_, _) {},
-    );
-  }
-
-  void _onLoadFailed() {
-    if (_retryCount >= _maxRetries) return;
-    if (!mounted) return;
-    _retryCount++;
-    final store = GenerationsScope.of(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      store.loadHistory();
-    });
   }
 
   /// Resolve the LookBundle id for this generation. Priority:
@@ -432,10 +370,10 @@ class _CreationCellState extends State<_CreationCell> {
               // thumbnail and ALWAYS present (not just while loading).
               // When iOS clears the decoded-image cache on a background
               // trip and the full image must re-decode, this stand-in
-              // shows through CachedNetworkImage's transparent
-              // placeholder instead of the cream box — no "white flash".
-              // It stays decoded/live while mounted, so the cache clear
-              // can't evict it. Null preview falls through to cream.
+              // shows through the photo's transparent placeholder instead
+              // of the cream box — no "white flash". It stays decoded/live
+              // while mounted, so the cache clear can't evict it. Null
+              // preview falls through to cream.
               if (_previewBytes != null)
                 Positioned.fill(
                   child: Image.memory(
@@ -445,42 +383,10 @@ class _CreationCellState extends State<_CreationCell> {
                     gaplessPlayback: true,
                   ),
                 ),
-              Builder(
-                builder: (context) {
-                  // Decode at tile size — shared with the pin + precache
-                  // via _tileMemCacheWidth so all three key the SAME
-                  // resized cache entry (a 1024×1536 source would
-                  // otherwise sit in memory as ~6 MB per tile, dwarfing
-                  // the imageCache budget after a few scrolls).
-                  final memCacheWidth = _tileMemCacheWidth(context);
-                  return CachedNetworkImage(
-                    imageUrl: widget.item.imageUrl,
-                    // Cache by the immutable generation id, NOT the
-                    // signed URL. Every /api/generations GET re-mints
-                    // a fresh ?token=..., so the URL string changes on
-                    // every loadHistory() — keying on the id means a
-                    // re-signed URL reuses the cached bitmap instead
-                    // of re-downloading and flashing the placeholder.
-                    cacheKey: widget.item.id,
-                    // Keep the current frame on screen while a changed
-                    // URL re-resolves, so the grid never blinks when
-                    // loadHistory() swaps URLs after a generation.
-                    useOldImageOnUrlChange: true,
-                    memCacheWidth: memCacheWidth,
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.4),
-                    fadeInDuration: Duration.zero,
-                    placeholder: (_, _) => const SizedBox.expand(),
-                    errorWidget: (_, url, err) {
-                      debugPrint(
-                        '[_CreationCell] image load failed for '
-                        '${widget.item.id}: $err — refreshing history',
-                      );
-                      _onLoadFailed();
-                      return const SizedBox.expand();
-                    },
-                  );
-                },
+              UserPhoto(
+                _photo,
+                newLink: GenerationsScope.of(context).loadHistory,
+                alignment: const Alignment(0, -0.4),
               ),
               // Bottom vignette for the bookmark icon legibility +
               // future caption affordance.

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,6 +10,7 @@ import '../../ui/glass_chip.dart';
 import '../../ui/palette_dot.dart';
 import '../../ui/smart_product_image.dart';
 import '../../ui/tokens.dart';
+import '../../ui/user_photo.dart';
 import '../main_shell.dart';
 import '../try_on_selfie_screen.dart';
 
@@ -283,41 +283,9 @@ class RecentCreationsStrip extends StatelessWidget {
   }
 }
 
-class _CreationThumb extends StatefulWidget {
+class _CreationThumb extends StatelessWidget {
   final GenerationItem item;
   const _CreationThumb({required this.item});
-
-  @override
-  State<_CreationThumb> createState() => _CreationThumbState();
-}
-
-class _CreationThumbState extends State<_CreationThumb> {
-  /// Bounded retry counter for [CachedNetworkImage] failures — guards
-  /// against a re-sign loop when the storage object is genuinely
-  /// missing or the user is offline. Mirrors the [_IdentityBlockState]
-  /// pattern in profile_screen.dart: a failed load sticks the failure
-  /// and never retries on its own. On failure, `loadHistory()` re-
-  /// fetches the row with a freshly-signed `imageUrl` so the next
-  /// attempt has a valid source (the cacheKey, [item.id], is stable).
-  /// Capped at 1 retry per URL to avoid spamming the API when the
-  /// object is genuinely broken.
-  int _retryCount = 0;
-  static const int _maxRetries = 1;
-
-  void _onLoadFailed() {
-    if (_retryCount >= _maxRetries) return;
-    if (!mounted) return;
-    _retryCount++;
-    // Defer past the build phase — `errorBuilder` fires inside the
-    // image's paint pipeline; calling `loadHistory()` synchronously
-    // would touch the inherited GenerationsStore during build. Post-
-    // frame schedules the refresh after this paint settles.
-    final store = GenerationsScope.of(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      store.loadHistory();
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -338,28 +306,13 @@ class _CreationThumbState extends State<_CreationThumb> {
             fit: StackFit.expand,
             children: [
               const ColoredBox(color: Color(0xFFEFE9E0)),
-              CachedNetworkImage(
-                imageUrl: widget.item.imageUrl,
-                // Stable cache key = the immutable generation id, not
-                // the token-bearing signed URL — same fix as the
-                // Wardrobe grid. Survives signed-URL re-minting (no
-                // re-download / flash when loadHistory swaps URLs) and
-                // gives this strip a real on-disk cache, which the old
-                // Image.network had none of.
-                cacheKey: widget.item.id,
-                useOldImageOnUrlChange: true,
-                fit: BoxFit.cover,
+              UserPhoto(
+                Photo(
+                  item.imageUrl,
+                  width: (110 * MediaQuery.devicePixelRatioOf(context)).round(),
+                ),
+                newLink: GenerationsScope.of(context).loadHistory,
                 alignment: const Alignment(0, -0.4),
-                fadeInDuration: Duration.zero,
-                placeholder: (_, _) => const SizedBox.expand(),
-                errorWidget: (_, _, err) {
-                  debugPrint(
-                    '[_CreationThumb] image load failed for '
-                    '${widget.item.id}: $err — refreshing history',
-                  );
-                  _onLoadFailed();
-                  return const SizedBox.expand();
-                },
               ),
               const Positioned.fill(
                 child: IgnorePointer(
@@ -375,7 +328,7 @@ class _CreationThumbState extends State<_CreationThumb> {
                   ),
                 ),
               ),
-              if (widget.item.isFavorite)
+              if (item.isFavorite)
                 const Positioned(
                   top: 6,
                   right: 6,
@@ -392,26 +345,6 @@ class _CreationThumbState extends State<_CreationThumb> {
       ),
     );
   }
-}
-
-/// `Image.network` frameBuilder that fades a freshly-decoded frame in
-/// over 220ms instead of letting it pop. Synchronous frames (already
-/// in the LRU cache) bypass the animation. Pairs with
-/// `gaplessPlayback: true` so re-displays (URL unchanged) keep the
-/// previous bitmap on screen during reload.
-Widget fadeInImageFrame(
-  BuildContext _,
-  Widget child,
-  int? frame,
-  bool wasSync,
-) {
-  if (wasSync) return child;
-  return AnimatedOpacity(
-    opacity: frame == null ? 0 : 1,
-    duration: const Duration(milliseconds: 220),
-    curve: Curves.easeOut,
-    child: child,
-  );
 }
 
 // ── Product picks ─────────────────────────────────────────────────
