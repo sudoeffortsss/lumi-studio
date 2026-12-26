@@ -40,7 +40,7 @@ def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
 
     monkeypatch.setattr(entitlement_manager, "_load_user", slow_load)
     with ThreadPoolExecutor(4) as looks:
-        list(looks.map(lambda _: entitlement_manager.record_generation(TEST_USER_ID, "trial"), range(4)))
+        list(looks.map(lambda _: entitlement_manager.record_generation(TEST_USER_ID), range(4)))
     assert (user["trial_generations_used"], user["total_generations"]) == (4, 4)
 
 
@@ -107,7 +107,7 @@ def test_a_look_paid_with_a_credit_does_not_bring_back_yesterdays_count(user, mo
     monkeypatch.setattr(credit_manager, "consume_credit", lambda user_id: True)
     now = subscribe(user, period_generations=35, daily_generations=10, credit_balance=1)
     user["last_generation_at"] = (now - timedelta(days=1)).isoformat()
-    entitlement_manager.record_generation(TEST_USER_ID, "credit")
+    entitlement_manager.record_generation(TEST_USER_ID)
     user["period_started_at"] = (now - timedelta(days=8)).isoformat()  # a new week begins
     assert entitlement_manager.can_generate(TEST_USER_ID).daily_gens_remaining == 10
 
@@ -128,3 +128,30 @@ def test_a_subscriber_at_the_cap_goes_on_with_credits(user):
         return entitlement_manager.can_generate(TEST_USER_ID, being_made).consumed_from
 
     assert [funded_by(n) for n in range(3)] == ["free", "credit", None]
+
+
+def test_a_free_look_that_failed_is_free_for_the_next_one(client, user, model, monkeypatch):
+    """The same account. The second look was let in on the credit, and then the first
+    one failed. Asked for on purpose, that gave a credit's worth of looks again and again."""
+    spent = []
+    monkeypatch.setattr(credit_manager, "consume_credit", lambda user_id: spent.append(1) or True)
+    now = subscribe(user, period_generations=9, daily_generations=9, credit_balance=1)
+    user["last_generation_at"] = now.isoformat()
+    model.holds = True
+    with ThreadPoolExecutor(2) as phone:
+        first = phone.submit(ask, client, "first")
+        fails = model.next_call()
+        second = phone.submit(ask, client, "second")
+        works = model.next_call()
+        fails.fails = True
+        fails.go_on.set()
+        assert first.result().status_code == 500
+        works.go_on.set()
+        assert second.result().status_code == 200
+    assert (spent, user["daily_generations"]) == ([], 10)
+
+
+def test_without_a_plan_credits_and_tries_add_up(user):
+    user.update(trial_generations_used=CAP - 1, credit_balance=1)
+    allowed = [entitlement_manager.can_generate(TEST_USER_ID, n).allowed for n in range(3)]
+    assert allowed == [True, True, False]

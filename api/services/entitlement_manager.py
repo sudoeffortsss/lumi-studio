@@ -32,8 +32,7 @@ Why hybrid (daily + period) not just period:
     controls aggregate cost. Whichever hits first.
 
 At a cap:
-    A subscriber with credits goes on. The look is paid with a credit
-        (consumed_from='credit').
+    A subscriber with credits goes on. The look is paid with a credit.
     A subscriber without credits is blocked with daily_cap_hit or
         period_cap_hit, and can_buy_credits=True. The app opens the
         credit-pack window.
@@ -150,13 +149,13 @@ class EntitlementCheck:
     # V1.0.1 PAYG (credit pack) additions:
     #   credit_balance — current users.credit_balance. Informational
     #     for client UI ("X credits remaining" hints).
-    #   consumed_from — which bucket WILL fund this gen if allowed.
-    #     record_generation routes consumption accordingly:
-    #       "credit" → decrement credit_balance via consume_user_credit RPC
+    #   consumed_from — which bucket pays for this look, if allowed:
+    #       "credit" → credit_balance, via the consume_user_credit RPC
     #       "free"   → the counters: those of the plan, or without one the
     #                  trial's (see _counters_after)
-    #     None when allowed=False, and for a trial, which the caller
-    #     passes on as "free".
+    #     None when allowed=False, and for a trial, which counts as "free".
+    #     Only a forecast while other looks are being made. The bucket is
+    #     chosen when the look is done, see _count_look.
     #   can_buy_credits — True iff allowed=False AND a credit pack would
     #     unblock the user: a subscriber at a cap, or a free user whose
     #     trial is used up. Frontend opens the PAYG floating window when
@@ -184,6 +183,12 @@ def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
         # No row at all (shouldn't happen post-ensure_user_exists, but
         # treat as needs-paywall rather than crashing).
         return EntitlementCheck(allowed=False, reason="needs_paywall")
+    return _decide(user, being_made)
+
+
+def _decide(user: dict, being_made: int) -> EntitlementCheck:
+    """The policy, for one row of users."""
+    user_id = user["id"]
 
     # Read credit_balance early — needed by BOTH the active-subscription
     # cap-fallback branch AND the post-expiry credit-only branch below.
@@ -249,10 +254,8 @@ def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
 
         # (b) At least one cap is hit. Try credit-pack fallback BEFORE
         #     blocking — PAYG credits are bought to bypass exactly this
-        #     moment. record_generation will see consumed_from='credit'
-        #     and route to credit_manager.consume_credit() (atomic CAS)
-        #     instead of bumping daily/period counters. The looks being
-        #     made take what is free first, and credits after that.
+        #     moment. The looks being made take what is free first, and
+        #     credits after that.
         if credit_balance > being_made - free_left:
             return EntitlementCheck(
                 allowed=True,
@@ -337,7 +340,10 @@ def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
         # after the AI call succeeds.
         _start_trial(user_id)
 
-    gens_remaining = max(0, effective_cap - trial_used - being_made)
+    # The looks being made take the credits first, and tries after that.
+    gens_remaining = max(
+        0, effective_cap - trial_used - max(0, being_made - credit_balance)
+    )
 
     if gens_remaining > 0:
         return EntitlementCheck(
@@ -360,18 +366,15 @@ def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
     )
 
 
-def record_generation(user_id: str, consumed_from: str = "free") -> None:
+def record_generation(user_id: str) -> None:
     """Increment counters (or decrement credit balance) after a
     successful generation.
 
-    consumed_from determines which bucket gets debited (V1.0.1):
-      "credit" → atomic decrement of users.credit_balance via the
-                 consume_user_credit Postgres function (PAYG path)
-      "free"   → the counters: daily + period with a subscription, and
-                 trial_generations_used without one
-
-    Caller (api/routes/generate.py) MUST pass on what can_generate()
-    returned.
+    One bucket is debited, the one that can_generate() names now:
+      credit → atomic decrement of users.credit_balance via the
+               consume_user_credit Postgres function (PAYG path)
+      free   → the counters: daily + period with a subscription, and
+               trial_generations_used without one
 
     All paths bump total_generations + last_generation_at so DAU/WAU
     dashboards stay accurate regardless of which bucket funded the gen.
@@ -393,7 +396,7 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
       - trial_generations_used: lifetime trial-gen count vs
         TRIAL_GEN_CAP. Never reset.
       - credit_balance: PAYG balance, decremented atomically via the
-        consume_user_credit RPC when consumed_from='credit'.
+        consume_user_credit RPC.
 
     Analytics counters:
       - total_generations: lifetime cumulative. Bumps every gen
@@ -406,41 +409,37 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
     raise; counter drift is preferable to losing the user's image.
     """
     try:
-        # Credit-funded: the balance goes down in one atomic step
-        # (consume_user_credit), and the daily/period counters stay out
-        # of it. The CAS there never goes below zero.
-        if consumed_from == "credit":
-            from api.services import credit_manager
-            if not credit_manager.consume_credit(user_id):
-                # Race: balance dropped to 0 between can_generate and
-                # here. Generation already happened — under-charging
-                # is the lesser evil than reversing it. Next
-                # can_generate will correctly block this user.
-                print(
-                    f"[EntitlementManager] credit consume returned "
-                    f"false for user={user_id} — race with cap eviction?"
-                )
-        _raise_counters(user_id, consumed_from)
+        _count_look(user_id)
     except Exception as e:
         print(f"EntitlementManager.record_generation failed: {e}")
 
 
-def _raise_counters(user_id: str, consumed_from: str) -> None:
+def _count_look(user_id: str) -> None:
     """Read the counters, work out the new ones, and write them only if no other
     look was counted in between. Two that finish together would otherwise read
     the same number and count as one. total_generations goes up with every look,
     so it tells whether another one was faster.
+
+    What pays is decided here, and not when the look was let in. A look that
+    was being made then may have failed since, and what it would have used is
+    there again. If nothing is left, it still counts, and the next one is
+    refused.
     """
+    from api.services import credit_manager
+
+    is_paid = False  # with a credit, and that only once
     for _ in range(20):
         user = _load_user(user_id)
         if user is None:
             return
+        if not is_paid and _decide(user, 0).consumed_from == "credit":
+            is_paid = credit_manager.consume_credit(user_id)
         seen = int(user.get("total_generations") or 0)
         written = (
             _db()
             .table("users")
             .update({
-                **_counters_after(user, consumed_from),
+                **_counters_after(user, is_paid),
                 "total_generations": seen + 1,
                 "last_generation_at": datetime.now(timezone.utc).isoformat(),
             })
@@ -453,11 +452,11 @@ def _raise_counters(user_id: str, consumed_from: str) -> None:
     print(f"[EntitlementManager] a look of user={user_id} was not counted")
 
 
-def _counters_after(user: dict, consumed_from: str) -> dict:
+def _counters_after(user: dict, is_paid: bool) -> dict:
     """What one more look does to the counters that limit this user."""
     last_gen = _parse_ts(user.get("last_generation_at"))
     same_day = last_gen is not None and last_gen.date() == datetime.now(timezone.utc).date()
-    if consumed_from == "credit":
+    if is_paid:
         # Costs nothing of the plan. But last_generation_at says today from now on,
         # so yesterday's count would pass for today's.
         return {} if same_day else {"daily_generations": 0}

@@ -160,11 +160,6 @@ def _make_look(
 ) -> res_models.GenerateResponse:
     # Entitlement gate: trial + subscribed + usage-cap + credit fallback.
     # BYPASS_CREDITS=true short-circuits ALL gating (dev/staging).
-    # consumed_from captures which bucket will fund a successful gen;
-    # passed to record_generation below so the right counter (or the
-    # credit balance) gets debited. Default "free" applies in the
-    # BYPASS path.
-    consumed_from = "free"
     if not settings.BYPASS_CREDITS:
         check = entitlement_manager.can_generate(
             user_id,
@@ -188,7 +183,6 @@ def _make_look(
                     "can_buy_credits": check.can_buy_credits,
                 },
             )
-        consumed_from = check.consumed_from or "free"
 
     try:
         # Direct sync call — `generate_image` is a plain `def` running
@@ -224,15 +218,11 @@ def _make_look(
         except Exception as e:
             print(f"[Generate] archetype not written on {gen_id}: {type(e).__name__}: {e}")
 
-        # Record the successful generation against the right bucket
-        # (free counter / credit balance / trial counter) per the
-        # consumed_from value captured at the entitlement check. Only
-        # fires on success — failed generations do NOT burn quota.
-        # BYPASS_CREDITS skips this for parity with the bypassed gate.
+        # Count the look, or take a credit for it. Only fires on success,
+        # failed generations do NOT burn quota. BYPASS_CREDITS skips this
+        # for parity with the bypassed gate.
         if not settings.BYPASS_CREDITS:
-            entitlement_manager.record_generation(
-                user_id, consumed_from=consumed_from
-            )
+            entitlement_manager.record_generation(user_id)
 
         return res_models.GenerateResponse(
             status="success",

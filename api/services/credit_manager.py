@@ -3,10 +3,9 @@
 Sibling to entitlement_manager. The two together gate every
 /api/generate call:
 
-    entitlement_manager.can_generate() returns `consumed_from`
-    indicating which bucket (free / credit / trial) will fund this
-    generation; record_generation routes the consumption to the right
-    counter or to credit_manager.consume_credit().
+    entitlement_manager.can_generate() says whether a look may be made.
+    When it is done, record_generation() takes it from the free counter
+    or, through consume_credit(), from the credits.
 
 Credits are added in one place: subscription_manager asks RevenueCat for
 the user's purchases and calls grant_credits() for each pack it lists. The
@@ -21,10 +20,9 @@ transaction id) makes that safe to repeat. It runs on every sync, and when:
 State read path:
 
     /api/generate → entitlement_manager.can_generate() reads
-    users.credit_balance (cached column on users). If subscription
-    daily/period caps are hit AND balance > 0, can_generate returns
-    allowed=True with consumed_from='credit'. record_generation then
-    calls consume_credit() (atomic CAS) to decrement.
+    users.credit_balance (cached column on users). With a subscription,
+    credits are used once its daily or period cap is hit. Without one,
+    they are used before the free looks of the trial.
 
 Atomicity:
     Both grant and consume go through Postgres functions
@@ -197,10 +195,8 @@ def consume_credit(user_id: str, count: int = 1) -> bool:
     Returns True iff balance was >= count AND decrement succeeded.
     False if balance was insufficient OR the DB call errored.
 
-    Caller (record_generation) is responsible for not calling this
-    when consumed_from != 'credit'. False return + non-credit caller
-    would silently fail; True return + non-credit caller would
-    double-decrement (one from credit, one from a counter).
+    The caller (record_generation) then leaves the free counters alone,
+    or the look would be paid twice.
     """
     try:
         resp = _db().rpc(
