@@ -28,6 +28,12 @@ Five problems from building and running the app, and what the code does now. The
 3. The result goes to private storage, and the app gets a link to it that expires.
 4. The user is charged one look only after the result exists.
 
+## Many looks at once
+
+The model takes 10 to 30 seconds for a look, and each look kept a server thread busy for all of that time. All endpoints shared 40 threads, so with 40 looks being made, every other request had to wait until one was finished. Looks now have 80 threads of their own, as many as the requests that Cloud Run sends to one server at a time.
+
+In a load test with 60 looks at once, the request that the app's first screen waits for took a median of 11.75 seconds before and 0.08 after. A phone that knows its user waits three seconds at most, and then opens with what it has saved. That is five runs each (11.70 to 12.15, and 0.07 to 0.08) on one laptop with 12 cores and a load average of 4 to 5. The model, which takes 15 seconds, the database, at 0.03 seconds a question, and the storage were stand-ins. The change never ran in production. `make load-test` repeats the test. Code: [`generate.py`](api/routes/generate.py), [`load_test.py`](tools/load_test.py).
+
 ## Where it ended
 
 The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before. Accounts are anonymous, and one phone could end up with more than one, so they are not a count of people. Accounts that were deleted are not in it. The survey paid ten free looks and said to skip a question about something that went well, so the last two rows are about those who had a problem to report, not about everybody.
@@ -50,7 +56,7 @@ That last number is the problem the app did not solve. The survey that found it 
 | [`api/`](api/) | The FastAPI backend, built for Cloud Run: 28 endpoints, one file per area in `routes/`. |
 | [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. The ones dated December 2026 never ran in production. |
 | [`docs/findings.md`](docs/findings.md) | 14 times an assumption turned out to be wrong, with the commits. |
-| [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
+| [`tools/`](tools/) | Repository checks, the load test, and the color matcher that paired looks with products. |
 
 The history was cleaned before publishing. Private notes, account ids, and all prompts but one are gone, so an old commit can mention something that is not here. The messages of 51 of the 153 commits from before December were edited, because they were garbled, private, or wrong. Authors and dates are unchanged.
 
