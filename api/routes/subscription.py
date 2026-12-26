@@ -1,5 +1,7 @@
 """Subscription state, credits, and the RevenueCat webhook."""
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 
 from api.auth.security import UserPayload, get_current_user as verify_token
@@ -10,6 +12,9 @@ from api.services import credit_manager, entitlement_manager
 from api.services.subscription_manager import subscription_manager
 
 router = APIRouter()
+
+# Apple's clock and ours can differ by a few seconds.
+CLOCK_ROOM = timedelta(seconds=5)
 
 
 # ==================================================================
@@ -69,12 +74,11 @@ def purchase_credit_pack(
          if this request dies halfway.
       2. Ask RevenueCat, and add every pack it lists that we do not have.
       3. Answer "added" if this one is now in the ledger. If not, answer
-         202 "pending", and every /api/entitlement read asks RevenueCat
-         again until it is.
+         202 "pending", and for three days every /api/entitlement read asks
+         RevenueCat again.
 
-    The posted transaction id is only used to recognize the purchase. It
-    never adds credits, so an invented one stays pending and pays
-    nothing. It used to pay: see docs/findings.md F12.
+    The report never adds credits, so an invented one stays pending and
+    pays nothing. It used to pay: see docs/findings.md F12.
 
     ensure_user_exists, not verify_token: somebody can buy before their
     first look, and the ledger needs a users row to point at.
@@ -85,8 +89,12 @@ def purchase_credit_pack(
             detail=f"Unknown credit pack product_id: {payload.product_id}",
         )
 
+    # An hour at most. An older purchase of the same pack is another purchase.
+    opened = timedelta(seconds=min(payload.opened_seconds_ago, 3600))
     credit_manager.report_purchase(
-        user.id, payload.product_id, payload.rc_transaction_id
+        user.id,
+        payload.product_id,
+        bought_after=datetime.now(timezone.utc) - opened - CLOCK_ROOM,
     )
     subscription_manager.look_for_credit_packs(user.id)
     pending = payload.product_id in credit_manager.unconfirmed_packs(user.id)
@@ -97,7 +105,7 @@ def purchase_credit_pack(
     outcome = "pending" if pending else "added"
     print(
         f"[Credits Purchase] user={user.id} product={payload.product_id} "
-        f"tx={payload.rc_transaction_id} {outcome} balance={balance}"
+        f"{outcome} balance={balance}"
     )
     return {
         "status": outcome,

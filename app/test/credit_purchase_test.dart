@@ -17,10 +17,7 @@ const _package = Package(
 class _PaidStore extends SubscriptionManager {
   @override
   Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async =>
-      const ConsumablePurchaseResult.success(
-        productId: _productId,
-        transactionId: 'tx-1',
-      );
+      const ConsumablePurchaseResult.success(productId: _productId);
 }
 
 /// A server that starts to see the purchase after [listedAfter] questions.
@@ -28,6 +25,7 @@ class _Server extends ApiClient {
   _Server({required this.listedAfter}) : super(baseUrl: '');
 
   final int listedAfter;
+  final reports = <(String, Object?)>[];
   int asked = 0;
 
   int get _balance => asked > listedAfter ? 20 : 0;
@@ -35,6 +33,7 @@ class _Server extends ApiClient {
   @override
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
     asked++;
+    reports.add((path, body));
     return {
       'status': _balance > 0 ? 'added' : 'pending',
       'credit_balance': _balance,
@@ -63,7 +62,8 @@ void main() {
 
   testWidgets('a purchase confirmed on the third try shows as added',
       (tester) async {
-    final store = storeFor(_Server(listedAfter: 2));
+    final server = _Server(listedAfter: 2);
+    final store = storeFor(server);
     final purchase = store.purchaseCreditPack(_package);
     await tester.pump(const Duration(milliseconds: 800));
     expect(store.creditBalance, 0);
@@ -71,6 +71,9 @@ void main() {
     final outcome = await purchase;
     expect(outcome.isSuccess, isTrue);
     expect(store.creditBalance, 20);
+    final (path, body) = server.reports.first;
+    expect(path, '/api/credits/purchase');
+    expect(body, {'product_id': _productId, 'opened_seconds_ago': isA<int>()});
   });
 
   testWidgets('an unconfirmed purchase never shows as added, and still arrives',

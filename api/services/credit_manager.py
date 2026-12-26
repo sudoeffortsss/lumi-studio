@@ -10,8 +10,8 @@ Sibling to entitlement_manager. The two together gate every
 
 Credits are added in one place: subscription_manager asks RevenueCat for
 the user's purchases and calls grant_credits() for each pack it lists. The
-UNIQUE constraint on credit_pack_purchases.rc_transaction_id makes that safe
-to repeat. It runs on every sync, and when:
+UNIQUE constraint on credit_pack_purchases.rc_transaction_id (the App Store's
+transaction id) makes that safe to repeat. It runs on every sync, and when:
 
     1. The app reports a purchase, POST /api/credits/purchase. The report is
        written down (report_purchase) and adds nothing by itself.
@@ -75,10 +75,6 @@ CREDIT_PACK_PRODUCTS: dict[str, int] = {
 # How long the server keeps asking RevenueCat about a purchase it has not
 # listed. It is usually there within seconds.
 ASK_AGAIN_FOR = timedelta(days=3)
-
-# RevenueCat's SDK can finish a purchase without giving the app its id. That
-# report is matched by time: Apple's purchase time is a little before it.
-REPORT_DELAY = timedelta(minutes=10)
 
 
 def is_credit_pack_product(product_id: str) -> bool:
@@ -222,13 +218,13 @@ def _coerce_rpc_int(data) -> Optional[int]:
     return None
 
 
-def report_purchase(user_id: str, product_id: str, rc_transaction_id: str) -> None:
+def report_purchase(user_id: str, product_id: str, bought_after: datetime) -> None:
     """Write down that the app says this pack was bought. Adds no credits."""
     _db().table("credit_pack_reports").upsert(
         {
             "user_id": user_id,
             "product_id": product_id,
-            "rc_transaction_id": rc_transaction_id,
+            "bought_after": bought_after.isoformat(),
             "reported_at": datetime.now(timezone.utc).isoformat(),
         },
         on_conflict="user_id,product_id",
@@ -244,7 +240,7 @@ def unconfirmed_packs(user_id: str) -> set[str]:
     reports = (
         _db()
         .table("credit_pack_reports")
-        .select("product_id, rc_transaction_id, reported_at")
+        .select("product_id, bought_after")
         .eq("user_id", user_id)
         .gte("reported_at", since.isoformat())
         .execute()
@@ -253,19 +249,19 @@ def unconfirmed_packs(user_id: str) -> set[str]:
 
 
 def _is_in_ledger(user_id: str, report: dict) -> bool:
-    query = (
+    """A purchase of this pack from after Apple's sheet opened. An older one is
+    another purchase of the same pack, and says nothing about this one."""
+    found = (
         _db()
         .table("credit_pack_purchases")
         .select("id")
         .eq("user_id", user_id)
         .eq("product_id", report["product_id"])
+        .gte("purchased_at", report["bought_after"])
+        .limit(1)
+        .execute()
     )
-    if report["rc_transaction_id"]:
-        query = query.eq("rc_transaction_id", report["rc_transaction_id"])
-    else:
-        reported_at = datetime.fromisoformat(report["reported_at"])
-        query = query.gte("purchased_at", (reported_at - REPORT_DELAY).isoformat())
-    return bool(query.limit(1).execute().data)
+    return bool(found.data)
 
 
 def consume_credit(user_id: str, count: int = 1) -> bool:

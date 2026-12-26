@@ -1,9 +1,30 @@
-import requests
+import traceback
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import quote
 
-from api.core.database import supabase_admin as supabase
+import requests
+
 from api.core.config import settings
+from api.core.database import supabase_admin as supabase
+from api.services import credit_manager
+
+REVENUECAT = "https://api.revenuecat.com"
+
+# Packs bought before this day are in the ledger under RevenueCat's own ids. Looked
+# at again under the App Store's, they would be added a second time.
+APP_STORE_IDS_SINCE = datetime(2026, 12, 26, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True)
+class BoughtPack:
+    """One credit pack RevenueCat has for a user. Both ids are the App Store's."""
+
+    product_id: str
+    transaction_id: str
+    bought_at: datetime
+
 
 class SubscriptionManager:
     """
@@ -75,11 +96,9 @@ class SubscriptionManager:
 
         Tries V1 `/v1/subscribers/{id}` first, falls back to V2
         `/v2/projects/{proj}/customers/{id}/active_entitlements` on
-        non-200. Both endpoints accept the legacy sk_ secret key in
-        principle, but specific RC projects + key permission scopes
-        sometimes only authorize one or the other. Logging captures
-        both attempts so a 403 on one path is diagnosable from a
-        single Cloud Run read.
+        non-200. A key works with one of the two versions, not both.
+        Logging captures both attempts so a 403 on one path is
+        diagnosable from a single Cloud Run read.
         """
         rc_key = settings.REVENUECAT_SECRET_KEY
         rc_project = settings.REVENUECAT_PROJECT_ID
@@ -93,11 +112,7 @@ class SubscriptionManager:
             if v1_result is not None:
                 is_active, expires_str, period = v1_result
                 self._update_local_db(user_id, is_active, expires_str, period)
-                # V1.0.1 PAYG: also idempotently grant any new credit
-                # pack transactions RC knows about. Uses the same V1
-                # endpoint (one extra GET — could be merged into a
-                # single fetch later if perf matters).
-                self._reconcile_credits(user_id, rc_key)
+                self.look_for_credit_packs(user_id)
                 return {
                     "success": True,
                     "is_subscribed": is_active,
@@ -119,12 +134,7 @@ class SubscriptionManager:
             if v2_result is not None:
                 is_active, expires_str, period = v2_result
                 self._update_local_db(user_id, is_active, expires_str, period)
-                # V1.0.1 PAYG: V2 /active_entitlements doesn't expose
-                # non_subscriptions, so we still hit the V1 subscriber
-                # endpoint for credit reconciliation. If V1 is fully
-                # deprecated by RC later, swap to V2's
-                # /customers/{id}/transactions endpoint.
-                self._reconcile_credits(user_id, rc_key)
+                self.look_for_credit_packs(user_id)
                 return {
                     "success": True,
                     "is_subscribed": is_active,
@@ -141,7 +151,6 @@ class SubscriptionManager:
 
         except Exception as e:
             print(f"[Sync] ❌ Exception for user={user_id}: {e}")
-            import traceback
             traceback.print_exc()
             return {"success": False, "message": str(e)}
 
@@ -511,139 +520,102 @@ class SubscriptionManager:
 
     def look_for_credit_packs(self, user_id: str) -> None:
         """Ask RevenueCat what this user bought and add the packs we do not
-        have. The only way credits are ever added."""
-        rc_key = settings.REVENUECAT_SECRET_KEY
-        if not rc_key:
-            print(f"[Credits Sync] user={user_id} missing REVENUECAT_SECRET_KEY")
-            return
-        self._reconcile_credits(user_id, rc_key)
+        have. The only way credits are ever added.
 
-    def _reconcile_credits(self, user_id: str, rc_key: str) -> None:
-        """V1.0.1 PAYG: idempotently grant credit pack transactions
-        RC has on record but our DB hasn't seen yet.
+        Never raises. A pack that was not added stays out of the ledger, so
+        the purchase stays unconfirmed and the next look tries again. Adding
+        one twice is not possible: the transaction id is unique there.
 
-        Strategy: GET /v1/subscribers/{id}, walk
-        subscriber.non_subscriptions (a dict keyed by product_id with
-        per-product transaction history), call
-        credit_manager.grant_credits for each transaction. The UNIQUE
-        constraint on credit_pack_purchases.rc_transaction_id absorbs
-        replays — first call grants, subsequent calls no-op.
-
-        Also called from sync_with_revenuecat, which catches:
-            (a) client crashing between Apple charge and the
-                /api/credits/purchase POST
-            (b) webhook arriving before the client's POST (race)
-            (c) restore-purchases on a new device (RC has tx, our
-                DB doesn't yet)
-
-        Best-effort: any failure is logged but not raised. A pack that
-        was not added stays out of the ledger, so the purchase stays
-        unconfirmed and the next look tries again.
+        Sandbox purchases count like any other. Apple's reviewers pay that way.
         """
-        from api.services import credit_manager
-
-        url = f"https://api.revenuecat.com/v1/subscribers/{user_id}"
-        headers = {
-            "Authorization": f"Bearer {rc_key}",
-            "X-Platform": "ios",
-            "Accept": "application/json",
-        }
+        if not settings.REVENUECAT_SECRET_KEY:
+            print(f"[Credits] user={user_id} missing REVENUECAT_SECRET_KEY")
+            return
         try:
-            response = requests.get(url, headers=headers, timeout=10)
-        except requests.RequestException as e:
-            print(f"[Credits Sync] user={user_id} request error: {e}")
+            packs = self._bought_packs(user_id)
+        except (requests.RequestException, LookupError, TypeError, ValueError) as e:
+            print(f"[Credits] user={user_id} no answer from RevenueCat: {type(e).__name__}: {e}")
             return
-        if response.status_code != 200:
-            print(
-                f"[Credits Sync] user={user_id} RC HTTP "
-                f"{response.status_code}, body[:200]: {response.text[:200]}"
-            )
-            return
+        print(f"[Credits] user={user_id} RevenueCat has {len(packs)} credit pack(s)")
+        for pack in packs:
+            if pack.bought_at >= APP_STORE_IDS_SINCE:
+                credit_manager.grant_credits(
+                    user_id=user_id,
+                    product_id=pack.product_id,
+                    rc_transaction_id=pack.transaction_id,
+                    purchased_at=pack.bought_at,
+                )
 
-        non_subs = (
-            response.json().get("subscriber", {}).get("non_subscriptions")
-            or {}
-        )
-        print(
-            f"[Credits Sync] user={user_id} RC returned "
-            f"non_subscriptions.product_ids={list(non_subs.keys())} "
-            f"(total_keys={len(non_subs)})"
-        )
-        processed = 0
-        for product_id, transactions in non_subs.items():
-            if not credit_manager.is_credit_pack_product(product_id):
-                print(
-                    f"[Credits Sync] user={user_id} skip unknown "
-                    f"product_id={product_id}"
-                )
-                continue
-            if not isinstance(transactions, list):
-                print(
-                    f"[Credits Sync] user={user_id} unexpected non-list "
-                    f"transactions for product={product_id}: "
-                    f"type={type(transactions).__name__}"
-                )
-                continue
-            print(
-                f"[Credits Sync] user={user_id} product={product_id} "
-                f"has {len(transactions)} tx(s)"
-            )
-            for tx in transactions:
-                if not isinstance(tx, dict):
-                    continue
-                tx_id = (
-                    tx.get("id")
-                    or tx.get("store_transaction_identifier")
-                    or tx.get("transaction_identifier")
-                )
-                if not tx_id:
-                    print(
-                        f"[Credits Sync] user={user_id} skipping tx "
-                        f"with no id field (keys={list(tx.keys())})"
+    # A key works with one version of RevenueCat's API and is refused by the other.
+    # It does not say which, so a refusal is remembered.
+    _v1_refused = False
+    _store_products: dict[str, str] = {}
+
+    def _bought_packs(self, user_id: str) -> list[BoughtPack]:
+        user = quote(user_id, safe="")
+        if not self._v1_refused:
+            answer = self._ask(f"/v1/subscribers/{user}")
+            if answer.status_code in (401, 403):
+                self._v1_refused = True
+            else:
+                answer.raise_for_status()
+                bought = answer.json()["subscriber"].get("non_subscriptions") or {}
+                return [
+                    BoughtPack(
+                        product,
+                        tx["store_transaction_id"],
+                        datetime.fromisoformat(tx["purchase_date"].replace("Z", "+00:00")),
                     )
-                    continue
-                purchase_dt = None
-                purchase_dt_str = tx.get("purchase_date")
-                if purchase_dt_str:
-                    try:
-                        purchase_dt = datetime.fromisoformat(
-                            purchase_dt_str.replace("Z", "+00:00")
+                    for product, transactions in bought.items()
+                    if credit_manager.is_credit_pack_product(product)
+                    for tx in transactions
+                ]
+        if not settings.REVENUECAT_PROJECT_ID:
+            raise LookupError("REVENUECAT_PROJECT_ID is not set")
+        packs = []
+        customer = f"/v2/projects/{settings.REVENUECAT_PROJECT_ID}/customers/{user}"
+        page = f"{customer}/purchases?limit=100"
+        while page:
+            answer = self._ask(page)
+            if answer.status_code == 404:  # RevenueCat has not met this user yet
+                break
+            answer.raise_for_status()
+            body = answer.json()
+            for item in body["items"]:
+                product = self._store_product(item["product_id"])
+                if item["status"] == "owned" and credit_manager.is_credit_pack_product(product):
+                    packs.append(
+                        BoughtPack(
+                            product,
+                            str(item["store_purchase_identifier"]),
+                            datetime.fromtimestamp(item["purchased_at"] / 1000, timezone.utc),
                         )
-                    except ValueError:
-                        pass
-                try:
-                    new_balance = credit_manager.grant_credits(
-                        user_id=user_id,
-                        product_id=product_id,
-                        rc_transaction_id=str(tx_id),
-                        purchased_at=purchase_dt,
-                        price_paid_local=None,
-                        store="app_store",
                     )
-                    processed += 1
-                    print(
-                        f"[Credits Sync] user={user_id} granted "
-                        f"product={product_id} tx={tx_id} "
-                        f"new_balance={new_balance} (idempotent if replay)"
-                    )
-                except Exception as e:
-                    print(
-                        f"[Credits Sync] grant FAILED user={user_id} "
-                        f"product={product_id} tx={tx_id}: "
-                        f"{type(e).__name__}: {e}"
-                    )
-        if processed:
-            print(
-                f"[Credits Sync] user={user_id} processed {processed} "
-                f"non_subscription tx(s)"
+            page = body.get("next_page")
+        return packs
+
+    def _store_product(self, product_id: str) -> str:
+        """V2 names a product by RevenueCat's id. This is the App Store's."""
+        if product_id not in self._store_products:
+            answer = self._ask(
+                f"/v2/projects/{settings.REVENUECAT_PROJECT_ID}/products/{product_id}"
             )
-        else:
-            print(
-                f"[Credits Sync] user={user_id} processed 0 credit "
-                f"transactions — either RC has none yet (sandbox "
-                f"propagation lag, can be 0-30s) or all were already "
-                f"granted on a prior sync"
-            )
+            answer.raise_for_status()
+            self._store_products[product_id] = answer.json()["store_identifier"]
+        return self._store_products[product_id]
+
+    def _ask(self, path: str) -> requests.Response:
+        """Three seconds, because somebody is waiting: /api/entitlement asks here
+        while a purchase is unconfirmed, and the app gives up on that after ten."""
+        return requests.get(
+            REVENUECAT + path,
+            headers={
+                "Authorization": f"Bearer {settings.REVENUECAT_SECRET_KEY}",
+                "Accept": "application/json",
+            },
+            timeout=3,
+        )
+
 
 # Module-level singleton.
 subscription_manager = SubscriptionManager()

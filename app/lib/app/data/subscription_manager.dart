@@ -250,17 +250,11 @@ class SubscriptionManager extends ChangeNotifier {
     }
   }
 
-  /// V1.0.1 PAYG: purchase a consumable credit pack package.
+  /// Buy a credit pack. Unlike [purchase], success is not about the `pro`
+  /// entitlement, which a credit pack never gives.
   ///
-  /// Mirrors [purchase] but returns a [ConsumablePurchaseResult] with
-  /// the latest non-subscription transaction id for the just-purchased
-  /// product. EntitlementStore.purchaseCreditPack reports this id to the
-  /// backend's /api/credits/purchase, which looks for it at RevenueCat.
-  ///
-  /// Why not reuse [purchase]: the existing method checks for the
-  /// `pro` entitlement on success, which a consumable purchase never
-  /// grants. This method instead inspects [CustomerInfo.nonSubscriptionTransactions]
-  /// and returns the freshest tx for the requested product.
+  /// The result has no transaction id. [CustomerInfo] can still be without the
+  /// new purchase here, and its latest transaction is then an older one.
   Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async {
     if (!_configured) {
       return const ConsumablePurchaseResult._failure(
@@ -268,56 +262,10 @@ class SubscriptionManager extends ChangeNotifier {
       );
     }
     final productId = package.storeProduct.identifier;
-    debugPrint(
-      '[Consumable Purchase] start · package=${package.identifier} · '
-      'product=$productId',
-    );
     try {
-      final info = await Purchases.purchasePackage(package);
-      _onCustomerInfoUpdate(info);
-
-      // Find the most-recent non-subscription tx for this product.
-      // The list returns ALL of the user's lifetime non-subs, so we
-      // must filter by product and pick the latest by date.
-      DateTime? latestDate;
-      String? latestTxId;
-      for (final tx in info.nonSubscriptionTransactions) {
-        if (tx.productIdentifier != productId) continue;
-        DateTime? txDate;
-        try {
-          txDate = DateTime.parse(tx.purchaseDate);
-        } catch (_) {
-          // Unparseable date — skip; if this is the only tx we'll
-          // fall through to "no tx returned" below.
-          continue;
-        }
-        if (latestDate == null || txDate.isAfter(latestDate)) {
-          latestDate = txDate;
-          latestTxId = tx.transactionIdentifier;
-        }
-      }
-
-      if (latestTxId == null) {
-        debugPrint(
-          '[Consumable Purchase] succeeded on Apple side but RC returned '
-          'no tx for product=$productId — reporting it without an id',
-        );
-        // Apple charged, so this is a success. With no id the server
-        // matches the purchase by product and time instead.
-        return ConsumablePurchaseResult.success(
-          productId: productId,
-          transactionId: '',
-        );
-      }
-
-      debugPrint(
-        '[Consumable Purchase] success · product=$productId · '
-        'tx=$latestTxId',
-      );
-      return ConsumablePurchaseResult.success(
-        productId: productId,
-        transactionId: latestTxId,
-      );
+      _onCustomerInfoUpdate(await Purchases.purchasePackage(package));
+      debugPrint('[Consumable Purchase] Apple charged for $productId');
+      return ConsumablePurchaseResult.success(productId: productId);
     } on PlatformException catch (e) {
       final code = PurchasesErrorHelper.getErrorCode(e);
       if (code == PurchasesErrorCode.purchaseCancelledError) {
@@ -525,41 +473,20 @@ enum ConsumablePurchaseResultKind { success, cancelled, failure }
 class ConsumablePurchaseResult {
   final ConsumablePurchaseResultKind kind;
   final String? productId;
-  final String? transactionId;
   final String? errorMessage;
 
-  const ConsumablePurchaseResult._(
-    this.kind,
-    this.productId,
-    this.transactionId,
-    this.errorMessage,
-  );
-
-  const ConsumablePurchaseResult.success({
-    required String productId,
-    required String transactionId,
-  }) : this._(
-          ConsumablePurchaseResultKind.success,
-          productId,
-          transactionId,
-          null,
-        );
+  const ConsumablePurchaseResult.success({required String this.productId})
+      : kind = ConsumablePurchaseResultKind.success,
+        errorMessage = null;
 
   const ConsumablePurchaseResult._cancelled()
-      : this._(
-          ConsumablePurchaseResultKind.cancelled,
-          null,
-          null,
-          null,
-        );
+      : kind = ConsumablePurchaseResultKind.cancelled,
+        productId = null,
+        errorMessage = null;
 
-  const ConsumablePurchaseResult._failure(String message)
-      : this._(
-          ConsumablePurchaseResultKind.failure,
-          null,
-          null,
-          message,
-        );
+  const ConsumablePurchaseResult._failure(String this.errorMessage)
+      : kind = ConsumablePurchaseResultKind.failure,
+        productId = null;
 
   bool get isSuccess => kind == ConsumablePurchaseResultKind.success;
   bool get isCancelled => kind == ConsumablePurchaseResultKind.cancelled;

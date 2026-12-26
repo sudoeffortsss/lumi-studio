@@ -115,19 +115,19 @@ class SaveQuizResultRequest(BaseModel):
 # --- 5. PAYG credit pack purchase (V1.0.1) ---
 class PurchaseCreditPackRequest(BaseModel):
     """The app reports a finished Apple consumable purchase made through
-    RevenueCat. Neither field adds credits. They say which purchase to
-    look for in RevenueCat's answer.
+    RevenueCat. Nothing here adds credits. It says which purchase to look for.
     """
     product_id: str = Field(
         ...,
         description="Credit pack SKU. One of: tm_credits_5_199, "
                     "tm_credits_20_499, tm_credits_50_999",
     )
-    rc_transaction_id: str = Field(
+    opened_seconds_ago: float = Field(
         ...,
-        description="RevenueCat's own id for the purchase, from the SDK "
-                    "(StoreTransaction.transactionIdentifier). Empty when "
-                    "the SDK returned none.",
+        ge=0,
+        description="How long ago the app opened Apple's purchase sheet, "
+                    "measured on the phone. A duration, because the phone's "
+                    "clock can be wrong.",
     )
 
 

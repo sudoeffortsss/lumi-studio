@@ -62,18 +62,26 @@ have given themselves credits. It was that way from May 2026 until the service s
 **How it was confirmed.** By running the 26 migrations on a local Postgres and acting as a user.
 Granting 50 credits worked, with or without signing in. So did setting the balance to 9999.
 
-**What changed,** after the service had stopped. `20261225000001_credits_backend_only.sql` closes the functions to everyone but the
-service role and drops the policy. In the same local run none of those calls changes anything any
-more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again, or a table.
+**What changed,** after the service had stopped. `20261225000001_credits_backend_only.sql` closes the
+functions to everyone but the service role and drops the policy. In the same local run none of those
+calls changes anything any more, and the backend's own calls still work. `make test-db` tries them
+again on every push.
 
 **The second way in.** `/api/credits/purchase` took the app's word when RevenueCat had not listed a
 purchase yet. The same transaction id never paid twice, but an invented one was new every time, so
-a signed-in user could give themselves a pack that way too. An honest purchase could go wrong as
-well: if RevenueCat's SDK returned no id, the app sent an empty one, and a pack of 20 would have
-become 40, once for the empty id and once for the real one. The endpoint now only writes the report
-down (`20261225000002_credit_pack_reports.sql`). Credits are added when RevenueCat lists the
-purchase, and until then every entitlement read asks again. `api/tests/test_credit_purchase.py`
-covers an invented id, a missing one, and a purchase that shows up late.
+a signed-in user could give themselves a pack that way too. That was probably not the rare case it
+was written for. To look for a purchase, the backend asked only version 1 of RevenueCat's API, and
+three days before this shipped that version had answered its key with a 403 (`ea7b9dc`). An honest
+purchase could go wrong as well: if RevenueCat's SDK returned no id, the app sent an empty one, and
+a pack of 20 would have become 40, once for the empty id and once for the real one.
+
+**What changed.** The endpoint only writes the report down: which pack, and how long ago Apple's
+sheet opened. Credits are added when RevenueCat lists the purchase, on whichever version of its API
+takes the key, under the App Store's own transaction id, which both versions give. The answer is
+"pending" until the ledger has a purchase of that pack from after the sheet opened, so an older one
+never stands in for it, and for three days every entitlement read asks again.
+`api/tests/test_credit_purchase.py` runs each case with both versions: an invented purchase, a late
+one, the same pack twice, and RevenueCat or the database failing halfway.
 
 **The same key, other doors.** The app never touches a table, it goes through the backend. Its key
 could all the same: anyone could read `templates`, which holds the prompt of every look, and a

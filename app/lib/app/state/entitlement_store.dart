@@ -879,11 +879,10 @@ class EntitlementStore extends ChangeNotifier {
 
   /// Buy a credit pack, from Apple's sheet to credits in the account.
   ///
-  ///   1. [SubscriptionManager.purchaseConsumable] shows Apple's sheet and
-  ///      returns the transaction id.
-  ///   2. POST /api/credits/purchase reports the purchase. The server asks
-  ///      RevenueCat, and answers `added` once the purchase is listed there
-  ///      or `pending` while it is not.
+  ///   1. [SubscriptionManager.purchaseConsumable] shows Apple's sheet.
+  ///   2. POST /api/credits/purchase reports which pack was bought and how long
+  ///      ago the sheet opened. The server asks RevenueCat, and answers `added`
+  ///      once it lists a purchase of that pack from after that, or `pending`.
   ///   3. `pending` is asked again a few times, then in the background.
   ///
   /// Outcomes:
@@ -893,6 +892,7 @@ class EntitlementStore extends ChangeNotifier {
   ///     [CreditPackPurchaseOutcomeKind.serverProcessing]. Never "failed",
   ///     which would invite paying twice.
   Future<CreditPackPurchaseOutcome> purchaseCreditPack(Package package) async {
+    final sinceOpened = Stopwatch()..start();
     final result = await _subscription.purchaseConsumable(package);
 
     if (result.isCancelled) {
@@ -919,7 +919,7 @@ class EntitlementStore extends ChangeNotifier {
           '/api/credits/purchase',
           body: {
             'product_id': result.productId,
-            'rc_transaction_id': result.transactionId,
+            'opened_seconds_ago': sinceOpened.elapsed.inSeconds,
           },
         );
         lastAnswer = answer;
