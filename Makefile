@@ -23,7 +23,7 @@ help:  ## show this list
 		| sed 's/:.*##/|/' \
 		| awk -F'|' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 	@printf "\n  \033[2mRun one repository check on its own:\033[0m\n"
-	@printf "  \033[2m  python3 tools/repo_checks.py [assets|fonts|i18n|migrations|secrets|deploy]\033[0m\n\n"
+	@printf "  \033[2m  python3 tools/repo_checks.py [assets|fonts|i18n|migrations|grants|secrets|deploy]\033[0m\n\n"
 
 # The browser demo. The three defines point every request at paths the demo
 # answers itself, so it needs no accounts and makes no outside requests. The rm

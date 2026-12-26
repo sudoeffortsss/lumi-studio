@@ -9,7 +9,7 @@ enough that `make check` is run without thinking about it.
 Standard library only. No dependency may be added to make a check possible; if a check
 needs one, it belongs in a test instead.
 
-Usage:  python3 tools/repo_checks.py [all|assets|fonts|i18n|migrations|secrets|deploy]
+Usage:  python3 tools/repo_checks.py [all|assets|fonts|i18n|migrations|grants|secrets|deploy]
 """
 
 from __future__ import annotations
@@ -210,6 +210,47 @@ def check_migrations() -> Result:
     return r
 
 
+# ----------------------------------------------------------------------------- grants
+
+APP_ROLES = {"public", "anon", "authenticated"}
+GRANT_STEPS = re.compile(
+    r"create (?:or replace )?function public\.(?P<made>\w+)\(.*?\bas \$\$"
+    r"|drop function (?:if exists )?public\.(?P<dropped>\w+)"
+    r"|(?P<verb>grant|revoke) execute on function public\.(?P<name>\w+)\s*\([^)]*\)"
+    r"\s*(?:to|from) (?P<roles>[\w, \n]+);",
+    re.S,
+)
+
+
+def check_grants() -> Result:
+    """A function that runs with its owner's rights must be closed to the app's users.
+
+    Prevents: FINDINGS F12. Postgres lets everyone call a new function, so one marked
+    `security definer` is open until a migration revokes it. This reads the migrations
+    in order and refuses any that is still open at the end.
+    """
+    r = Result("grants", "prevents F12, a privileged database function the app's users can call")
+    still_open: dict[str, str] = {}
+    for p in sorted((ROOT / "supabase" / "migrations").glob("*.sql")):
+        sql = re.sub(r"--[^\n]*", "", p.read_text()).lower()
+        for m in GRANT_STEPS.finditer(sql):
+            if m["made"]:
+                still_open.pop(m["made"], None)
+                if "security definer" in m[0]:
+                    still_open[m["made"]] = p.name
+            elif m["dropped"]:
+                still_open.pop(m["dropped"], None)
+            else:
+                roles = {role.strip() for role in m["roles"].split(",")}
+                if m["verb"] == "grant" and roles & APP_ROLES:
+                    still_open[m["name"]] = p.name
+                elif m["verb"] == "revoke" and APP_ROLES <= roles:
+                    still_open.pop(m["name"], None)
+    for name, where in still_open.items():
+        r.fail(f"{name}() can be called by any user of the app, last opened in {where}")
+    return r
+
+
 # ---------------------------------------------------------------------------- secrets
 
 # Only credentials that must NEVER reach a client build. Deliberately not listed:
@@ -313,6 +354,7 @@ CHECKS = {
     "fonts": check_fonts,
     "i18n": check_i18n,
     "migrations": check_migrations,
+    "grants": check_grants,
     "secrets": check_secrets,
     "deploy": check_deploy,
 }

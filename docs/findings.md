@@ -27,6 +27,7 @@ against the defect, not elapsed effort.
 
 | | Finding | When | Cost |
 | --- | --- | --- | --- |
+| [**F12**](#f12--the-apps-own-key-could-hand-out-credits) | The app's own key could hand out credits | 2026-12-25 | live May to September |
 | [**F11**](#f11--the-throttle-was-renamed-and-three-comments-kept-pointing-at-the-old-name) | The throttle was renamed and three comments kept the old name | 2026-09-15 | 4 months unread |
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
 | [**F9**](#f9--the-suite-had-been-red-for-114-days-and-nothing-reported-it) | The suite had been red for 114 days | 2026-09-15 | 114 days unseen |
@@ -38,6 +39,38 @@ against the defect, not elapsed effort.
 | [**F3**](#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing) | ★ Four independent breaks behind one screen | 05-12 → 05-14 | 8 attempts · 4 recurrences · 3 days |
 | [**F2**](#f2--the-migration-was-recorded-as-applied-and-its-alter-had-never-run) | Recorded as applied, and the ALTER had never run | 05-11 → 05-12 | 2 attempts · 1 recurrence |
 | [**F1**](#f1--a-dev-bypass-flag-shipped-to-production-and-returned-200-the-whole-time) | A dev bypass flag shipped to production, returning 200 | 04-25 → 04-27 | 3 attempts |
+
+---
+
+## F12 · The app's own key could hand out credits
+
+**2026-12-25** · payments, database permissions · found by reading the migrations again before
+publishing them
+
+**What was believed.** Only the backend changes credits. It checks the purchase, then calls
+`grant_user_credits()` with the service role.
+
+**What was found.** The database never required the backend. `grant_user_credits()` takes the user
+id and the amount as arguments, runs with its owner's rights, and was granted to every signed-in
+user. `consume_user_credit()` and `grant_feedback_bonus()` were the same. The `users update own`
+policy also let a signed-in user rewrite their own row, balance included. The key needed to reach
+all of this ships inside the app, as it is meant to, so anyone who took it out of the app could
+have given themselves credits. It was that way from May 2026 until the service stopped.
+
+**How it was confirmed.** By running the 26 migrations on a local Postgres and acting as a user.
+Granting 50 credits worked, with or without signing in. So did setting the balance to 9999.
+
+**What changed.** `20261225000001_credits_backend_only.sql` closes the functions to everyone but the
+service role and drops the policy. In the same local run none of those calls changes anything any
+more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again.
+
+**What is still open.** `/api/credits/purchase` trusts the app when RevenueCat has not seen a
+purchase yet (`api/routes/subscription.py:126`). The same transaction id never pays twice, but an
+invented one is new every time, so a signed-in user could still give themselves a pack that way.
+Closing it means looking that one transaction up at RevenueCat before granting.
+
+**Lesson.** The migration's own comment said the caller was responsible for checking the user id.
+The backend was never the only caller, so the function has to refuse for itself.
 
 ---
 
