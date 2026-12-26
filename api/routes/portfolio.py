@@ -119,7 +119,7 @@ def delete_generation(generation_id: UUID, user: UserPayload = Depends(verify_to
     result image. The list view filters on deleted_at, so the look
     disappears for the user, and which template and input made it stays
     on record. The row and the image go when the account is deleted
-    (users FK cascade + _sweep_user_storage).
+    (users FK cascade + _sweep in account.py).
     """
     look_id = str(generation_id)
     db = supabase_admin

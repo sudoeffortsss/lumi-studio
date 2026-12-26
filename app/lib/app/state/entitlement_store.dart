@@ -441,9 +441,9 @@ class EntitlementStore extends ChangeNotifier {
 
   // V1.0.1 atomic-purchase-flow lock (2026-05-18).
   //
-  // True from the moment the PAYG floating window OR PaywallScreen
-  // opens, until that flow closes (purchase success, cancel, OR
-  // user manually closes the window). Provides the architectural
+  // True from the moment the user commits to a purchase in the PAYG
+  // floating window or on PaywallScreen, until it has ended (success,
+  // cancel or failure). Provides the architectural
   // guarantee that the user cannot rapid-tap a different template
   // during an in-progress purchase chain — which previously caused
   // 2 distinct bugs:
@@ -454,8 +454,8 @@ class EntitlementStore extends ChangeNotifier {
   //      respawned window during the race.
   //
   // Read by gallery / home / try-on entry points to short-circuit
-  // template taps. Set via beginPurchaseFlow / endPurchaseFlow which
-  // CreditPackFloatingWindow.show wraps around its showDialog call.
+  // template taps. Set via beginPurchaseFlow / endPurchaseFlow, which
+  // both pages call around the purchase itself.
   bool _purchaseFlowActive = false;
 
   bool _loaded = false;
@@ -571,7 +571,7 @@ class EntitlementStore extends ChangeNotifier {
   /// counts leave it exactly as-is, which is what keeps a cold restart from
   /// re-flashing an already-seen count. Called from every path that learns a
   /// fresh remaining: [_doRefresh], [submitFeedback],
-  /// [recordBackendBlock].
+  /// [recordRefusal].
   Future<void> _observeTrialRemaining(int? remaining) async {
     if (remaining == null) return;
     final previous = _trialLastRemaining;
@@ -610,19 +610,14 @@ class EntitlementStore extends ChangeNotifier {
   /// and lets the floating window surface a balance after purchase.
   int get creditBalance => _creditBalance;
 
-  /// V1.0.1 atomic-purchase-flow lock (2026-05-18). True while the
-  /// PAYG floating window OR PaywallScreen is open and the user is
-  /// in the middle of a purchase decision / Apple confirmation /
-  /// backend reconciliation.
+  /// V1.0.1 atomic-purchase-flow lock (2026-05-18). True while a
+  /// purchase is under way: Apple's sheet, and then the backend.
   ///
   /// **Read this BEFORE every template tap.** When true, template
   /// taps from Gallery / Home / Recent Creations should be ignored
   /// (silent return — no toast, no haptic) so the user cannot
   /// trigger another cap-check that would re-spawn the PAYG window
-  /// or duplicate-purchase. Drains naturally when the window closes.
-  ///
-  /// See `CreditPackFloatingWindow.show` which wraps its showDialog
-  /// in beginPurchaseFlow / endPurchaseFlow.
+  /// or duplicate-purchase.
   bool get isInPurchaseFlow => _purchaseFlowActive;
 
   /// Set the purchase-flow lock. Idempotent — calling twice with the
@@ -828,8 +823,8 @@ class EntitlementStore extends ChangeNotifier {
   }
 
   /// /api/generate refused a look, so what this store thought was out of date,
-  /// for example because another device used the last try. The answer has the
-  /// same fields as /api/entitlement.
+  /// for example because another device used the last try. The answer has five
+  /// of the fields that /api/entitlement gives.
   void recordRefusal(Map<String, dynamic> detail) {
     _allowed = false;
     _reason = EntitlementReason.fromString(detail['reason'] as String?);

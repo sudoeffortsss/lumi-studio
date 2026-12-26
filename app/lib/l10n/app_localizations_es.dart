@@ -247,7 +247,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wardrobeDeleteDialogBody =>
-      'Esto elimina la foto de tu biblioteca. No se puede deshacer.';
+      'El look desaparece de tu colección para siempre. Sus fotos se borran junto con tu cuenta.';
 
   @override
   String get wardrobeDeleteDialogKeep => 'Mantener';
@@ -441,7 +441,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get offlineBanner =>
-      'Sin conexión: tus cambios se sincronizarán cuando vuelvas a estar en línea.';
+      'Sin conexión. Algunas cosas solo funcionarán cuando vuelvas a tener internet.';
 
   @override
   String get selfieGuideGlasses => 'Sin gafas';

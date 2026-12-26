@@ -521,7 +521,7 @@ abstract class AppLocalizations {
   /// Confirmation dialog body explaining the destructive action.
   ///
   /// In en, this message translates to:
-  /// **'This removes the photo from your library. You can\'t undo this.'**
+  /// **'This takes the look out of your library for good. Its photos are deleted together with your account.'**
   String get wardrobeDeleteDialogBody;
 
   /// Cancel action on the delete-creation dialog. Phrased as 'Keep' rather than 'Cancel' to read as the safer option.
@@ -845,7 +845,7 @@ abstract class AppLocalizations {
   /// Persistent top banner shown while the device is offline. Reassures the user that queued writes (e.g. the quiz result) will sync on reconnect.
   ///
   /// In en, this message translates to:
-  /// **'No connection — your changes will sync when you\'re back online.'**
+  /// **'No connection. Some things will only work once you\'re back online.'**
   String get offlineBanner;
 
   /// Compact selfie setup hint (one item in the caption strip) — glasses reflect light and hide the eye area.

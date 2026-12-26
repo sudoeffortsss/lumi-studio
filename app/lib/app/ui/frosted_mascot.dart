@@ -17,9 +17,8 @@ import 'tokens.dart';
 ///      passes through lower-left, upper-middle, lower-right every
 ///      cycle with sinusoidal (corner-less) velocity.
 ///   2. Periodic blink — full vertical squash fired on a randomized
-///      2.8–5.3s timer. This is the single biggest "alive" cue any
-///      mascot rig has; Duolingo / Memoji / character UIs all lean on
-///      it to break the uncanny stillness of otherwise-static faces.
+///      2.8–5.3s timer. This is the single biggest "alive" cue a
+///      mascot has, because it breaks the stillness of a static face.
 ///   3. Asymmetric blink lag — the right eye starts closing ~17ms
 ///      after the left, mirroring how real binocular blinks aren't
 ///      perfectly synchronized. Subtle but reads distinctly non-CGI.

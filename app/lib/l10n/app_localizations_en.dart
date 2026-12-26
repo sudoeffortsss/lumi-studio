@@ -240,7 +240,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wardrobeDeleteDialogBody =>
-      'This removes the photo from your library. You can\'t undo this.';
+      'This takes the look out of your library for good. Its photos are deleted together with your account.';
 
   @override
   String get wardrobeDeleteDialogKeep => 'Keep';
@@ -433,7 +433,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get offlineBanner =>
-      'No connection — your changes will sync when you\'re back online.';
+      'No connection. Some things will only work once you\'re back online.';
 
   @override
   String get selfieGuideGlasses => 'Remove glasses';

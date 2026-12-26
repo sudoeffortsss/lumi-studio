@@ -735,9 +735,7 @@ class _PackTile extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         AspectRatio(
-          // 1.0 = square. Square tiles read as "credit chips" — a
-          // common pattern across Glow, Glam AI, Lensa, Photoroom,
-          // Midjourney credit pack screens (2024-2026).
+          // 1.0 = square, which reads as a credit chip.
           aspectRatio: 1.0,
           child: Opacity(
             opacity: enabled ? 1.0 : 0.55,

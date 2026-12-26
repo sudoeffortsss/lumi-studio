@@ -14,9 +14,8 @@ import '../../ui/user_photo.dart';
 import '../main_shell.dart';
 import '../try_on_selfie_screen.dart';
 
-/// Hero card of the home screen. Renders a `LookBundle` picked
-/// randomly from `assets/look_bundles.json` once per app cold-start
-/// (HomeScreen state caches the pick; rebuilds don't reshuffle).
+/// Hero card of the home screen. Renders the look of the day, which is
+/// the same all day for one user (see [LookBundleRepository]).
 ///
 /// Surface: FrostedCard — same translucent treatment as the
 /// Wardrobe / About / past-results cards beneath. Visual unity

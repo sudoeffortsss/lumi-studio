@@ -12,18 +12,11 @@ import '../../ui/tokens.dart';
 import '../../ui/user_photo.dart';
 
 /// Physical-pixel decode cap for the full-bleed photos on this screen
-/// (hero AFTER, Compare BEFORE). Decodes to roughly the displayed size —
-/// the device's longer screen edge — so an oversized source doesn't sit
-/// in memory as a multi-tens-of-MB bitmap. The Compare BEFORE selfie is
-/// the worst offender: a raw camera capture can be ~48 MP (~48 MB once
-/// decoded) and it stays resident the whole time (Visibility
-/// maintainState). Decoding at display size instead keeps the resident
-/// footprint small, which is what lets FullLook survive the memory spike
-/// from the heavy in-app Sephora browser without the OS purging GPU
-/// textures — the all-frames jank on the FullLook↔Wardrobe swipe after
-/// returning from it. ResizeImage never upscales, so smaller sources
-/// (the ~1.5k-tall Gemini render) are left untouched. WWDC18 "Image and
-/// Graphics Best Practices": decode at display size, not source size.
+/// (hero AFTER, Compare BEFORE): the device's longer screen edge. Both stay
+/// in memory while the screen is open. Today's photos are smaller than that
+/// on most phones, because the camera gives 720p and a picked photo is
+/// scaled to 1600, so this is a limit for what comes later. ResizeImage
+/// never upscales.
 int fullBleedDecodeCap(BuildContext context) {
   final mq = MediaQuery.of(context);
   return (mq.size.longestSide * mq.devicePixelRatio).round();

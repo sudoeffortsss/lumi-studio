@@ -10,8 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Runs the app's own request code against the demo backend, so a change to
-/// either side that breaks the browser demo fails here first.
+/// Runs the app's own request code against the demo backend, to keep the two in
+/// step. The pages of the demo are not looked at here.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

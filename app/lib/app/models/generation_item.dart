@@ -7,11 +7,11 @@ class GenerationItem {
   /// favorite-toggle / delete endpoints are keyed on this.
   final String id;
 
-  /// 1-hour signed URL for the after-makeup image (in `generations`
+  /// 24-hour signed URL for the after-makeup image (in `generations`
   /// bucket). Re-fetch via `loadHistory()` after the URL expires.
   final String imageUrl;
 
-  /// 1-hour signed URL for the original selfie (in `user_uploads`).
+  /// 24-hour signed URL for the original selfie (in `user_uploads`).
   /// Null if the row was created before original_image_path was
   /// being recorded.
   final String? originalImageUrl;

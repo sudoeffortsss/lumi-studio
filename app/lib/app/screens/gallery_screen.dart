@@ -17,10 +17,8 @@ import 'try_on_selfie_screen.dart';
 /// render with title + tagline laid over a bottom-anchored vignette
 /// for legibility.
 ///
-/// Tapping a tile pushes [FullLookScreen] for that exact look —
-/// confirms "this is the look I just selected" because the
-/// FullLook hero photo falls back to the same `look.imageAsset`
-/// when no live Gemini job is bound to that archetype.
+/// Tapping a tile opens the camera to try that look on, see
+/// [TryOnSelfieScreen.open].
 class GalleryScreen extends StatefulWidget {
   const GalleryScreen({super.key});
 

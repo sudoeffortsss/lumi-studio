@@ -369,7 +369,7 @@
     "description": "Confirmation dialog title for deleting a generation from the user's library."
   },
 
-  "wardrobeDeleteDialogBody": "This removes the photo from your library. You can't undo this.",
+  "wardrobeDeleteDialogBody": "This takes the look out of your library for good. Its photos are deleted together with your account.",
   "@wardrobeDeleteDialogBody": {
     "description": "Confirmation dialog body explaining the destructive action."
   },
@@ -653,7 +653,7 @@
     "description": "Shown when Apple confirmed the credit-pack charge but our backend hasn't recorded it yet (transient). Reassures the user it succeeded; credits land via the server reconcile. Must NOT say 'failed' — that would invite a double purchase."
   },
 
-  "offlineBanner": "No connection — your changes will sync when you're back online.",
+  "offlineBanner": "No connection. Some things will only work once you're back online.",
   "@offlineBanner": {
     "description": "Persistent top banner shown while the device is offline. Reassures the user that queued writes (e.g. the quiz result) will sync on reconnect."
   },

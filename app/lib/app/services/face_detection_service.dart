@@ -38,9 +38,8 @@ import 'package:image/image.dart' as img;
 /// **Failure mode:** any internal error (decode failure, ML Kit
 /// crash) returns `true` (lets the photo through). The user's
 /// intent is to validate, not to gatekeep; if the validator itself
-/// is broken we shouldn't strand the user. The backend's
-/// `/api/generate` is the last line of defense for absolute abuse
-/// prevention.
+/// is broken we shouldn't strand the user. Nothing behind this looks
+/// for a face again.
 class FaceDetectionService {
   static final FaceDetector _faceDetector = FaceDetector(
     options: FaceDetectorOptions(

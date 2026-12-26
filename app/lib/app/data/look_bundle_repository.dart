@@ -225,10 +225,8 @@ class LookBundleRepository extends ChangeNotifier {
   /// Today's Edit or Gallery surfaces template imagery, the bytes are
   /// already on disk — no shimmer, no spinner.
   ///
-  /// Idempotent: [DefaultCacheManager] hits its own cache and returns
-  /// immediately for URLs it already holds, so running this on every
-  /// cold start is safe (and intentional — it auto-refreshes any image
-  /// whose remote bytes changed since the last download).
+  /// Safe on every cold start: for an image that is already here, the
+  /// server is only asked whether it has changed.
   ///
   /// Best-effort: individual failures are swallowed so a single bad URL
   /// can't tank the whole warm-up.

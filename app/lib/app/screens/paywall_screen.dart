@@ -48,11 +48,10 @@ void _safePopFromPaywall(BuildContext context, {bool unlocked = false}) {
 /// misleading AND a 3.1.2 risk. CTA reads "Subscribe."
 ///
 /// **Apple 2026 compliance contract:**
-///   1. NO toggle UI — three independent cards in a horizontal
-///      carousel, each with its own Subscribe button. Toggle paywalls
-///      have been auto-rejected under Guideline 3.1.2 since mid-Jan
-///      2026.
-///   2. Billed amount is the most prominent text on each card
+///   1. NO toggle UI — three independent rows, one of them selected,
+///      and one button. Toggle paywalls have been auto-rejected under
+///      Guideline 3.1.2 since mid-Jan 2026.
+///   2. Billed amount is the most prominent text on each row
 ///      (38px Urbanist w800 vs 13px subordinate copy).
 ///   3. Restore button is in the paywall top bar. Paywall-only is
 ///      the shipped V1 decision — a lapsed subscriber hits the
@@ -359,8 +358,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
     // Arm BEFORE presenting: on iOS 16+ the native sheet call only
     // resolves at DISMISSAL, by which time a successful redemption's
     // customer-info update may already have fired. Arming first means
-    // we can't miss the flip; a cancelled sheet disarms below (and
-    // dispose covers the rest).
+    // we can't miss the flip. A sheet that could not open disarms below, and
+    // dispose covers the rest.
     if (!_redeemListenerArmed) {
       _redeemManager = manager;
       _redeemListenerArmed = true;

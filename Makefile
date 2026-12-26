@@ -45,13 +45,15 @@ demo: demo-build  ## run the app in your browser on sample data, at http://local
 check: static analyze test test-api  ## the gate. run this before saying you verified something
 	@printf "\n\033[32mOK\033[0m  all gates passed\n"
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
-	@printf "    Covered: the PSR scoring logic; copies of a /api/generate request, one\n"
-	@printf "    after another and at the same time (F7); the two counter resets in the\n"
-	@printf "    subscription sync; which entitlement the V2 parser selects; credit\n"
-	@printf "    purchases, on both sides (F12); the photo sweep behind account\n"
-	@printf "    deletion; and the demo backend.\n"
+	@printf "    Covered in the backend: /api/generate, also with copies of a request at\n"
+	@printf "    the same time (F7), and whose photo it takes; credits, the subscription\n"
+	@printf "    sync and the webhook (F12); deleting an account (F14); what happens when\n"
+	@printf "    the database cannot be read; and the check at the start (F1).\n"
+	@printf "    In the app: the sign-in (F13), paying for a look, trying again, the photo\n"
+	@printf "    cache (F6), the quiz score, and the demo backend.\n"
 	@printf "    These tests imitate the database. \`make test-db\` tries the real rules.\n"
-	@printf "    Not covered: every other path through $(API_PY_LINES) lines of Python.\n\n"
+	@printf "    Not covered: most other paths through $(API_PY_LINES) lines of Python,\n"
+	@printf "    and nearly all pages of the app.\n\n"
 
 static:  ## repository checks: assets, fonts, translations, migrations, grants, secrets, deploy
 	@printf "\033[1m--- repository checks ---\033[0m\n"

@@ -254,7 +254,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       // English (trademark + tech detail; localizing
                       // would just add noise).
                       Text(
-                        'v1.0.0',
+                        'v1.0.4',
                         style: AppText.label().copyWith(
                           color: brand.inkSoft.withValues(alpha: 0.6),
                           letterSpacing: 0.4,
@@ -615,8 +615,9 @@ class _ProfileScreenState extends State<ProfileScreen>
       ),
     );
 
-    // 1. Server-side delete. On failure nothing was removed — dismiss
-    //    the spinner, tell the user, leave them signed in to retry.
+    // 1. Server-side delete. When it fails, some photos can be gone, but
+    //    the account is still there — dismiss the spinner, tell the user,
+    //    leave them signed in to retry.
     try {
       await ProfileScope.of(context).deleteAccount();
     } catch (_) {

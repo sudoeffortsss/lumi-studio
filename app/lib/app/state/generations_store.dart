@@ -743,8 +743,8 @@ class GenerationsStore extends ChangeNotifier {
   ///
   /// `_current` is replaced (not nulled) when the next generation
   /// starts. If no next generation ever starts, the completed job
-  /// stays in memory — harmless, it's a tiny dict; and FullLook's
-  /// `isThisLook` guard (`job.templateId == widget.look.id`) prevents
+  /// stays in memory — harmless, it's a tiny dict; and FullLook only
+  /// uses it for its own look (`_jobForThisLook`), which prevents
   /// it from polluting other looks' hero rendering.
   void dismiss() {
     final job = _current;

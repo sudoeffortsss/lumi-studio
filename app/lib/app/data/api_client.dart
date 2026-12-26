@@ -81,8 +81,9 @@ class ApiClient {
   //      timeout is ambiguous (the request may have already taken effect
   //      server-side, e.g. /api/generate consumed a credit), so it is never
   //      resent. A dropped connection is usually a request that never
-  //      arrived. When it did arrive, the resend carries the same
-  //      client_request_id.
+  //      arrived. When it did arrive, /api/generate knows the resend by its
+  //      client_request_id. The others have none, so a favorite that arrived
+  //      twice is off again.
   // `send` rebuilds its headers each call, so a retry carries a fresh token.
   Future<http.Response> _sendWithAuth(
     Future<http.Response> Function() send, {
