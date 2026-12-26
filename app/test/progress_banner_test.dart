@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/screens/full_look_screen.dart';
+import 'package:beauty_persona/app/ui/creator_handles_sheet.dart';
 import 'package:beauty_persona/app/ui/lumi_top_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,32 @@ void main() {
       page: (_) => const PopScope(canPop: false, child: Scaffold()),
     );
     await tester.pump();
+    await tester.tap(find.byType(LumiCapsule).first);
+    await frames(tester);
+    expect(find.byType(FullLookScreen), findsNothing);
+  });
+
+  testWidgets('it does not cover the sheet that is saving a handle',
+      (tester) async {
+    await pumpAppWithLook(
+      tester,
+      server: _Server(),
+      page: (_) => Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showCreatorHandlesSheet(context),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('open'));
+    await frames(tester);
+    await tester.enterText(find.byType(TextField).first, 'ava');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await frames(tester);
     await tester.tap(find.byType(LumiCapsule).first);
     await frames(tester);
     expect(find.byType(FullLookScreen), findsNothing);

@@ -602,8 +602,13 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     );
   }
 
+  /// The page closes or replaces itself once the photo is up. Until then
+  /// nobody leaves it, and the banner puts no other page on top.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_uploading, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final hasImage = _picked != null;
     final canContinue = hasImage && !_uploading;
     // `live` only decides whether the oval overlay + live coaching render — it
