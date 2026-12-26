@@ -36,8 +36,7 @@ Spanish (`*_es`) content: the server falls back to EN per-row when an
 ES field is NULL (api/main.py `_pick_text` / `_pick_jsonb`), so ES
 fields are optional — but publishing without them means Spanish users
 see English for this look until it is seeded later (that is exactly
-how the 22-template gap of 2026-07 happened; catch-up seed:
-scripts/seed_es_templates_batch2.sql). The tool warns loudly when ES
+how the 22-template gap of 2026-07 happened). The tool warns loudly when ES
 is missing, and on --update it never overwrites existing ES columns
 with NULL — omitted ES fields are left untouched in the row.
 
@@ -171,9 +170,7 @@ def publish(
         print("⚠️" * 10)
         print("⚠️  PUBLISHING WITHOUT SPANISH:", ", ".join(missing_es))
         print("⚠️  Spanish users will see English for this look until the")
-        print("⚠️  _es columns are seeded (pattern: scripts/"
-              "seed_es_templates_batch2.sql).")
-        print("⚠️  Verify coverage anytime with scripts/seed_es_verify.sql.")
+        print("⚠️  _es columns are filled in.")
         print("⚠️" * 10)
 
     if not image.exists():

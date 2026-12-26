@@ -2242,9 +2242,9 @@ String _localizedAnatomyLabel(BuildContext context, String key) {
 
 /// §3 — Shop the Vibe. Walks the look's palette in Brows → Eyes →
 /// Cheeks → Lips order; for every anatomy whose swatch carries
-/// shade-precise [ShadeAlternative]s (top-2 ΔE matches from the offline
-/// `refresh_alternatives.py` pipeline) renders the anatomy header
-/// plus a 2-column row of product cards.
+/// shade-precise [ShadeAlternative]s (the top 2 matches, picked offline
+/// with tools/shade_match.py) renders the anatomy header plus a 2-column
+/// row of product cards.
 ///
 /// Palette dots tap-scroll into these sub-sections via [anatomyAnchors];
 /// each anatomy's header carries its anchor's GlobalKey.
@@ -2486,82 +2486,6 @@ class _AlternativeCardState extends State<_AlternativeCard> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Production panel chrome (frosted glass + rim painter + black gradient
-/// + the three content sections) lifted out as a public widget so the
-/// dev-only PanelShowcase can render it without spinning up a
-/// `DraggableScrollableSheet` / Compare-Save-Share header.
-///
-/// The chrome here is byte-identical to `_BottomPanel.build` — same
-/// 28 px top radius, same `BackdropFilter` sigma, same
-/// `_PanelTopEdgePainter`, same `LinearGradient(0.18 → 0.32)`. The
-/// internal layout swaps the panel header for a plain Column and the
-/// `Expanded(ListView)` for a flow-sized Column, so the widget reports
-/// its natural intrinsic height to its parent. This is the only
-/// deliberate divergence — production stays exactly as it was.
-///
-/// Used by `lib/app/dev/panel_showcase.dart` to stack all five panels
-/// into one long scrollable page; that page is screenshotted and each
-/// panel sliced out as a PNG for the App Preview video builder.
-class FullLookPanelContent extends StatelessWidget {
-  final LookBundle look;
-
-  /// Bottom padding inside the panel content. Defaults to a generous
-  /// gap so the last product chip doesn't kiss the panel's bottom edge
-  /// when the panel is rendered standalone (no safe-area bottom inset
-  /// to inherit from).
-  final double bottomPadding;
-
-  const FullLookPanelContent({
-    super.key,
-    required this.look,
-    this.bottomPadding = AppSpace.xl,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: CustomPaint(
-          foregroundPainter: const _PanelTopEdgePainter(radius: 28),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.18),
-                  Colors.black.withValues(alpha: 0.32),
-                ],
-              ),
-            ),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpace.lg,
-                AppSpace.lg, // top — replaces the panel header's drag pill gap
-                AppSpace.lg,
-                bottomPadding,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _PaletteSection(palette: look.palette),
-                  const SizedBox(height: AppSpace.xl),
-                  _FocusSection(applicationSteps: look.applicationSteps),
-                  const SizedBox(height: AppSpace.xl),
-                  _ShopSection(look: look),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );

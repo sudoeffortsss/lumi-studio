@@ -20,9 +20,6 @@ import 'feedback_survey_screen.dart';
 import '../state/entitlement_store.dart';
 import '../state/profile_store.dart';
 import '../state/results_store.dart';
-// panel_showcase / screenshot_showcase stay DevOnly (commented 2026-05-24).
-// import '../dev/panel_showcase.dart';
-// import '../dev/screenshot_showcase.dart';
 // Re-activated 2026-06-05: always-on "Buy Credits" settings entry opens this
 // window (App Review 2.1(b): consumable IAPs were otherwise unreachable).
 import '../ui/credit_pack_floating_window.dart';
@@ -415,90 +412,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ],
                   ),
                 ),
-                // ── DEV-ONLY settings entries (Preview Paywall / PAYG
-                // windows / Screenshot + Panel showcases) — commented
-                // out 2026-05-24. They sit inside
-                // DevOnly so they never showed in release anyway;
-                // commenting also hides them in debug while testing via
-                // `flutter run`. The 5 imports they need are commented
-                // out at the top of the file. To restore: un-comment
-                // this block and those imports together.
-                /*
-                // DevOnly: launches PaywallScreen in mock mode for
-                // capturing the App Store Connect review screenshot.
-                // Tree-shaken in release builds — invisible to real
-                // users. Once ASC products are Approved + RC fetches
-                // them, this entry becomes redundant (real paywall
-                // works) and the entry can be deleted.
-                DevOnly(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _SettingsDivider(),
-                      _SettingsRow(
-                        icon: Icons.photo_camera_outlined,
-                        label: 'Preview Paywall (dev — for ASC screenshot)',
-                        onTap: () {
-                          Navigator.of(sheetCtx).pop();
-                          PaywallScreen.showMock(context);
-                        },
-                      ),
-                      _SettingsDivider(),
-                      // V1.0.1 PAYG: same pattern as Preview Paywall
-                      // above. Two variants (daily / period cap) because
-                      // ASC may want a screenshot per IAP review and the
-                      // copy differs. Tile taps in mock mode are no-ops
-                      // so this can't trigger an accidental purchase.
-                      _SettingsRow(
-                        icon: Icons.add_shopping_cart_outlined,
-                        label: 'Preview PAYG window · daily cap (dev — ASC)',
-                        onTap: () {
-                          Navigator.of(sheetCtx).pop();
-                          CreditPackFloatingWindow.showMock(
-                            context,
-                            reason: EntitlementReason.dailyCapHit,
-                          );
-                        },
-                      ),
-                      _SettingsDivider(),
-                      _SettingsRow(
-                        icon: Icons.add_shopping_cart_outlined,
-                        label: 'Preview PAYG window · period cap (dev — ASC)',
-                        onTap: () {
-                          Navigator.of(sheetCtx).pop();
-                          CreditPackFloatingWindow.showMock(
-                            context,
-                            reason: EntitlementReason.periodCapHit,
-                          );
-                        },
-                      ),
-                      _SettingsDivider(),
-                      // Screenshot Showcase entry — opens a list of 10
-                      // marketing-style App Store screenshot views.
-                      // Run on the iPhone 14 Pro Max simulator, tap
-                      // through each, Cmd+S captures. See
-                      // lib/app/dev/screenshot_showcase.dart for
-                      // architecture + slot definitions. Tree-shaken
-                      // in release builds.
-                      ScreenshotShowcaseEntry(
-                        onBeforeNavigate: () =>
-                            Navigator.of(sheetCtx).pop(),
-                      ),
-                      _SettingsDivider(),
-                      // Panel Showcase — stacks the 5 FullLookScreen
-                      // bottom panels (one per dimension→template
-                      // mapping) so one pass can be screenshotted and sliced
-                      // into per-template PNGs for the
-                      // App Preview video builder. See
-                      // lib/app/dev/panel_showcase.dart.
-                      PanelShowcaseEntry(
-                        onBeforeNavigate: () =>
-                            Navigator.of(sheetCtx).pop(),
-                      ),
-                    ],
-                  ),
-                ),
-                */
               ],
             ),
           ),

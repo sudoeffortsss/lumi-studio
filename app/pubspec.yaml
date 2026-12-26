@@ -1,5 +1,5 @@
 name: beauty_persona
-description: "AI makeup try-on for iOS. Live on the App Store."
+description: "AI makeup try-on for iOS."
 publish_to: 'none'
 version: 1.0.4+16
 
@@ -35,9 +35,7 @@ dependencies:
   connectivity_plus: ^6.1.0
   # RevenueCat — subscription + IAP management. iOS 13+, Android SDK 21+.
   # Wired 2026-05-03 for V1 paywall ($9.99/mo + $59.99/yr + 7d/10gen trial).
-  # See lib/app/data/subscription_manager.dart for the wrapper, and
-  # docs/REVENUECAT_SETUP.md (TODO) for API key / product ID
-  # configuration steps.
+  # See lib/app/data/subscription_manager.dart for the wrapper.
   purchases_flutter: ^8.0.0
   # cached_network_image — disk-persistent HTTP image cache. Required for
   # the IPA-slimming work (template PNGs moved to Supabase Storage, fetched

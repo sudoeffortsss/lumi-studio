@@ -128,8 +128,7 @@ const styleF = StyleSpec(
   brightness: Brightness.light,
 );
 
-/// F2 · APRICOT GLOW — pixel-calibrated to docs/3 screens.jpeg per
-/// docs/design-spec.md §7. styleF above is preserved as the exploratory v0.
+/// F2 · APRICOT GLOW — calibrated to the reference mockup. styleF above is preserved as the exploratory v0.
 const styleF2 = StyleSpec(
   code: 'F2',
   name: 'APRICOT GLOW',
@@ -178,7 +177,7 @@ const styleF3 = StyleSpec(
 );
 
 /// F4 · APRICOT GLOW (flat grey). The gradient tightens into a flat `#BEBEBC`,
-/// sampled from docs/ui_reference/background_grey.png (2026-04-17). Zero warmth
+/// sampled from a reference (2026-04-17). Zero warmth
 /// in the background; orange only on accents. bg1 equals bg2, so the
 /// LinearGradient degenerates to flat.
 const styleF4 = StyleSpec(
@@ -203,8 +202,7 @@ const styleF4 = StyleSpec(
 /// F5 · APRICOT GLOW (frosted light). Frosted glass with a light source behind
 /// it, in three layers:
 ///   the bottom two thirds stay flat `#BEBEBC`, carried over from F4;
-///   the top third fades to cream `#EFE9E0`, sampled from
-///   docs/ui_reference/grey_orange_gradient.png;
+///   the top third fades to cream `#EFE9E0`;
 ///   an orange source sits high on the screen at low alpha, standing in for warm
 ///   light diffusing through glass.
 /// Still the same four-colour palette; the light source reuses accent directly.

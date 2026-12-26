@@ -1253,10 +1253,3 @@ class _ErrorState extends StatelessWidget {
 // disclosure is implicit via per-card "Billed weekly/monthly/yearly
 // · cancel anytime" copy. If Apple flags this in review, restore
 // the explicit disclaimer near the top bar (NOT below the cards).
-
-// ────────────────────────────────────────────────────────────────────
-// Big bold display headline in two tones: most of the line in ink, the
-// brand-name portion in accent. If the trailing words are "Lumi Queen",
-// they get split out and tinted; otherwise the whole headline renders
-// in solid ink. All-caps Urbanist w800 for the "billboard" feel.
-// ────────────────────────────────────────────────────────────────────

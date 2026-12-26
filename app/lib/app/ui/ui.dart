@@ -5,8 +5,7 @@
 /// works, but the barrel keeps the dependency surface auditable.
 ///
 /// When a new shared widget lands in `lib/app/ui/`, export it from here.
-/// When a scaffold widget is retired,
-/// remove its line here in the same commit.
+/// When a widget is retired, remove its line here in the same commit.
 library;
 
 export 'bracket_frame.dart';

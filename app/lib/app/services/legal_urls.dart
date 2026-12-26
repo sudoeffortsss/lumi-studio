@@ -1,5 +1,4 @@
-/// Public legal document URLs (GitHub Pages). Source text lives in
-/// `assets/legal/*.txt` (not bundled in the app).
+/// The hosted legal pages.
 abstract final class LegalUrls {
   static const String base =
       'https://sudoeffortsss.github.io/lumistudio-legal';
