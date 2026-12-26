@@ -220,17 +220,22 @@ GRANT_STEPS = re.compile(
     r"\s*(?:to|from) (?P<roles>[\w, \n]+);",
     re.S,
 )
+POLICY_STEPS = re.compile(
+    r"(?P<verb>create|drop) policy (?:if exists )?(?P<name>\"[^\"]+\"|\w+)\s+on public\.(?P<table>\w+)"
+)
 
 
 def check_grants() -> Result:
-    """A function that runs with its owner's rights must be closed to the app's users.
+    """Nothing in the database is open to the key that ships in the app.
 
-    Prevents: FINDINGS F12. Postgres lets everyone call a new function, so one marked
-    `security definer` is open until a migration revokes it. This reads the migrations
-    in order and refuses any that is still open at the end.
+    Prevents: FINDINGS F12. Postgres lets everyone call a new function, so one that runs
+    with its owner's rights is open until a migration revokes it. A policy opens a table
+    the same way. This reads the migrations in order and refuses whatever is still open
+    at the end.
     """
-    r = Result("grants", "prevents F12, a privileged database function the app's users can call")
+    r = Result("grants", "prevents F12, a function or a table that the app's own key can reach")
     still_open: dict[str, str] = {}
+    policies: dict[tuple[str, str], str] = {}
     for p in sorted((ROOT / "supabase" / "migrations").glob("*.sql")):
         sql = re.sub(r"--[^\n]*", "", p.read_text()).lower()
         for m in GRANT_STEPS.finditer(sql):
@@ -246,8 +251,15 @@ def check_grants() -> Result:
                     still_open[m["name"]] = p.name
                 elif m["verb"] == "revoke" and APP_ROLES <= roles:
                     still_open.pop(m["name"], None)
+        for m in POLICY_STEPS.finditer(sql):
+            if m["verb"] == "create":
+                policies[m["table"], m["name"]] = p.name
+            else:
+                policies.pop((m["table"], m["name"]), None)
     for name, where in still_open.items():
         r.fail(f"{name}() can be called by any user of the app, last opened in {where}")
+    for (table, name), where in policies.items():
+        r.fail(f"policy {name} opens the table {table} to the app's key, added in {where}")
     return r
 
 

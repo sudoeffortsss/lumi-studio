@@ -47,7 +47,7 @@ That last number is the problem the app did not solve. The survey that found it 
 | --- | --- |
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
 | [`api/`](api/) | The FastAPI backend that ran on Cloud Run: 28 endpoints, one file per area in `routes/`. |
-| [`supabase/`](supabase/) | The Postgres schema, as 29 migrations. |
+| [`supabase/`](supabase/) | The Postgres schema, as 30 migrations. |
 | [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 

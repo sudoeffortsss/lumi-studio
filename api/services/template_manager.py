@@ -1,7 +1,7 @@
 '''
 Resolves a template_id into the Gemini prompt stored on that row.
 '''
-from api.core.database import supabase
+from api.core.database import supabase_admin as supabase
 
 class TemplateManager:
     """

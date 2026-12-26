@@ -5,7 +5,7 @@ Resolves a template into the product recommendations shown beside a look.
 # api/services/product_finder.py
 
 import random
-from api.core.database import supabase
+from api.core.database import supabase_admin as supabase
 
 class ProductFinder:
     """

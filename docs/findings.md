@@ -64,7 +64,7 @@ Granting 50 credits worked, with or without signing in. So did setting the balan
 
 **What changed,** after the service had stopped. `20261225000001_credits_backend_only.sql` closes the functions to everyone but the
 service role and drops the policy. In the same local run none of those calls changes anything any
-more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again.
+more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again, or a table.
 
 **The second way in.** `/api/credits/purchase` took the app's word when RevenueCat had not listed a
 purchase yet. The same transaction id never paid twice, but an invented one was new every time, so
@@ -74,6 +74,13 @@ become 40, once for the empty id and once for the real one. The endpoint now onl
 down (`20261225000002_credit_pack_reports.sql`). Credits are added when RevenueCat lists the
 purchase, and until then every entitlement read asks again. `api/tests/test_credit_purchase.py`
 covers an invented id, a missing one, and a purchase that shows up late.
+
+**The same key, other doors.** The app never touches a table, it goes through the backend. Its key
+could all the same: anyone could read `templates`, which holds the prompt of every look, and a
+signed-in user could edit the rows of their own looks, the path of the photo included, which the
+backend then signed. `20261226000001_tables_backend_only.sql` drops every policy on a table and
+takes the rights away. `/api/generate` also took any path as the selfie, and read it with a key that
+opens every folder. It has to be the caller's own now (`api/tests/test_whose_photo.py`).
 
 **Lesson.** The migration's own comment said the caller was responsible for checking the user id.
 The backend was never the only caller, so the function has to refuse for itself. And what the app

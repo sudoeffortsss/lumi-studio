@@ -1,9 +1,10 @@
 '''
 Shared Supabase client singletons.
 
-`supabase`        — anon-key client, RLS-enforced. Used for read paths.
-`supabase_admin`  — service-role client, bypasses RLS. Used for writes
-                    (record_generation, sweeps, cron jobs).
+`supabase_admin`  — service-role client, bypasses RLS. Every read and write.
+`supabase`        — anon-key client, the same key the app ships with. The
+                    tables are closed to it (docs/findings.md F12), so where
+                    it stands in for a missing service key, calls fail.
 
 Single instance per process so we don't spin up a fresh connection pool
 on every request. Both wrap their own internal httpx.Client.
@@ -71,11 +72,10 @@ httpx.AsyncClient.__init__ = _force_http11_async_init  # type: ignore[method-ass
 from supabase import create_client, Client  # noqa: E402
 from api.core.config import settings  # noqa: E402
 
-# Anon-key client — RLS-enforced. Used for API request paths.
+# Anon-key client. No table is open to it.
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY)
 
-# Service-role client — bypasses RLS. Used for backend tasks
-# (record_generation, sync_sephora, account-delete sweeps).
+# Service-role client. Bypasses RLS.
 supabase_admin: Client | None = None
 if settings.SUPABASE_SERVICE_ROLE_KEY:
     supabase_admin = create_client(
