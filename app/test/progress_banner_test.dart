@@ -9,13 +9,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
 
-/// Still making the look.
+/// Makes the look for as long as the test wants.
 class _Server extends ApiClient {
   _Server() : super(baseUrl: '');
 
+  final look = Completer<Map<String, dynamic>>();
+
   @override
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) =>
-      Completer<Map<String, dynamic>>().future;
+      look.future;
 
   @override
   Future<Map<String, dynamic>> getJson(String path) async => {'_list': []};
@@ -38,6 +40,27 @@ void main() {
       await frames(tester);
       expect(find.byType(FullLookScreen, skipOffstage: false), findsOneWidget);
     }
+  });
+
+  testWidgets('a look that is on screen is not announced as ready',
+      (tester) async {
+    final server = _Server();
+    await pumpAppWithLook(
+      tester,
+      server: server,
+      page: (_) => const Scaffold(),
+    );
+    await tester.pump();
+    await tester.tap(find.byType(LumiCapsule).first);
+    await frames(tester);
+    server.look.complete({
+      'signed_url': 'https://signed.test/look',
+      'generation_id': 'look-1',
+    });
+    await frames(tester);
+    expect(find.byType(FullLookScreen), findsOneWidget);
+    expect(find.text('Your look is ready'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('it does not cover a page that is waiting for something',

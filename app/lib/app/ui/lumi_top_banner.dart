@@ -488,6 +488,8 @@ class _BannerSlot extends StatelessWidget {
   ///   - Refused for payment while its page is on top. That page asks the
   ///     user to pay, and a red "Generation failed" above it would read
   ///     like a real AI failure. Anywhere else nobody has told them.
+  ///   - Finished while its page is on top. The look is there to see, and
+  ///     the capsule would lie on the one that asks whether they like it.
   ///
   /// Everything else gets a capsule:
   ///   - uploading / generating: working state with spinner
@@ -496,10 +498,9 @@ class _BannerSlot extends StatelessWidget {
   ///   - failed (non-paywall): error state with retry-via-tap
   bool _shouldShowGenerationBanner(GenerationJob job) {
     if (job.bannerDismissed) return false;
-    if (job.status == GenerationStatus.failed && job.paywallReason != null) {
-      return !_isOpen(job.templateId);
-    }
-    return true;
+    final isForItsPage = job.status == GenerationStatus.complete ||
+        (job.status == GenerationStatus.failed && job.paywallReason != null);
+    return !isForItsPage || !_isOpen(job.templateId);
   }
 
   Widget _buildGenerationCapsule(
