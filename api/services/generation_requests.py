@@ -22,7 +22,7 @@ ABANDONED_AFTER = timedelta(minutes=2)
 
 # A waiting copy looks once a second. The app stops listening after 90 seconds.
 PAUSE = 1.0
-MOST_LOOKS = 75
+LONGEST_WAIT = 75.0
 
 # A waiting copy holds a thread and makes nothing, so only a few may wait at a time. The
 # rest hear "still running" at once.
@@ -42,19 +42,18 @@ def turn(db, user_id: str, request_id: str) -> Iterator[dict | None]:
     between: its look would be missed and a second one made.
     """
     mark, waiting = "", False
+    until = time.monotonic() + LONGEST_WAIT
     try:
-        for _ in range(MOST_LOOKS):
+        while True:
             mark = datetime.now(timezone.utc).isoformat()
             ours = _claim(db, user_id, request_id, mark)
             look = finished(db, user_id, request_id)
             if look or ours:
                 break
             waiting = waiting or _places_to_wait.acquire(blocking=False)
-            if not waiting:
+            if not waiting or time.monotonic() > until:
                 raise StillRunning
             time.sleep(PAUSE)
-        else:
-            raise StillRunning
         if waiting:
             _places_to_wait.release()
             waiting = False

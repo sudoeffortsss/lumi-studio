@@ -102,7 +102,7 @@ def test_one_is_kept_and_charged_even_when_both_are_made(client, db, model):
 
 
 def test_waiting_ends_with_a_plain_answer(client, db, model, monkeypatch):
-    monkeypatch.setattr(generation_requests, "MOST_LOOKS", 2)
+    monkeypatch.setattr(generation_requests, "LONGEST_WAIT", 0.05)
     model.holds = True
     with ThreadPoolExecutor(1) as phone:
         first = phone.submit(ask, client)
