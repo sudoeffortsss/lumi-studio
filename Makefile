@@ -47,11 +47,12 @@ check: static analyze test test-api  ## the gate. run this before saying you ver
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
 	@printf "    Covered: the PSR scoring logic; a repeat of /api/generate that comes\n"
 	@printf "    after the first has finished (F7); the two counter resets in the\n"
-	@printf "    subscription sync; which entitlement the V2 parser selects; the photo\n"
-	@printf "    sweep behind account deletion; and the demo backend.\n"
-	@printf "    Not covered: the purchase-grant guard (F4); two /api/generate calls\n"
-	@printf "    that overlap, which both run (F7); and every other path through\n"
-	@printf "    $(API_PY_LINES) lines of Python.\n\n"
+	@printf "    subscription sync; which entitlement the V2 parser selects; credit\n"
+	@printf "    purchases, on both sides (F12); the photo sweep behind account\n"
+	@printf "    deletion; and the demo backend.\n"
+	@printf "    Not covered: the unique index behind the purchase guard, which the\n"
+	@printf "    tests imitate (F4); two /api/generate calls that overlap, which both\n"
+	@printf "    run (F7); and every other path through $(API_PY_LINES) lines of Python.\n\n"
 
 static:  ## repository checks: assets, fonts, translations, migrations, grants, secrets, deploy
 	@printf "\033[1m--- repository checks ---\033[0m\n"
@@ -94,7 +95,7 @@ PYTHON ?= $(or $(shell command -v python3.11),$(shell command -v python3.12),$(s
 # does today, including the parts that are uncomfortable, so that a change in
 # behavior registers as a failure and somebody decides on purpose whether it
 # was wanted.
-test-api: .venv  ## backend tests: generate, subscription sync, account deletion
+test-api: .venv  ## backend tests: generate, credit purchases, subscription sync, account deletion
 	@printf "\n\033[1m--- api tests ---\033[0m\n"
 	@.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings
 

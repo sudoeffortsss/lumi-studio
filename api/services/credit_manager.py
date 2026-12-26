@@ -8,17 +8,15 @@ Sibling to entitlement_manager. The two together gate every
     generation; record_generation routes the consumption to the right
     counter or to credit_manager.consume_credit().
 
-State write paths (both idempotent):
+Credits are added in one place: subscription_manager asks RevenueCat for
+the user's purchases and calls grant_credits() for each pack it lists. The
+UNIQUE constraint on credit_pack_purchases.rc_transaction_id makes that safe
+to repeat. It runs on every sync, and when:
 
-    1. RevenueCat webhook → subscription_manager.sync_with_revenuecat
-       iterates the subscriber's non_subscriptions and calls
-       grant_credits() for each. Idempotent via the UNIQUE
-       constraint on credit_pack_purchases.rc_transaction_id.
-
-    2. Client → POST /api/credits/purchase → grant_credits().
-       Same idempotency. Client-driven path exists so the UX can
-       refresh balance immediately on purchase instead of waiting for
-       the webhook (which may be 1-30 s delayed).
+    1. The app reports a purchase, POST /api/credits/purchase. The report is
+       written down (report_purchase) and adds nothing by itself.
+    2. The app reads /api/entitlement while a reported purchase is not in
+       the ledger yet (unconfirmed_packs).
 
 State read path:
 
@@ -47,7 +45,7 @@ Expiration: none. Credits do not expire (since 2026-05-16).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from api.core.database import supabase, supabase_admin
@@ -72,6 +70,15 @@ CREDIT_PACK_PRODUCTS: dict[str, int] = {
     "tm_credits_20_499": 20,
     "tm_credits_50_999": 50,
 }
+
+
+# How long the server keeps asking RevenueCat about a purchase it has not
+# listed. It is usually there within seconds.
+ASK_AGAIN_FOR = timedelta(days=3)
+
+# RevenueCat's SDK can finish a purchase without giving the app its id. That
+# report is matched by time: Apple's purchase time is a little before it.
+REPORT_DELAY = timedelta(minutes=10)
 
 
 def is_credit_pack_product(product_id: str) -> bool:
@@ -213,6 +220,52 @@ def _coerce_rpc_int(data) -> Optional[int]:
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
                     return int(v)
     return None
+
+
+def report_purchase(user_id: str, product_id: str, rc_transaction_id: str) -> None:
+    """Write down that the app says this pack was bought. Adds no credits."""
+    _db().table("credit_pack_reports").upsert(
+        {
+            "user_id": user_id,
+            "product_id": product_id,
+            "rc_transaction_id": rc_transaction_id,
+            "reported_at": datetime.now(timezone.utc).isoformat(),
+        },
+        on_conflict="user_id,product_id",
+    ).execute()
+
+
+def unconfirmed_packs(user_id: str) -> set[str]:
+    """Products the app reported and the ledger does not show, so RevenueCat
+    has not listed them yet. "Waiting" is worked out from the two tables each
+    time instead of being stored, so it cannot get out of step with them.
+    """
+    since = datetime.now(timezone.utc) - ASK_AGAIN_FOR
+    reports = (
+        _db()
+        .table("credit_pack_reports")
+        .select("product_id, rc_transaction_id, reported_at")
+        .eq("user_id", user_id)
+        .gte("reported_at", since.isoformat())
+        .execute()
+    ).data or []
+    return {r["product_id"] for r in reports if not _is_in_ledger(user_id, r)}
+
+
+def _is_in_ledger(user_id: str, report: dict) -> bool:
+    query = (
+        _db()
+        .table("credit_pack_purchases")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("product_id", report["product_id"])
+    )
+    if report["rc_transaction_id"]:
+        query = query.eq("rc_transaction_id", report["rc_transaction_id"])
+    else:
+        reported_at = datetime.fromisoformat(report["reported_at"])
+        query = query.gte("purchased_at", (reported_at - REPORT_DELAY).isoformat())
+    return bool(query.limit(1).execute().data)
 
 
 def consume_credit(user_id: str, count: int = 1) -> bool:

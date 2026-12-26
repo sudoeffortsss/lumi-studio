@@ -509,6 +509,15 @@ class SubscriptionManager:
         except ValueError:
             return False
 
+    def look_for_credit_packs(self, user_id: str) -> None:
+        """Ask RevenueCat what this user bought and add the packs we do not
+        have. The only way credits are ever added."""
+        rc_key = settings.REVENUECAT_SECRET_KEY
+        if not rc_key:
+            print(f"[Credits Sync] user={user_id} missing REVENUECAT_SECRET_KEY")
+            return
+        self._reconcile_credits(user_id, rc_key)
+
     def _reconcile_credits(self, user_id: str, rc_key: str) -> None:
         """V1.0.1 PAYG: idempotently grant credit pack transactions
         RC has on record but our DB hasn't seen yet.
@@ -520,16 +529,16 @@ class SubscriptionManager:
         constraint on credit_pack_purchases.rc_transaction_id absorbs
         replays — first call grants, subsequent calls no-op.
 
-        Called from sync_with_revenuecat as a safety net for:
+        Also called from sync_with_revenuecat, which catches:
             (a) client crashing between Apple charge and the
                 /api/credits/purchase POST
             (b) webhook arriving before the client's POST (race)
             (c) restore-purchases on a new device (RC has tx, our
                 DB doesn't yet)
 
-        Best-effort: any failure is logged but not raised.
-        Subscription state sync (the primary purpose of the caller)
-        is independent of credit reconcile.
+        Best-effort: any failure is logged but not raised. A pack that
+        was not added stays out of the ledger, so the purchase stays
+        unconfirmed and the next look tries again.
         """
         from api.services import credit_manager
 

@@ -877,27 +877,21 @@ class EntitlementStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// V1.0.1 PAYG: orchestrate a credit pack purchase end-to-end.
+  /// Buy a credit pack, from Apple's sheet to credits in the account.
   ///
-  /// Flow:
-  ///   1. Hand the package to SubscriptionManager which calls
-  ///      `Purchases.purchasePackage` (Apple's IAP sheet).
-  ///   2. On Apple-side success, extract the latest non-subscription
-  ///      transaction id for that product.
-  ///   3. POST {product_id, rc_transaction_id} to /api/credits/purchase
-  ///      which triggers backend RC sync + idempotent grant.
-  ///   4. Refresh /api/entitlement to pick up the new credit_balance
-  ///      and reset can_buy_credits.
-  ///   5. Return an outcome the floating window can render.
+  ///   1. [SubscriptionManager.purchaseConsumable] shows Apple's sheet and
+  ///      returns the transaction id.
+  ///   2. POST /api/credits/purchase reports the purchase. The server asks
+  ///      RevenueCat, and answers `added` once the purchase is listed there
+  ///      or `pending` while it is not.
+  ///   3. `pending` is asked again a few times, then in the background.
   ///
-  /// Failure modes:
-  ///   - User cancels Apple sheet → [CreditPackPurchaseOutcomeKind.cancelled]
-  ///   - Apple charge fails → [CreditPackPurchaseOutcomeKind.failure]
-  ///     with the platform error message.
-  ///   - Apple charges but our backend POST fails → still treated as
-  ///     [CreditPackPurchaseOutcomeKind.success]; the RC webhook will
-  ///     reconcile within seconds. Better to confirm the purchase
-  ///     than alarm a paying user with a "purchase failed" toast.
+  /// Outcomes:
+  ///   - the user closes Apple's sheet: [CreditPackPurchaseOutcomeKind.cancelled]
+  ///   - Apple's charge fails: [CreditPackPurchaseOutcomeKind.failure]
+  ///   - Apple charged and the server has not confirmed it yet:
+  ///     [CreditPackPurchaseOutcomeKind.serverProcessing]. Never "failed",
+  ///     which would invite paying twice.
   Future<CreditPackPurchaseOutcome> purchaseCreditPack(Package package) async {
     final result = await _subscription.purchaseConsumable(package);
 
@@ -910,53 +904,46 @@ class EntitlementStore extends ChangeNotifier {
       );
     }
 
-    // Apple side succeeded. Notify backend with bounded retry to ride
-    // out RC's eventual-consistency window for consumable purchases
-    // (typically 0-30s between StoreKit callback and RC REST API
-    // surfacing the tx). The 2026-05-16 silent-grant-fail bug was
-    // partly caused by a single best-effort POST being swallowed.
-    Map<String, dynamic>? backendResp;
-    Object? lastErr;
+    // Apple took the money. RevenueCat usually lists the purchase at once
+    // and sometimes needs a few seconds, so ask a few times before giving up
+    // on showing the credits in this window.
+    Map<String, dynamic>? added;
+    Object? lastAnswer;
     const retryDelaysMs = [0, 800, 2000, 4000];
     for (final delayMs in retryDelaysMs) {
       if (delayMs > 0) {
         await Future.delayed(Duration(milliseconds: delayMs));
       }
       try {
-        backendResp = await _api.postJson(
+        final answer = await _api.postJson(
           '/api/credits/purchase',
           body: {
             'product_id': result.productId,
             'rc_transaction_id': result.transactionId,
           },
         );
-        debugPrint(
-          'EntitlementStore.purchaseCreditPack backend OK '
-          '(attempt after ${delayMs}ms): $backendResp',
-        );
-        break;
+        lastAnswer = answer;
+        if (answer['status'] == 'added') {
+          added = answer;
+          break;
+        }
       } catch (e) {
-        lastErr = e;
-        debugPrint(
-          'EntitlementStore.purchaseCreditPack backend POST failed '
-          '(attempt after ${delayMs}ms): $e',
-        );
+        lastAnswer = e;
       }
-    }
-
-    if (backendResp == null) {
-      // Every retry failed. Surface explicitly instead of fake-
-      // success — user already paid Apple, this is a transient
-      // server-side issue. Background-refresh anyway in case the
-      // server's webhook reconcile path catches up before the user
-      // checks Profile.
-      unawaited(refresh());
-      return CreditPackPurchaseOutcome._serverProcessing(
-        'credits POST failed after retries: $lastErr',
+      debugPrint(
+        'EntitlementStore.purchaseCreditPack not confirmed yet '
+        '(attempt after ${delayMs}ms): $lastAnswer',
       );
     }
 
-    // Backend POST returned authoritative new balance. Update local
+    if (added == null) {
+      unawaited(_waitForCredits());
+      return CreditPackPurchaseOutcome._serverProcessing(
+        'not confirmed after ${retryDelaysMs.length} tries: $lastAnswer',
+      );
+    }
+
+    // The answer carries the authoritative new balance. Update local
     // state IMMEDIATELY from the response so the dialog can pop fast
     // (don't block on /api/entitlement round-trip). Also flip
     // _canBuyCredits → false: user just bought, no longer needs the
@@ -968,7 +955,7 @@ class EntitlementStore extends ChangeNotifier {
     // here, adding 200-500ms of perceived wait between Apple's "thank
     // you" sheet and our dialog closing. Window now closes within ~50ms
     // of backend POST returning success.
-    final serverBalance = backendResp['credit_balance'] as int?;
+    final serverBalance = added['credit_balance'] as int?;
     if (serverBalance != null) {
       _creditBalance = serverBalance;
       _canBuyCredits = false;
@@ -980,6 +967,19 @@ class EntitlementStore extends ChangeNotifier {
       productId: result.productId,
       newBalance: serverBalance ?? _creditBalance,
     );
+  }
+
+  /// Keep reading for a minute after an unconfirmed purchase. The server asks
+  /// RevenueCat again on each of these reads, so the credits show up without
+  /// the user doing anything. After that, any later read picks them up.
+  Future<void> _waitForCredits() async {
+    final before = _creditBalance;
+    for (final seconds in const [0, 5, 10, 20, 25]) {
+      await Future<void>.delayed(Duration(seconds: seconds));
+      if (_disposed) return;
+      await refresh();
+      if (_creditBalance > before) return;
+    }
   }
 
   void _onSubscriptionChanged() {
@@ -1011,8 +1011,11 @@ class EntitlementStore extends ChangeNotifier {
     unawaited(syncSubscriptionAndRefresh());
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _subscription.removeListener(_onSubscriptionChanged);
     super.dispose();
   }
@@ -1115,10 +1118,10 @@ class CreditPackPurchaseOutcome {
         message,
       );
 
-  // Apple charged but our backend POST didn't confirm in time. NOT a
-  // failure — credits land via the webhook reconcile / next refresh. The
-  // [message] is a dev-only detail; the UI shows localized "processing"
-  // copy. See EntitlementStore.purchaseCreditPack.
+  // Apple charged and the server has not confirmed it yet. NOT a failure:
+  // the credits land on a later refresh. The [message] is a dev-only
+  // detail; the UI shows localized "processing" copy. See
+  // EntitlementStore.purchaseCreditPack.
   factory CreditPackPurchaseOutcome._serverProcessing(String message) =>
       CreditPackPurchaseOutcome._(
         CreditPackPurchaseOutcomeKind.serverProcessing,

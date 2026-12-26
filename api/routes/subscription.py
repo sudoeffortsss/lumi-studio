@@ -1,6 +1,6 @@
 """Subscription state, credits, and the RevenueCat webhook."""
 
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 
 from api.auth.security import UserPayload, get_current_user as verify_token
 from api.core.config import settings
@@ -42,49 +42,42 @@ def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
     Always 200; the `allowed` field tells the client whether a
     generate would currently succeed. Useful for pre-flight checks
     that don't burn a Gemini call.
+
+    While a reported credit pack is not confirmed, this asks RevenueCat
+    again first, so the credits show up without the app doing anything.
     """
+    try:
+        if credit_manager.unconfirmed_packs(user.id):
+            subscription_manager.look_for_credit_packs(user.id)
+    except Exception as e:
+        print(f"[Entitlement] credit pack check failed user={user.id}: {e}")
     return entitlement_manager.get_state(user.id)
 
 
 # ==================================================================
 # PAYG Credit Pack purchase (V1.0.1).
-# Idempotent end-to-end via the UNIQUE rc_transaction_id constraint
-# on credit_pack_purchases. Three converging write paths all hit the
-# same idempotent insert+increment:
-#   (a) Client POST here right after Purchases.purchasePackage
-#   (b) RC webhook → sync_with_revenuecat → _reconcile_credits
-#   (c) /api/subscription/sync (restore-purchases path) → same reconcile
 # ==================================================================
 @router.post("/api/credits/purchase", tags=["Subscription"])
 def purchase_credit_pack(
     payload: req_models.PurchaseCreditPackRequest,
+    response: Response,
     user: UserPayload = Depends(ensure_user_exists),
 ):
-    """Client-driven idempotent credit pack grant after a successful
-    Apple consumable IAP via RevenueCat.
+    """The app reports a credit pack it bought through RevenueCat.
 
-    Flow:
-      1. Client purchases via Purchases.purchasePackage()
-      2. Client receives transactionIdentifier
-      3. Client POSTs {product_id, rc_transaction_id} here
-      4. Server triggers sync_with_revenuecat which fetches RC's
-         non_subscriptions and idempotently grants each pack tx
-      5. If the balance did not grow by the size of the pack,
-         RevenueCat has not seen the purchase yet (0-30s lag), and
-         the server grants from the two posted fields.
-      6. Returns the balance. A grant that fails in the database is
-         logged and still answers success, with the old balance.
+      1. Write the report down first, so the purchase is remembered even
+         if this request dies halfway.
+      2. Ask RevenueCat, and add every pack it lists that we do not have.
+      3. Answer "added" if this one is now in the ledger. If not, answer
+         202 "pending", and every /api/entitlement read asks RevenueCat
+         again until it is.
 
-    Step 5 trusts the client. The same transaction id never pays
-    twice, because credit_pack_purchases.rc_transaction_id is UNIQUE,
-    but an invented one is new every time, so a signed-in user could
-    give themselves a pack. It was a trade: a paid pack that never
-    arrives is worse. Closing it means looking that one transaction
-    up at RevenueCat first. See docs/findings.md F12.
+    The posted transaction id is only used to recognize the purchase. It
+    never adds credits, so an invented one stays pending and pays
+    nothing. It used to pay: see docs/findings.md F12.
 
-    Switched 2026-05-16 from verify_token to ensure_user_exists so
-    first-purchase-before-first-generate users get their users row
-    auto-created (the FK on credit_pack_purchases.user_id requires it).
+    ensure_user_exists, not verify_token: somebody can buy before their
+    first look, and the ledger needs a users row to point at.
     """
     if not credit_manager.is_credit_pack_product(payload.product_id):
         raise HTTPException(
@@ -92,83 +85,23 @@ def purchase_credit_pack(
             detail=f"Unknown credit pack product_id: {payload.product_id}",
         )
 
-    # CREDIT_PACK_PRODUCTS is dict[str, int] after the 2026-05-16 cleanup
-    # (was dict[str, dict] when expires_days lived in there). Direct
-    # lookup returns the credit count.
-    expected_credits = credit_manager.CREDIT_PACK_PRODUCTS.get(
-        payload.product_id, 0
+    credit_manager.report_purchase(
+        user.id, payload.product_id, payload.rc_transaction_id
     )
+    subscription_manager.look_for_credit_packs(user.id)
+    pending = payload.product_id in credit_manager.unconfirmed_packs(user.id)
+    if pending:
+        response.status_code = status.HTTP_202_ACCEPTED
 
-    # Snapshot the balance BEFORE sync so we can verify the reconcile
-    # actually granted the expected delta. If balance grew by
-    # expected_credits, the primary anti-spoof path worked. If it
-    # didn't grow (or grew less), fall back to a direct grant.
-    before_balance = credit_manager.get_balance(user.id)
-
-    sync_result = subscription_manager.sync_with_revenuecat(user.id)
-    if not sync_result.get("success"):
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "reason": "rc_sync_failed",
-                "message": sync_result.get("message") or "RC sync failed",
-            },
-        )
-
-    after_sync_balance = credit_manager.get_balance(user.id)
-    delta = after_sync_balance - before_balance
-
-    if delta < expected_credits:
-        # Reconcile didn't grant the expected delta. Most common cause:
-        # RC's REST API hasn't yet observed the consumable purchase
-        # (eventual consistency window, typically 0-30s after StoreKit
-        # callback). Direct grant from the client-supplied tx id to
-        # close the window. The grant_user_credits Postgres function
-        # is idempotent (UNIQUE on rc_transaction_id), so if the
-        # webhook later fires for the same tx, it's a no-op.
-        print(
-            f"[Credits Purchase] reconcile delta={delta} < "
-            f"expected={expected_credits} for user={user.id} "
-            f"tx={payload.rc_transaction_id} — falling back to direct "
-            f"grant from client payload"
-        )
-        try:
-            after_direct_balance = credit_manager.grant_credits(
-                user_id=user.id,
-                product_id=payload.product_id,
-                rc_transaction_id=payload.rc_transaction_id,
-            )
-            after_sync_balance = after_direct_balance
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        except Exception as e:
-            # Surface grant failure to client. Better to show "purchase
-            # is processing, try refreshing in a moment" than fake-
-            # success that leaves user thinking credits aren't applied.
-            print(
-                f"[Credits Purchase] direct grant FAILED user={user.id} "
-                f"tx={payload.rc_transaction_id}: {type(e).__name__}: {e}"
-            )
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "reason": "grant_failed",
-                    "message": (
-                        "Purchase was processed by Apple but our "
-                        "server couldn't verify it yet. Credits will "
-                        "appear automatically within 1 minute."
-                    ),
-                },
-            )
-
+    balance = credit_manager.get_balance(user.id)
+    outcome = "pending" if pending else "added"
     print(
         f"[Credits Purchase] user={user.id} product={payload.product_id} "
-        f"tx={payload.rc_transaction_id} before={before_balance} "
-        f"after={after_sync_balance} delta={after_sync_balance - before_balance}"
+        f"tx={payload.rc_transaction_id} {outcome} balance={balance}"
     )
     return {
-        "success": True,
-        "credit_balance": after_sync_balance,
+        "status": outcome,
+        "credit_balance": balance,
         "product_id": payload.product_id,
     }
 

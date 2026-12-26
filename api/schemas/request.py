@@ -114,13 +114,9 @@ class SaveQuizResultRequest(BaseModel):
 
 # --- 5. PAYG credit pack purchase (V1.0.1) ---
 class PurchaseCreditPackRequest(BaseModel):
-    """Client reports a finished Apple consumable purchase made through
-    RevenueCat. The server asks RevenueCat to sync, which grants every
-    pack it has on record.
-
-    If RevenueCat has not seen the purchase yet, the server grants from
-    these two fields instead, so they are trusted input. See
-    docs/findings.md F12.
+    """The app reports a finished Apple consumable purchase made through
+    RevenueCat. Neither field adds credits. They say which purchase to
+    look for in RevenueCat's answer.
     """
     product_id: str = Field(
         ...,
@@ -129,9 +125,9 @@ class PurchaseCreditPackRequest(BaseModel):
     )
     rc_transaction_id: str = Field(
         ...,
-        description="RevenueCat transaction identifier returned by "
-                    "Purchases.purchaseStoreProduct "
-                    "(StoreTransaction.transactionIdentifier).",
+        description="RevenueCat's own id for the purchase, from the SDK "
+                    "(StoreTransaction.transactionIdentifier). Empty when "
+                    "the SDK returned none.",
     )
 
 

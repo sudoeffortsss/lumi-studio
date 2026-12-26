@@ -254,9 +254,8 @@ class SubscriptionManager extends ChangeNotifier {
   ///
   /// Mirrors [purchase] but returns a [ConsumablePurchaseResult] with
   /// the latest non-subscription transaction id for the just-purchased
-  /// product. EntitlementStore.purchaseCreditPack uses this id to POST
-  /// to the backend's /api/credits/purchase, which grants the credit
-  /// balance idempotently.
+  /// product. EntitlementStore.purchaseCreditPack reports this id to the
+  /// backend's /api/credits/purchase, which looks for it at RevenueCat.
   ///
   /// Why not reuse [purchase]: the existing method checks for the
   /// `pro` entitlement on success, which a consumable purchase never
@@ -301,13 +300,11 @@ class SubscriptionManager extends ChangeNotifier {
       if (latestTxId == null) {
         debugPrint(
           '[Consumable Purchase] succeeded on Apple side but RC returned '
-          'no tx for product=$productId — webhook reconcile will recover',
+          'no tx for product=$productId — reporting it without an id',
         );
-        // Treat as success with empty tx id; backend reconcile via
-        // webhook will eventually pick it up. Pass empty string as
-        // tx id so the POST still goes through (server doesn't strictly
-        // need it; reconcile drives the actual grant).
-        return ConsumablePurchaseResult._success(
+        // Apple charged, so this is a success. With no id the server
+        // matches the purchase by product and time instead.
+        return ConsumablePurchaseResult.success(
           productId: productId,
           transactionId: '',
         );
@@ -317,7 +314,7 @@ class SubscriptionManager extends ChangeNotifier {
         '[Consumable Purchase] success · product=$productId · '
         'tx=$latestTxId',
       );
-      return ConsumablePurchaseResult._success(
+      return ConsumablePurchaseResult.success(
         productId: productId,
         transactionId: latestTxId,
       );
@@ -538,7 +535,7 @@ class ConsumablePurchaseResult {
     this.errorMessage,
   );
 
-  const ConsumablePurchaseResult._success({
+  const ConsumablePurchaseResult.success({
     required String productId,
     required String transactionId,
   }) : this._(

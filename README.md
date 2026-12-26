@@ -13,7 +13,8 @@ make demo                     # the same demo on your machine, at http://localho
 
 ## The hard parts
 
-- **A retry must not charge twice.** Every "generate" request carries an id, and sending the same id again returns the look already made. The same purchase never adds credits twice. Two gaps are still open: two copies that overlap in time both run, and trying again after a timeout counts as a new request. Code: [`generate.py`](api/routes/generate.py), [`credit_manager.py`](api/services/credit_manager.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
+- **A retry must not charge twice.** Every "generate" request carries an id, and sending the same id again returns the look already made. Two gaps are still open: two copies that overlap in time both run, and trying again after a timeout counts as a new request. Code: [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
+- **The app's word is not enough to hand out credits.** It reports a purchase, and credits are added only when RevenueCat lists it, once for each purchase. The database refuses everyone but the backend. Both were gaps while the app was live, closed before this code was published. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
 - **Four systems each remember whether you subscribed:** Apple, RevenueCat, the backend, and the app. The bad case is the backend saying "pay" while the app still says "subscribed". The app then drops its copy, and both sides ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
 - **Photos flashed white for six weeks.** The code kept one copy of a photo in memory and drew a different one. It took 11 attempts to see it, and the profile photo still has the bug. Code: [`pinned_image.dart`](app/lib/app/ui/pinned_image.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
 
@@ -44,7 +45,7 @@ That last number is the problem the app did not solve. The survey that found it 
 | --- | --- |
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
 | [`api/`](api/) | The FastAPI backend that ran on Cloud Run: 28 endpoints, one file per area in `routes/`. |
-| [`supabase/`](supabase/) | The Postgres schema, as 27 migrations. |
+| [`supabase/`](supabase/) | The Postgres schema, as 28 migrations. |
 | [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 
@@ -52,7 +53,7 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 20 Dart tests, and 15 API tests. CI runs the same steps on every push. The API tests cover repeated generate requests, the subscription sync, and account deletion. Credit purchases and most other backend code have no tests.
+`make check` runs 7 repository checks, the Flutter analyzer, 22 Dart tests, and 22 API tests. CI runs the same steps on every push. The API tests cover repeated generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
 To run the backend you need your own Supabase, Gemini, and RevenueCat accounts, and two private storage buckets, `user_uploads` and `generations`. [`api/.env.example`](api/.env.example) lists the keys. The repository includes one look's prompt as a sample, not all of them.
 

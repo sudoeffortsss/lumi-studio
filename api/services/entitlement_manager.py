@@ -312,11 +312,10 @@ def can_generate(user_id: str) -> EntitlementCheck:
     #     credits from a prior purchase. Critical edge case (caught
     #     2026-05-15): Weekly user buys 50-pack on the last
     #     day → subscription expires next day → those 50 credits MUST
-    #     stay usable until consumed or per-pack 365-day expiry hits
-    #     (V1.2 sweeper). Credits were bought outright with real money;
-    #     they don't evaporate when subscription does. Mirror principle
-    #     to "you keep your iCloud photos after you stop paying" rather
-    #     than "lose everything on cancellation".
+    #     stay usable until consumed. Credits were bought outright with
+    #     real money; they don't evaporate when subscription does.
+    #     Mirror principle to "you keep your iCloud photos after you
+    #     stop paying" rather than "lose everything on cancellation".
     #
     #     reason='credit_only' (2026-05-23): distinct from 'subscribed'
     #     so the client can light `allowed=true` without flipping the

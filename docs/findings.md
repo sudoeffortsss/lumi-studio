@@ -64,13 +64,18 @@ Granting 50 credits worked, with or without signing in. So did setting the balan
 service role and drops the policy. In the same local run none of those calls changes anything any
 more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again.
 
-**What is still open.** `/api/credits/purchase` trusts the app when RevenueCat has not seen a
-purchase yet (`api/routes/subscription.py:121`). The same transaction id never pays twice, but an
-invented one is new every time, so a signed-in user could still give themselves a pack that way.
-Closing it means looking that one transaction up at RevenueCat before granting.
+**The second way in.** `/api/credits/purchase` took the app's word when RevenueCat had not listed a
+purchase yet. The same transaction id never paid twice, but an invented one was new every time, so
+a signed-in user could give themselves a pack that way too. An honest purchase could go wrong as
+well: if RevenueCat's SDK returned no id, the app sent an empty one, and a pack of 20 would have
+become 40, once for the empty id and once for the real one. The endpoint now only writes the report
+down (`20261225000002_credit_pack_reports.sql`). Credits are added when RevenueCat lists the
+purchase, and until then every entitlement read asks again. `api/tests/test_credit_purchase.py`
+covers an invented id, a missing one, and a purchase that shows up late.
 
 **Lesson.** The migration's own comment said the caller was responsible for checking the user id.
-The backend was never the only caller, so the function has to refuse for itself.
+The backend was never the only caller, so the function has to refuse for itself. And what the app
+says about money is a report to check, not a fact to act on.
 
 ---
 

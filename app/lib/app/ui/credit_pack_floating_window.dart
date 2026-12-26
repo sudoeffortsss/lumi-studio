@@ -609,7 +609,7 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
           // Apple charged but our backend hasn't confirmed yet — NOT a
           // failure. Close the dialog and reassure via a primary capsule
           // (error-red inline copy or the word "failed" would invite a
-          // double purchase). Credits land via webhook reconcile / refresh.
+          // double purchase). The store keeps refreshing until they land.
           // Popping with the outcome is safe: the only kind== caller
           // (TryOnSelfieScreen) treats non-success as a silent return, so
           // it won't push the viewfinder on an unconfirmed credit.
