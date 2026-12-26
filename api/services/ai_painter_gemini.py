@@ -106,7 +106,7 @@ class AIPainter:
             if len(user_image_bytes) > MAX_IMAGE_BYTES:
                 raise ValueError(f"selfie is {len(user_image_bytes) / 1024 / 1024:.1f}MB, over the 10MB limit")
 
-            # Dimensions are logged because a wrong aspect ratio is easier to
+            # Logged, because a wrong aspect ratio is easiest to spot here.
             try:
                 orig_img = Image.open(BytesIO(user_image_bytes))
                 print(f"[Gemini] input {orig_img.size}, mode={orig_img.mode}")
@@ -145,7 +145,7 @@ class AIPainter:
                 traceback.print_exc()
                 raise ValueError("generation failed, please try again")
 
-            # Log the output dimensions too: a wrong aspect ratio is easier to spot
+            # The output's too.
             try:
                 result_img = Image.open(BytesIO(ai_result_bytes))
                 print(f"[Gemini] output {result_img.size}, format={result_img.format}")

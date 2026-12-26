@@ -33,13 +33,11 @@ py's `ClientOptions` doesn't expose `http2`, and both postgrest and
 storage3 construct their own internal httpx.Clients, so we patch
 `httpx.Client.__init__` at module load to coerce `http2=False`. This
 runs ONCE before the supabase clients are created below, and stays in
-effect for the process lifetime. It's confined: our backend uses httpx
-ONLY via supabase-py (the `requests` package is a separate library,
-unaffected).
+effect for the process lifetime. The Gemini client uses httpx too, and
+works the same over HTTP/1.1.
 
 HTTP/1.1 trades multiplexing for isolation: each request gets its own
-connection from the pool; one stale connection failure affects only
-that one request, and httpx auto-retries connection-level failures.
+connection from the pool, so one stale connection fails one request.
 '''
 import httpx
 

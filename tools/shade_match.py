@@ -13,13 +13,9 @@ Rule-of-thumb thresholds:
 We default to threshold 8: above that we surface "no good match"
 upstream so the UI hides the brand/shade row rather than mislead.
 
-Why ΔE 2000 (not simple Lab Euclidean / ΔE 76): blue–purple distances
-under ΔE 76 over-report (humans actually perceive those colors as
-closer than the math says). For lip shades (red–pink–burgundy axis)
-the difference matters — ΔE 76 would let "Soft Pink" win over
-"Burgundy Wine" when matching a #5B0F1A target, because the
-mathematical distance happens to be similar despite the obvious
-perceptual gulf.
+Why ΔE 2000 and not the plain distance in Lab (ΔE 76): the plain distance
+overstates differences between saturated colors, and most of a lip palette
+is saturated reds.
 
 Pure-numpy implementation — no scikit-image dependency.
 """
@@ -183,8 +179,7 @@ def find_closest_shades(
 
     `candidates` is a list of (product_row, shades) pairs, where:
       - product_row is a Supabase `products` row dict (brand/name/etc.)
-      - shades     is the [Shade] list returned by
-                   the product catalogue
+      - shades     is the list of [Shade] of that product
 
     Returns up to `top_n` Match instances sorted by score ascending
     (best first). Empty list if no candidate has a usable swatch_hex.

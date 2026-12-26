@@ -15,10 +15,10 @@ is not a claim that the behavior is right. It exists so that changing the rule
 to fail-closed, which is the intended direction, registers here as a failure
 and is made deliberately rather than arriving silently.
 
-Why pin it now rather than just fix it: this is the live payments path on a
-shipped app, and switching to fail-closed would lock out any real user who is
-currently getting access through this fallback. That is a product decision with
-a blast radius, not a refactor. The test makes the decision safe to take later.
+Why it was pinned and not fixed: the app was live then, and switching to
+fail-closed would have locked out any real user who got access through this
+fallback. That is a product decision with a blast radius, not a refactor. The
+test makes the decision safe to take later.
 """
 
 import json

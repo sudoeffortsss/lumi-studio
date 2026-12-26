@@ -87,7 +87,7 @@ def update_display_name(
 
 
 # ==================================================================
-# Creator handle..
+# Creator handle.
 # ==================================================================
 def _norm_handle(value: Optional[str]) -> Optional[str]:
     """Normalize a self-reported social handle: trim whitespace, drop a
