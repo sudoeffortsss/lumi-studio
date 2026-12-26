@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/api_client.dart';
 import '../models/user_profile.dart';
+import '../ui/user_photo.dart';
 import 'generations_store.dart';
 
 /// The user's self-reported creator identity: the platform they create
@@ -275,7 +275,7 @@ class ProfileStore extends ChangeNotifier {
       debugPrint('deleteAccount: generation cache clear failed: $e');
     }
     try {
-      await DefaultCacheManager().emptyCache();
+      await Photo.forgetAll();
     } catch (e) {
       debugPrint('deleteAccount: image cache clear failed: $e');
     }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' as io;
 
 import 'package:beauty_persona/app/ui/pinned_image.dart';
 import 'package:beauty_persona/app/ui/user_photo.dart';
@@ -6,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -142,5 +144,21 @@ void main() {
     photos.onPhone.clear();
     expect(await const Photo('$_path?token=new').read(photos), _png);
     expect(photos.asked, hasLength(1));
+  });
+
+  test('forgetting all photos takes the files off the phone', () async {
+    final phone = io.Directory.systemTemp.createTempSync('phone');
+    addTearDown(() => phone.deleteSync(recursive: true));
+    final photo = io.File('${phone.path}/libCachedImageData/look.png')
+      ..createSync(recursive: true);
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => phone.path,
+        );
+    // The library's own list of them is in a database, which a test has not.
+    await Photo.forgetAll().catchError((_) {});
+    expect(photo.existsSync(), isFalse);
   });
 }

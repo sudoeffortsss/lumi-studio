@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// One photo of the user, at one size.
 ///
@@ -41,6 +43,19 @@ class Photo {
     final onPhone = await cache.getFileFromCache(key);
     final file = onPhone?.file ?? await cache.getSingleFile(url, key: key);
     return file.readAsBytes();
+  }
+
+  /// Takes every photo off the phone. emptyCache() only forgets them and leaves
+  /// the files, because the library looks for those in the wrong folder
+  /// (flutter_cache_manager 3.4.1). It makes the folder again when it needs it.
+  static Future<void> forgetAll() async {
+    try {
+      await DefaultCacheManager().emptyCache();
+    } finally {
+      final caches = await getTemporaryDirectory();
+      final photos = Directory('${caches.path}/${DefaultCacheManager.key}');
+      if (await photos.exists()) await photos.delete(recursive: true);
+    }
   }
 
   @override
