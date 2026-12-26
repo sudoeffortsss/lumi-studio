@@ -1,5 +1,5 @@
 # api/schemas/request.py
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 # --- 1. Generate (core) ---
@@ -109,7 +109,9 @@ class SaveQuizResultRequest(BaseModel):
     presence: float = Field(..., ge=0.0, le=1.0)
     softness: float = Field(..., ge=0.0, le=1.0)
     refinement: float = Field(..., ge=0.0, le=1.0)
-    taken_at: str | None = Field(None, description="ISO-8601; server fills if absent")
+    taken_at: AwareDatetime | None = Field(
+        None, description="When it was taken, by the phone's clock. Absent means now"
+    )
 
 
 # --- 5. PAYG credit pack purchase (V1.0.1) ---
