@@ -168,10 +168,15 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
       onRefused: _entitlement.recordRefusal,
     );
 
-    // Connectivity drives the offline banner + flushes the quiz-result
-    // outbox the instant the network returns (not just at next boot).
+    // Connectivity drives the offline banner + makes up for what an app
+    // that was opened offline has missed, the instant the network returns.
     _connectivity = ConnectivityNotifier(
-      onReconnect: () => unawaited(_results.flushPending()),
+      onReconnect: () {
+        unawaited(_results.flushPending());
+        unawaited(_profile.refresh());
+        unawaited(_generations.loadHistory());
+        unawaited(_entitlement.refresh());
+      },
     );
 
     _bootstrap = _boot();

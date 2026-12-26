@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,10 +14,10 @@ import 'generations_store.dart';
 /// [ProfileStore.loadCreatorHandle] / [ProfileStore.saveCreatorHandle].
 typedef CreatorHandle = ({String? platform, String? handle});
 
-/// Onboarding profile — fetched once at boot, mutated by the name +
-/// selfie screens, read by splash routing to decide onboarding vs
-/// main-flow. Server is the source of truth; the in-memory copy just
-/// mirrors it so UI reads are sync.
+/// Onboarding profile — fetched at boot, mutated by the name + selfie
+/// screens, read by splash routing to decide onboarding vs main-flow.
+/// Server is the source of truth. The phone keeps the last answer, so
+/// that a user who opens the app offline is not taken for a new one.
 class ProfileStore extends ChangeNotifier {
   ProfileStore({required ApiClient api}) : _api = api;
 
@@ -37,6 +39,9 @@ class ProfileStore extends ChangeNotifier {
   /// / [setCachedAvatarUrl].
   static const String _kCachedAvatarUrlKey = 'cached_avatar_signed_url';
   static const String _kCachedAvatarPathKey = 'cached_avatar_signed_path';
+
+  /// The last profile the server gave.
+  static const String _kProfileKey = 'profile_v1';
 
   final ApiClient _api;
   UserProfile _profile = UserProfile.empty();
@@ -158,14 +163,19 @@ class ProfileStore extends ChangeNotifier {
     // Both happen FIRST so callers see consistent state before any
     // /api/generate gating decision is made and before the Profile tab
     // can render with a null signedUrl (which would surface the mascot
-    // flash this method is meant to prevent). One prefs handle, two
-    // reads. The backend profile load below is independent — failures
-    // there don't affect either cached value.
+    // flash this method is meant to prevent). The backend profile load
+    // below is independent — failures there don't affect these values.
     try {
       final prefs = await SharedPreferences.getInstance();
       _aiConsentGiven = prefs.getBool(_kAIConsentKey) ?? false;
       _cachedAvatarSignedUrl = prefs.getString(_kCachedAvatarUrlKey);
       _cachedAvatarPath = prefs.getString(_kCachedAvatarPathKey);
+      final known = prefs.getString(_kProfileKey);
+      if (known != null) {
+        _profile = UserProfile.fromJson(
+          jsonDecode(known) as Map<String, dynamic>,
+        );
+      }
     } catch (e) {
       debugPrint('profile prefs read failed: $e — '
           'treating as not-yet-consented, no cached avatar URL');
@@ -174,16 +184,28 @@ class ProfileStore extends ChangeNotifier {
       _cachedAvatarPath = null;
     }
 
+    await refresh();
+    _loaded = true;
+    notifyListeners();
+  }
+
+  /// Ask the server. Without an answer, what the phone knows stays.
+  Future<void> refresh() async {
     try {
-      final body = await _api.getJson('/api/profile');
-      _profile = UserProfile.fromJson(body);
-      _loaded = true;
-      notifyListeners();
+      await _adopt(await _api.getJson('/api/profile'));
     } catch (e) {
-      debugPrint('profile GET failed: $e — treating as fresh user');
-      _profile = UserProfile.empty();
-      _loaded = true;
-      notifyListeners();
+      debugPrint('profile GET failed: $e — keeping the last one');
+    }
+  }
+
+  Future<void> _adopt(Map<String, dynamic> body) async {
+    _profile = UserProfile.fromJson(body);
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kProfileKey, jsonEncode(body));
+    } catch (e) {
+      debugPrint('profile SharedPreferences write failed: $e');
     }
   }
 
@@ -203,8 +225,9 @@ class ProfileStore extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_kAIConsentKey);
+      await prefs.remove(_kProfileKey);
     } catch (e) {
-      debugPrint('ai_consent SharedPreferences clear failed: $e');
+      debugPrint('resetLocal SharedPreferences clear failed: $e');
     }
   }
 
@@ -283,9 +306,7 @@ class ProfileStore extends ChangeNotifier {
     }
     if (body.isEmpty) return;
 
-    final resp = await _api.postJson('/api/profile', body: body);
-    _profile = UserProfile.fromJson(resp);
-    notifyListeners();
+    await _adopt(await _api.postJson('/api/profile', body: body));
   }
 }
 

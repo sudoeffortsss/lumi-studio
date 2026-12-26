@@ -87,16 +87,51 @@ class _Phone extends LocalStorage {
 
 GoTrueClient get _auth => Supabase.instance.client.auth;
 
-Future<void> _close() async {
+Future<void> _close(WidgetTester tester) async {
   _auth.stopAutoRefresh();
+  await tester.pump(const Duration(minutes: 2)); // for its last tries
   await Supabase.instance.dispose();
 }
 
-/// The library pauses between its tries. This lets the pauses pass at once.
+void _test(String what, Future<void> Function(WidgetTester) body) =>
+    testWidgets(what, (tester) async {
+      try {
+        await body(tester);
+      } finally {
+        await _close(tester);
+      }
+    });
+
+/// Asks the backend for something and gives the status. Like the real one, it
+/// takes a token until it runs out.
+Future<int> _call() => http.runWithClient(
+      () async {
+        try {
+          await ApiClient(baseUrl: 'https://api.test').getJson('/api/looks');
+          return 200;
+        } on ApiException catch (e) {
+          return e.statusCode;
+        }
+      },
+      () => MockClient((request) async {
+        final token = request.headers['Authorization']?.split('.')[1];
+        if (token == null) return _json(401, {});
+        final claims = utf8.decode(base64Url.decode(base64Url.normalize(token)));
+        final end = (jsonDecode(claims) as Map)['exp'] as int;
+        final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        return _json(end > now ? 200 : 401, {});
+      }),
+    );
+
+/// The app pauses between its tries, and so does the library. This lets the
+/// pauses pass at once, and counts them.
+int _paused = 0;
+
 Future<T> _skipPauses<T>(WidgetTester tester, Future<T> work) async {
   var done = false;
   work.then((_) {}, onError: (_) {}).whenComplete(() => done = true);
-  for (var second = 0; !done && second < 120; second++) {
+  await tester.pump();
+  for (_paused = 0; !done && _paused < 120; _paused++) {
     await tester.pump(const Duration(seconds: 1));
   }
   return work;
@@ -105,51 +140,49 @@ Future<T> _skipPauses<T>(WidgetTester tester, Future<T> work) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('opened offline and later online, it is still the same user',
+  _test('opened offline and later online, it is still the same user',
       (tester) async {
     final phone = _Phone();
     expect(await _skipPauses(tester, phone.open(_noConnection)), 'me');
-    expect(_auth.currentSession!.isExpired, isTrue);
-    await _close();
+    expect(_paused, 0, reason: 'the app opens at once');
+    await _close(tester);
 
     expect(await _skipPauses(tester, phone.open(_authServer())), 'me');
-    expect(_auth.currentSession!.isExpired, isFalse);
-    await _close();
+    expect(await _skipPauses(tester, _call()), 200);
+    expect(_auth.currentUser!.id, 'me');
   });
 
-  testWidgets('a new user only when the server refuses the old one',
-      (tester) async {
-    final gone = _json(400, {'code': 'refresh_token_not_found', 'msg': 'gone'});
-    final user = await _skipPauses(
-      tester,
-      _Phone().open(_authServer(refresh: gone)),
-    );
-    expect(user, 'somebody-new');
-    await _close();
+  _test('a new user only when the server refuses the old one', (tester) async {
+    final gone = _json(400, {'error_code': 'refresh_token_not_found', 'msg': ''});
+    await _skipPauses(tester, _Phone().open(_authServer(refresh: gone)));
+    expect(await _skipPauses(tester, _call()), 200);
+    expect(_auth.currentUser!.id, 'somebody-new');
   });
 
-  testWidgets('a 401 while the auth server has an error keeps the user',
-      (tester) async {
-    http.Response? refresh;
-    await _skipPauses(
-      tester,
-      _Phone().open((request) => _authServer(refresh: refresh)(request)),
-    );
-    refresh = _json(503, {'msg': 'try later'});
-    int? status;
-    try {
+  for (final (what, answer) in [
+    ('an error', _json(503, {'msg': 'try later'})),
+    ('too many requests', _json(429, {'msg': 'slow down'})),
+    ('something nobody can read', http.Response('<html>', 400)),
+  ]) {
+    _test('$what from the auth server keeps the user', (tester) async {
+      http.Response? refresh;
       await _skipPauses(
         tester,
+        _Phone().open((request) => _authServer(refresh: refresh)(request)),
+      );
+      // The backend says no to a token that is still good.
+      refresh = answer;
+      final status = await _skipPauses(
+        tester,
         http.runWithClient(
-          () => ApiClient(baseUrl: 'https://api.test').getJson('/api/looks'),
-          () => MockClient((_) async => _json(401, {'detail': 'no'})),
+          () => ApiClient(baseUrl: 'https://api.test')
+              .getJson('/api/looks')
+              .then((_) => 200, onError: (e) => (e as ApiException).statusCode),
+          () => MockClient((_) async => _json(401, {})),
         ),
       );
-    } on ApiException catch (e) {
-      status = e.statusCode;
-    }
-    expect(status, 401);
-    expect(_auth.currentUser!.id, 'me');
-    await _close();
-  });
+      expect(status, 401);
+      expect(_auth.currentUser?.id, 'me');
+    });
+  }
 }
