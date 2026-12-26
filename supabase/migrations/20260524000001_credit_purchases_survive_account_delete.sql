@@ -4,15 +4,15 @@
 -- Background: credit_pack_purchases.rc_transaction_id is UNIQUE, and
 -- that constraint is the idempotency guard. grant_user_credits()
 -- inserts ON CONFLICT (rc_transaction_id) DO NOTHING — so a
--- RevenueCat consumable webhook replay (or a double-POST to
--- /api/credits/purchase) that carries an already-seen transaction id
--- hits the conflict and grants nothing.
+-- replayed purchase (a double-POST to /api/credits/purchase, or a second
+-- sync) that carries an already-seen transaction id hits the conflict
+-- and grants nothing.
 --
 -- The exploit this prevents: if DELETE /api/account cascade-deleted
 -- those rows, a later replay of the same rc_transaction_id would find
 -- no conflicting row, the INSERT would succeed, and grant_user_credits
 -- would re-grant the full original pack. "Delete account, replay the
--- webhook, get free credits" — repeatable.
+-- purchase, get free credits", repeatably.
 --
 -- Fix: keep the ledger rows after the user is gone, anonymized.
 --   - user_id becomes nullable

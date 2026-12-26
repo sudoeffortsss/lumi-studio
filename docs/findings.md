@@ -1,14 +1,14 @@
-# FINDINGS
+# Findings
 
 Things this repository assumed, tested, and had to change. Newest first.
 
 Every entry follows the same shape: what was believed, what was found, what changed.
-Everything here was observed. Nothing here was reasoned into existence.
+Each cites the code or the commits it comes from.
 
 **F1 through F8** come out of building the product between April and July 2026,
 reconstructed from commit history, code comments and the fix attempts recorded against
 each defect. **F9 through F11** come from rebuilding this repository's checks on
-2026-09-15.
+2026-09-15. **F12** comes from reading it all again before publishing it.
 
 Two worth reading if you read only two:
 
@@ -28,17 +28,17 @@ against the defect, not elapsed effort.
 | | Finding | When | Cost |
 | --- | --- | --- | --- |
 | [**F12**](#f12--the-apps-own-key-could-hand-out-credits) | The app's own key could hand out credits | 2026-12-25 | live May to September |
-| [**F11**](#f11--the-throttle-was-renamed-and-three-comments-kept-pointing-at-the-old-name) | The throttle was renamed and three comments kept the old name | 2026-09-15 | 4 months unread |
+| [**F11**](#f11--the-throttle-was-replaced-and-two-comments-kept-pointing-at-the-old-name) | The throttle was replaced and two comments kept the old name | 2026-09-15 | 4 months unread |
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
 | [**F9**](#f9--the-suite-had-been-red-for-114-days-and-nothing-reported-it) | The suite had been red for 114 days | 2026-09-15 | 114 days unseen |
 | [**F8**](#f8--the-framework-picked-its-behavior-by-reference-identity-and-half-an-override-turned-it-off-silently) | Reference identity, and half an override turned it off silently | 06-06 → 07-09 | 8 attempts · 3 recurrences · 5 weeks |
-| [**F7**](#f7--client-side-debounce-is-not-idempotency) | Client-side debounce is not idempotency | 06-18 | 4 attempts |
+| [**F7**](#f7--client-side-debounce-is-not-idempotency) | Client-side debounce is not idempotency | 06-18 | two gaps still open |
 | [**F6**](#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted) | ★ The pin protected a different key than the one painted | 04-29 → 06-09 | **11 attempts · 5 recurrences · 6 weeks** |
 | [**F5**](#f5--the-platform-text-engine-does-not-infer-the-weight-axis-and-the-simulator-hides-it) | CoreText does not infer the weight axis, and the simulator hides it | 04-25 → 05-25 | 8 attempts · 2 recurrences |
-| [**F4**](#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at) | An idempotency guard has to outlive the user row | 05-15 → 05-24 | 2 attempts |
+| [**F4**](#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at) | An idempotency guard has to outlive the user row | 05-24 | caught before it shipped |
 | [**F3**](#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing) | ★ Four independent breaks behind one screen | 05-12 → 05-14 | 8 attempts · 4 recurrences · 3 days |
-| [**F2**](#f2--the-migration-was-recorded-as-applied-and-its-alter-had-never-run) | Recorded as applied, and the ALTER had never run | 05-11 → 05-12 | 2 attempts · 1 recurrence |
-| [**F1**](#f1--a-dev-bypass-flag-shipped-to-production-and-returned-200-the-whole-time) | A dev bypass flag shipped to production, returning 200 | 04-25 → 04-27 | 3 attempts |
+| [**F2**](#f2--the-migration-was-recorded-as-applied-and-its-alter-had-never-run) | Recorded as applied, and the ALTER had never run | 05-11 | 2 attempts · 1 recurrence |
+| [**F1**](#f1--a-dev-bypass-flag-shipped-to-production-and-returned-200-the-whole-time) | A dev bypass flag shipped to production, returning 200 | 04-25 → 05-14 | 3 attempts |
 
 ---
 
@@ -65,7 +65,7 @@ service role and drops the policy. In the same local run none of those calls cha
 more, and the backend's own calls still work. The `grants` check fails if a later migration opens one again.
 
 **What is still open.** `/api/credits/purchase` trusts the app when RevenueCat has not seen a
-purchase yet (`api/routes/subscription.py:126`). The same transaction id never pays twice, but an
+purchase yet (`api/routes/subscription.py:121`). The same transaction id never pays twice, but an
 invented one is new every time, so a signed-in user could still give themselves a pack that way.
 Closing it means looking that one transaction up at RevenueCat before granting.
 
@@ -74,12 +74,12 @@ The backend was never the only caller, so the function has to refuse for itself.
 
 ---
 
-## F11 · The throttle was renamed, and three comments kept pointing at the old name
+## F11 · The throttle was replaced, and two comments kept pointing at the old name
 
 **2026-09-15** · verification layer · found by the first analyzer run that was allowed to fail the build
 
 **What was believed.** `EntitlementStore` throttles subscription syncs with a `_syncing`
-lock. Three comments in the file say so, including the one explaining why it is safe for
+lock. Two comments in the file say so, including the one explaining why it is safe for
 the RevenueCat listener to fire `syncSubscriptionAndRefresh()` on every CustomerInfo
 update.
 
@@ -102,8 +102,8 @@ immediately-resolved future and read stale state on the next line. The replaceme
 coalesces instead, so a second caller joins the in-flight future and actually waits.
 That upgrade is correctly documented where it happened.
 
-**So the mechanism was never missing. The attribution was wrong.** Two comments
-elsewhere in the file still credited `_syncing`, and the dead field kept those
+**So the mechanism was never missing. The attribution was wrong.** The two comments
+still credited `_syncing`, and the dead field kept those
 references looking live.
 
 **Why that is worse than a plain stale comment.** The next person to read
@@ -119,8 +119,8 @@ describe coalescing rather than locking. The comment at the definition of
 `syncSubscriptionAndRefresh`, which records the 2026-05-14 upgrade, was accurate and was
 left alone.
 
-**Why it surfaced today and not in May.** The warning had been in every `flutter analyze`
-run since the refactor. Nothing ever failed a build on it, because until today nothing
+**Why it surfaced in September and not in May.** The warning had been in every `flutter analyze`
+run since the refactor. Nothing ever failed a build on it, because until then nothing
 ran analyze as a gate (F9). It took making the analyzer able to say no for a four month
 old warning to be read.
 
@@ -138,10 +138,10 @@ and what it was called.
 own header says so. Because it sat in `test/`, `flutter test` compiled it, and its compile
 failure (F9) turned the whole suite red while the fifteen real test cases passed throughout.
 
-**What changed.** Moved to `tools/ui_preview/splash_preview.dart`, reachable through
+**What changed.** Moved in `277e363`, now `app/tool/splash_preview.dart`, reachable through
 `make preview`. It was not repaired into a passing test, because a file that asserts nothing
-should not get a vote on whether the build is green. After the move, a green `make check`
-means fifteen test cases and forty-three written assertions passed (77 executed, because two
+should not get a vote on whether the build is green. At the time, a green `make check` then
+meant fifteen test cases and forty-three written assertions passed (77 executed, because two
 of them sit inside loops), with nothing left in `test/` that
 cannot fail.
 
@@ -170,10 +170,10 @@ lib/app/screens/splash_screen.dart:36:9: Context:
 The file was last touched on 2026-05-06, eighteen days before the parameter was added. It
 stayed broken for **114 days**.
 
-**Why nobody saw it.** Nothing ran the suite unless someone chose to. `flutter test` was
-documented the whole time, so the command existed; what did not exist was
-anything that ran it without being asked. The only pipeline in the repository is a Cloud
-Build deploy that runs no tests. The check sat as files on disk and was never executed.
+**Why nobody saw it.** Nothing ran the suite unless someone chose to. The broken file's own
+header said to run `flutter test`, so the command was known; what did not exist was
+anything that ran it without being asked. The only pipeline in the repository then was a Cloud
+Build deploy that ran no tests. The check sat as files on disk and was never executed.
 
 **What changed.** The signature was fixed, the file was moved out of `test/` (F10), and
 `make check` now runs `flutter analyze` and `flutter test` as one gate.
@@ -209,10 +209,10 @@ Cupertino's secondary slide directly on MainShell patched the symptom without to
 route type (`837130e`). Making splash push a Cupertino subclass fixed one entry point while
 the go-home buttons still pushed Material (`225c419`).
 
-**What changed.** `0789768` funnels five of the seven MainShell pushes through a single
+**What changed.** `0789768` funnels six of the eight MainShell pushes through a single
 `ShellRoute` whose `delegatedTransition` is one distinct static reference, with the invariant
 written in the file next to it. `onboarding_selfie_screen.dart`'s two pushes were converted
-later the same day in `fcf13a6`, which `0789768`'s own commit body says it was deferring.
+in the next commit, `fcf13a6`, as `0789768`'s own message says they would be.
 
 **Lesson.** When a framework selects behavior by reference identity, every entry point has to
 push through one route class. Funnel it; do not patch each caller.
@@ -221,40 +221,45 @@ push through one route class. Funnel it; do not patch each caller.
 
 ## F7 · Client-side debounce is not idempotency
 
-**2026-06-18** · payments, generation path · 4 attempts
+**2026-06-18** · payments, generation path · four guards, one of them on the server
 
 **What was believed.** Disabling the CTA while a generation is running prevents a double
 charge.
 
 **What was found.** `POST /api/generate` had no server-side at-most-once guarantee. A network
 retry, a proxy replay, or a re-tap arriving from a different screen ran a fresh Gemini call
-and debited the entitlement bucket again. Three layers of client-side guard each caught a
-narrower case than the last and none of them closed it:
+and debited the entitlement bucket again. Every guard in the app catches a narrower case than
+it looks like it does:
 
-| Attempt | Guard | Why it was not enough |
+| | Guard | What gets past it |
 | --- | --- | --- |
-| 1 | Per-screen UI boolean | Cross-screen re-entry bypassed a screen-local flag |
-| 2 | Store-level `_isDuplicateInFlight` | Transport and proxy replays still reached the server twice |
-| 3 | Retry policy excluding POST | Prevents self-inflicted duplicates only |
-| 4 | **Server-side idempotency key** | **Holds for a replay that arrives after the first request finished** |
+| 1 | Per-screen UI boolean | Re-entry from another screen |
+| 2 | Store-level `_isDuplicateInFlight` | A copy resent by the transport or a proxy |
+| 3 | Retry policy that never resends a POST after a timeout or a 5xx | A POST resent after a dropped connection |
+| 4 | **Idempotency key, checked by the server** | **Two copies that overlap in time, and a new attempt after a timeout** |
 
-**What changed.** `aba6e96`, which carries the migration inside it: a nullable
+**What changed.** `aba6e96` added the last three together, with the migration inside it: a nullable
 `client_request_id` with a partial unique index on `(user_id, client_request_id)`. The handler
 dedups on it and returns the existing generation with a fresh signed URL and no charge.
 
-**What it does not cover, and this is the part worth saying out loud.** The key is stamped on
-the row *after* the generation returns, and the dedup read at `api/main.py:306` takes no lock.
-Two requests carrying the same key that overlap in time both find no row, both call Gemini and
-both debit; the second stamp then violates the unique index, and the bare `except Exception:
-pass` around it swallows that. So this is at-most-once for **sequential** replay and not for
-**concurrent** replay, the window is as long as a Gemini call, and it is open today.
-`api/tests/test_generate_idempotency.py` has two tests: one pins the sequential replay, and
-one pins a second uncomfortable half on purpose, that a request omitting the key skips the
-duplicate lookup altogether. Neither covers the concurrent window.
+**What it does not cover, and this is the part worth saying out loud.** Two gaps are open today.
 
-**The store-level guard was kept, not deleted.** Its comment still reads "the backend has no
-idempotency key", which was true when it was written in attempt 2. It stayed because it is
-now the first line rather than the only line.
+*Overlap.* The key is stamped on the row *after* the generation returns, and the dedup read at
+`api/routes/generate.py:96` takes no lock. Two requests carrying the same key that overlap in
+time both find no row, both call Gemini and both debit; the second stamp then violates the unique
+index, and the bare `except Exception: pass` around it swallows that. The window is as long as a
+Gemini call.
+
+*A new attempt after a timeout.* The app makes a new key for every attempt the user starts
+(`generations_store.dart:434`). If a request times out on the phone but finishes on the server,
+trying again sends a new key, and the user pays for both.
+
+`api/tests/test_generate_idempotency.py` pins the case that holds, a repeat that arrives after the
+first has finished, and one uncomfortable half on purpose, that a request without the key skips the
+lookup altogether. Neither gap has a test.
+
+**The store-level guard was kept, not deleted.** It is now the first line rather than the only
+line.
 
 **Note on scope.** This is the **generation debit** path. The purchase grant path is a
 separate mechanism with a separate key (F4), settled a month earlier. The two are not the
@@ -271,8 +276,7 @@ evicted, so it will not flash white when the user navigates back to it.
 
 **What was found.** The pin warmed the **full-size** cache entry while the widget painted a
 `memCacheWidth`-resized bitmap, which is a **different key**. The pin was real, the eviction
-was real, and they were about two different objects. From the record: *pinned the wrong
-(full-size) entry, undiscovered for six weeks.*
+was real, and they were about two different objects, for six weeks.
 
 Two further key mismatches sat underneath it. The signed-URL token was part of the cache key,
 so every token rotation invalidated the key on `loadHistory`. And full-bleed photos were
@@ -289,11 +293,11 @@ placeholder as an always-present base. The final key is stable by construction: 
 id, or the URL with the token stripped.
 
 **Where it still stands.** The Profile avatar is in the list above and only half of it was
-converted. It *paints* on the stripped key (`profile_screen.dart:1182`,
+converted. It *paints* on the stripped key (`profile_screen.dart:1093`,
 `cacheKey: signedUrl.split('?').first`) but it *pins* the full signed URL, token included
-(`profile_screen.dart:910`). Pin key and paint key therefore still disagree on that one
+(`profile_screen.dart:821`). Pin key and paint key therefore still disagree on that one
 surface, which is precisely the defect this finding is about.
-`grep -n '\.pin(' lib/app/screens/profile_screen.dart` finds it in one step, so it is named
+`grep -n '\.pin(' app/lib/app/screens/profile_screen.dart` finds it in one step, so it is named
 here rather than left to be found.
 
 **Lesson.** An image pin only protects the exact cache key that is painted. Thread the decode
@@ -322,15 +326,15 @@ month to settle.
 **Three architectures, in order.** `google_fonts` fetching at runtime, which hit an iOS
 cold-cache weight bug. Bundled variable fonts with no weight metadata, which rendered the
 default instance on device. Then `f359898`: abandon variable fonts entirely and ship **nine
-instanced static `.ttf` files**, each registered with an explicit `weight:` and `style:`.
+instanced static `.ttf` files**, each registered with an explicit `weight:`, and the three
+italics with `style: italic`.
 
 **What changed.** One static file per weight, so there is nothing left to interpolate. The
-helper still passes `FontVariation('wght', …)` (`tokens.dart:178`); against an instanced face
+helper still passes `FontVariation('wght', …)` (`tokens.dart:184`); against an instanced face
 that is a no-op, and it was never removed. `f359898` is the commit that both added that
 machinery and shipped the static files, which is why its subject line still reads "VF font wght
 fix" next to this finding's "abandon variable fonts entirely". The fix also had to be applied
-site by site as each one was spotted, and the record notes that no systemic guard was added
-afterward.
+site by site as each one was spotted, and no systemic guard was added afterward.
 
 **Lesson.** Stop fighting a platform text engine with workarounds. Remove the interpolation
 step instead of correcting for it.
@@ -339,23 +343,24 @@ step instead of correcting for it.
 
 ## F4 · An idempotency guard has to outlive the user row it points at
 
-**2026-05-15 to 2026-05-24** · payments, purchase path · 2 attempts
+**2026-05-24** · payments, purchase path · caught before it shipped
 
 **What was believed.** Account deletion and purchase deduplication are independent features.
 Deleting a user should cascade their rows away; that is what the cascade is for.
 
 **What was found.** The uniqueness constraint on `credit_pack_purchases.rc_transaction_id`
 **is** the idempotency guard for credit grants. `grant_user_credits()` inserts with
-`on conflict (rc_transaction_id) do nothing`, so a replayed RevenueCat webhook grants nothing.
-The Apple-mandated account-deletion path (Guideline 5.1.1(v)) cascade-deleted those rows. With
-the row gone, the same transaction id no longer conflicts, the insert succeeds, and the full
-pack is granted again. Delete account, replay the webhook, get free credits, repeatably.
+`on conflict (rc_transaction_id) do nothing`, so a replayed purchase grants nothing.
+Deleting an account, which Apple requires (Guideline 5.1.1(v)), would have cascade-deleted those
+rows. With the row gone, the same transaction id no longer conflicts, the insert succeeds, and
+the full pack is granted again. Delete the account, replay the purchase, get free credits,
+repeatably.
 
-Both halves were individually reasonable. The exploit only exists in their combination, which
-is why neither review caught it.
+Both halves were individually reasonable. The exploit only exists in their combination.
 
-**How it was found.** By reading the two code paths and following what each does to the same
-table, not from a production incident. No evidence exists that it was ever exploited.
+**How it was found.** While writing the deletion endpoint, by following what each path does to
+the same table. The endpoint and the fix are the same commit (`5ab1bee`), so the hole never
+shipped.
 
 **What changed.** Migration `20260524000001`: `user_id` becomes nullable and the foreign key
 switches from `ON DELETE CASCADE` to `ON DELETE SET NULL`, so the ledger row survives the user,
@@ -378,7 +383,7 @@ warns the user before they confirm.
 **What was believed.** A subscriber who has paid Apple is a subscriber. The sync from
 RevenueCat would reflect that.
 
-**What was found.** Paying users stayed locked out of the product they had just bought, and it
+**What was found.** In sandbox testing, an account that had just subscribed stayed locked out, and it
 was never one bug. Four independent breaks rendered as the identical screen: user pays, user
 still sees the paywall. Every fix fell through to the next one and looked like it had not
 worked.
@@ -391,7 +396,7 @@ had its own failure.
 **The two that are worth the retelling.** The entitlement identifier was hardcoded and drifted
 from a mutable dashboard string: `3e5b342` changed it from `pro` to `vip` to match the
 dashboard, and `804fdf7`, **the same day**, changed it back to `pro` because the dashboard had
-been renamed again. And the V2 response parser was written against a **guessed schema**: it read
+been renamed. And the V2 response parser was written against a **guessed schema**: it read
 field names that do not exist in RevenueCat's live response, so everything parsed as `None`
 while reporting success.
 
@@ -401,9 +406,8 @@ duration-bucket period inference. Then `b90b591` made the backend's cached reaso
 on divergence, invalidate the RevenueCat SDK cache and refetch both sides in parallel, instead of
 trusting whichever cache answered first.
 
-**Evidence.** Seventeen commits over three days, `1156086` through `b90b591`, sixteen of
-them on the subscription path, one of which (`804fdf7`)
-is a straight revert of the one before it.
+**Evidence.** Seventeen commits over three days, `1156086` through `b90b591`, fifteen of
+them on the subscription path, one of which (`804fdf7`) puts back what the one before it changed.
 
 **Lesson.** Never guess a third-party response schema and never hardcode a mutable dashboard
 string. Dump the raw payload from production and parse against what the API actually returns.
@@ -417,8 +421,8 @@ string. Dump the raw payload from production and parse against what the API actu
 **What was believed.** A row in `schema_migrations` means that migration ran.
 
 **What was found.** `users.free_credits` was still there after a migration that drops it had been
-recorded as applied. Nothing errored, and every fresh insert kept re-creating the column with the
-base schema's default of 3 (`20260423000001_base_schema.sql:19`).
+recorded as applied. Nothing errored, and every new row kept getting the base schema's
+default of 3 (`20260423000001_base_schema.sql:19`).
 
 **Why it happened.** One commit (`d9c666d`, 16:57) added two migration files carrying the same
 14-digit version: `20260511000002_add_template_application_steps.sql` and
@@ -468,14 +472,13 @@ better than usual, because no model was being called. There is no log line for "
 wrong thing successfully".
 
 **What changed, and what did not.** `6c613bb` closed the first window. The second was recorded
-as a manual pre-submission checklist item and **not enforced in code or deploy config**; that
-checkbox is still unchecked, and no box in that document is checked. The real default lives in
-`api/core/config.py:40` (`MOCK_AI: bool = False`), and `cloudbuild.yaml` still carries no value
+as a manual pre-submission check and **not enforced in code or deploy config**. The real default lives in
+`api/core/config.py:40` (`MOCK_AI: bool = False`), and `api/cloudbuild.yaml` still carries no value
 for it, on purpose.
 
 **Lesson, and the limit of the fix.** A wrong value that still returns 200 is invisible in logs,
 so it cannot be caught by watching for errors. The `deploy` gate in
-`tools/checks/repo_checks.py` greps `cloudbuild.yaml` for a truthy `MOCK_AI`, which catches the
+`tools/repo_checks.py` greps `api/cloudbuild.yaml` for a truthy `MOCK_AI`, which catches the
 April shape exactly and cannot catch the May one: the value it would have to read lives in the
 running Cloud Run service. **A repository check cannot verify state that is not in the
 repository.** Closing the May shape needs a deploy-time or startup-time assertion, and there
