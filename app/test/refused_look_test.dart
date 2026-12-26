@@ -1,18 +1,22 @@
 import 'dart:convert';
 
 import 'package:beauty_persona/app/data/api_client.dart';
+import 'package:beauty_persona/app/data/subscription_manager.dart';
 import 'package:beauty_persona/app/screens/full_look_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
 
-/// Refuses to make a look until the user has paid, or for ever.
+/// Refuses to make a look until the user has paid, or for ever. It hears of a
+/// purchase at once, unless [isLate].
 class _Server extends ApiClient {
-  _Server(this.reason, {this.neverConvinced = false}) : super(baseUrl: '');
+  _Server(this.reason, {this.neverConvinced = false, this.isLate = false})
+      : super(baseUrl: '');
 
   final String reason;
   final bool neverConvinced;
+  final bool isLate;
   final ids = <String>[];
   int credits = 0;
 
@@ -22,6 +26,7 @@ class _Server extends ApiClient {
   @override
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
     if (path == '/api/credits/purchase') {
+      if (isLate) return {'status': 'pending', 'credit_balance': credits};
       credits = 50;
       return {'status': 'added', 'credit_balance': credits};
     }
@@ -67,6 +72,47 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     });
   }
+
+  testWidgets('nothing is sold again while a paid pack is on its way',
+      (tester) async {
+    final server = _Server('trial_exhausted', isLate: true);
+    await openLook(tester, server);
+    await tester.tap(_buy);
+    await frames(tester, 160); // the window gives up after 15 seconds
+    expect(_buy, findsNothing);
+
+    await tester.tap(_failed);
+    await frames(tester);
+    expect(server.ids, hasLength(2));
+    expect(_buy, findsNothing, reason: 'a second pack would be paid twice');
+
+    server.credits = 50;
+    await frames(tester, 250);
+    await tester.tap(_failed);
+    await frames(tester);
+    expect(_failed, findsNothing);
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('credits that turn up after an error close the window',
+      (tester) async {
+    final server = _Server('trial_exhausted', isLate: true);
+    await openLook(
+      tester,
+      server,
+      Shop(apple: const PurchaseResult.failure('networkError')),
+    );
+    await tester.tap(_buy);
+    await frames(tester);
+    expect(_buy, findsNothing, reason: 'the button is busy, not for sale');
+    expect(find.byIcon(Icons.arrow_back_rounded), findsWidgets);
+
+    server.credits = 50;
+    await frames(tester, 60);
+    expect(server.ids, hasLength(2));
+    expect(_failed, findsNothing);
+    await tester.pump(const Duration(minutes: 1));
+  });
 
   testWidgets('closing the window leaves a way to try again', (tester) async {
     final server = _Server('trial_exhausted');

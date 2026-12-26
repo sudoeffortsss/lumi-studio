@@ -830,6 +830,12 @@ abstract class AppLocalizations {
   /// **'That didn\'t go through. If Apple did charge you, your credits will appear by themselves.'**
   String get creditPackPurchaseError;
 
+  /// Capsule when the user opens the credit packs while an earlier purchase is still being looked for. Nothing is sold meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Still looking for your last purchase. Give it a minute.'**
+  String get creditPackStillLooking;
+
   /// Shown when Apple confirmed the credit-pack charge but our backend hasn't recorded it yet (transient). Reassures the user it succeeded; credits land via the server reconcile. Must NOT say 'failed' — that would invite a double purchase.
   ///
   /// In en, this message translates to:

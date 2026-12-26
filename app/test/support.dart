@@ -33,9 +33,18 @@ Future<void> signInToDemo() async {
   await font.load();
 }
 
-/// A shop with one pack in it. Every purchase goes through.
+/// A shop with one pack in it. Every purchase goes through, unless [apple] says
+/// something else.
 class Shop extends SubscriptionManager {
-  Shop({this.isPro = false});
+  Shop({
+    this.isPro = false,
+    this.isOpen = true,
+    this.apple = const PurchaseResult.success(),
+  });
+
+  /// Without packs, the pages fall back to the subscriptions.
+  final bool isOpen;
+  final PurchaseResult apple;
 
   static const pack = Package(
     'credits_50',
@@ -52,11 +61,10 @@ class Shop extends SubscriptionManager {
 
   @override
   Offering? get creditPackOffering =>
-      const Offering('credit_packs', '', {}, [pack]);
+      isOpen ? const Offering('credit_packs', '', {}, [pack]) : null;
 
   @override
-  Future<PurchaseResult> purchaseConsumable(Package package) async =>
-      const PurchaseResult.success();
+  Future<PurchaseResult> purchaseConsumable(Package package) async => apple;
 }
 
 class _Online extends ChangeNotifier implements ConnectivityNotifier {

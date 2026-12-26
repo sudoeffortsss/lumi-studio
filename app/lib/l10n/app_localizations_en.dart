@@ -424,6 +424,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'That didn\'t go through. If Apple did charge you, your credits will appear by themselves.';
 
   @override
+  String get creditPackStillLooking =>
+      'Still looking for your last purchase. Give it a minute.';
+
+  @override
   String get creditPackServerProcessing =>
       'Purchase complete — your credits will appear in a moment.';
 

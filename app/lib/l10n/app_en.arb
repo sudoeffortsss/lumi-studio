@@ -644,6 +644,10 @@
     "description": "Shown inside the credit pack window when a purchase ended in an error. The error does not prove that nothing was paid, so it must not invite a second try right away."
   },
 
+  "creditPackStillLooking": "Still looking for your last purchase. Give it a minute.",
+  "@creditPackStillLooking": {
+    "description": "Capsule when the user opens the credit packs while an earlier purchase is still being looked for. Nothing is sold meanwhile."
+  },
   "creditPackServerProcessing": "Purchase complete — your credits will appear in a moment.",
   "@creditPackServerProcessing": {
     "description": "Shown when Apple confirmed the credit-pack charge but our backend hasn't recorded it yet (transient). Reassures the user it succeeded; credits land via the server reconcile. Must NOT say 'failed' — that would invite a double purchase."

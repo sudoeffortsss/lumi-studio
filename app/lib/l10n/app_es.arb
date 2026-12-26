@@ -142,6 +142,7 @@
   "creditPackPurchaseSuccess": "{count} créditos añadidos",
   "creditPackPurchaseSuccessGeneric": "Créditos añadidos",
   "creditPackPurchaseError": "No se completó. Si Apple te cobró, tus créditos aparecerán solos.",
+  "creditPackStillLooking": "Seguimos buscando tu última compra. Espera un minuto.",
   "creditPackServerProcessing": "Compra completada: tus créditos aparecerán en un momento.",
   "offlineBanner": "Sin conexión: tus cambios se sincronizarán cuando vuelvas a estar en línea.",
   "selfieGuideGlasses": "Sin gafas",

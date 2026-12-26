@@ -126,6 +126,17 @@ class CreditPackFloatingWindow {
     final subscription = SubscriptionScope.of(context);
     final entitlement = EntitlementScope.of(context);
 
+    if (entitlement.isWaitingForCredits) {
+      LumiNotifications.show(
+        context,
+        AppLocalizations.of(context)!.creditPackStillLooking,
+        tone: LumiCapsuleTone.primary,
+        icon: Icons.hourglass_top_rounded,
+        duration: const Duration(seconds: 4),
+      );
+      return false;
+    }
+
     // Asked for again on every open. The SDK keeps the packs for the whole
     // session, so one that Apple releases in the meantime would stay missing.
     await subscription.loadOfferings();
@@ -353,6 +364,32 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
   late String _selectedProductId;
   bool _purchasing = false;
   String? _errorMessage;
+  int? _balanceAtOpen;
+
+  /// After a purchase that ended in an error the window stays open, and Apple
+  /// may have charged all the same. When the credits turn up, it closes as if
+  /// the purchase had gone through.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final balance = EntitlementScope.of(context).creditBalance;
+    _balanceAtOpen ??= balance;
+    if (_purchasing || balance <= _balanceAtOpen!) return;
+    _balanceAtOpen = balance;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final added =
+          AppLocalizations.of(context)!.creditPackPurchaseSuccessGeneric;
+      Navigator.of(context).pop(true);
+      LumiNotifications.show(
+        context,
+        added,
+        tone: LumiCapsuleTone.success,
+        icon: Icons.check_circle_outline,
+        duration: const Duration(seconds: 3),
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -613,7 +650,8 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
                 PillButton(
                   label: l10n.creditPackContinueWith(selectedCredits),
                   onPressed: _purchase,
-                  busy: _purchasing,
+                  busy: _purchasing ||
+                      EntitlementScope.of(context).isWaitingForCredits,
                 ),
                 // Trial wall only: subscriptions one tap away. Ghost
                 // (text-only) so the pack CTA stays the visual primary;

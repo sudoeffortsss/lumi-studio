@@ -917,15 +917,26 @@ class EntitlementStore extends ChangeNotifier {
     return null;
   }
 
+  /// Apple may have charged, and the credits are not there yet. No pack is sold
+  /// meanwhile, or somebody would pay twice for the same thing.
+  bool get isWaitingForCredits => _isWaitingForCredits;
+  bool _isWaitingForCredits = false;
+
   /// Look for the credits for another minute. A sync makes the server ask
   /// RevenueCat even when no report got through, so they show up without the
   /// user doing anything. After that, any later sync finds them.
   Future<void> _waitForCredits(int before) async {
+    _isWaitingForCredits = true;
+    notifyListeners();
     for (final seconds in const [0, 5, 10, 20, 25]) {
       await Future<void>.delayed(Duration(seconds: seconds));
-      if (_disposed || _creditBalance > before) return;
-      await syncSubscriptionAndRefresh();
+      if (_disposed) return;
+      if (_creditBalance <= before) await syncSubscriptionAndRefresh();
+      if (_disposed) return;
+      if (_creditBalance > before) break;
     }
+    _isWaitingForCredits = false;
+    notifyListeners();
   }
 
   void _onSubscriptionChanged() {

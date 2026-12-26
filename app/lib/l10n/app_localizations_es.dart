@@ -432,6 +432,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se completó. Si Apple te cobró, tus créditos aparecerán solos.';
 
   @override
+  String get creditPackStillLooking =>
+      'Seguimos buscando tu última compra. Espera un minuto.';
+
+  @override
   String get creditPackServerProcessing =>
       'Compra completada: tus créditos aparecerán en un momento.';
 
