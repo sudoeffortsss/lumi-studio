@@ -105,9 +105,11 @@ class _WardrobeScreenState extends State<WardrobeScreen>
                     // "something is happening" signal, and showing the
                     // empty hint card alongside a baking thumbnail is
                     // visually contradictory.
-                    child: items.isEmpty && pending == null
-                        ? const _EmptyWardrobe()
-                        : _CreationGrid(items: items, pending: pending),
+                    child: items.isNotEmpty || pending != null
+                        ? _CreationGrid(items: items, pending: pending)
+                        : store.historyLoaded
+                            ? const _EmptyWardrobe()
+                            : const SizedBox.shrink(),
                   ),
                 ],
               ),

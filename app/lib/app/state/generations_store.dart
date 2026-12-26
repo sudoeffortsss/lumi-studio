@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/api_client.dart';
@@ -344,12 +343,12 @@ class GenerationsStore extends ChangeNotifier {
     );
   }
 
-  /// Persistent history of past generations for this user, mirrored
-  /// from `GET /api/generations`. Empty until [loadHistory] runs;
-  /// after that, freshly-completed jobs auto-prepend via the live
-  /// flow (see end of `startGeneration` / `startGenerationFromPath`).
+  /// The user's looks, newest first, as `GET /api/generations` gave them last.
   final List<GenerationItem> _history = [];
   List<GenerationItem> get history => List.unmodifiable(_history);
+
+  /// Whether that list has been here at all, from the server or from the copy
+  /// on disk. Until then an empty [history] does not mean there are no looks.
   bool _historyLoaded = false;
   bool get historyLoaded => _historyLoaded;
   static const _historyCacheFile = 'generation_history.json';
@@ -618,75 +617,34 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
-  /// In-flight guard so multiple thumb errorBuilders firing
-  /// simultaneously (each calling `loadHistory()` to refresh expired
-  /// signed URLs) coalesce into one API request, not a flood. Cleared
-  /// in the finally below.
-  bool _historyLoading = false;
+  /// The request that is running. When several photos fail together, each asks
+  /// for new links, and all of them wait for this one.
+  Future<void>? _historyLoad;
 
-  /// Set when [loadHistory] aborts on a transient network failure. Lets
-  /// the UI tell "genuinely no creations yet" (loaded + clear) apart from
-  /// "couldn't reach the server" (a retry can re-fetch). Cleared on the
-  /// next successful fetch. Without this, a network blip on a returning
-  /// user with a full wardrobe flips to the populated-but-empty state and
-  /// renders "no creations yet" over real history.
-  bool _historyLoadError = false;
-  bool get historyLoadError => _historyLoadError;
+  /// Load the user's looks, with new links to their photos. When that does not
+  /// work, the ones that are here stay.
+  Future<void> loadHistory() =>
+      _historyLoad ??= _loadHistory().whenComplete(() => _historyLoad = null);
 
-  /// True only when a fetch genuinely succeeded with zero rows — i.e.
-  /// safe to present the empty state. A transient network failure does
-  /// NOT count, so callers don't paint "no creations yet" on a blip.
-  bool get historyIsEmpty =>
-      _historyLoaded && !_historyLoadError && _history.isEmpty;
-
-  /// Pull the user's full generation history from the backend. Replaces
-  /// any previous in-memory list. Idempotent; safe to call repeatedly
-  /// (e.g. on Profile pull-to-refresh, or thumb errorBuilder retry).
-  /// Transient network failures are logged + swallowed but flagged via
-  /// [_historyLoadError] so the UI keeps any prior data instead of
-  /// flipping to the loaded-empty state; a genuine empty success still
-  /// shows empty.
-  Future<void> loadHistory() async {
-    if (_historyLoading) return;
-    _historyLoading = true;
+  Future<void> _loadHistory() async {
+    final List<GenerationItem> looks;
     try {
-      final body = await _api.getJson('/api/generations');
       // ApiClient wraps top-level lists under `_list`.
-      final list =
-          (body['_list'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
-      _history
-        ..clear()
-        ..addAll(list.map(GenerationItem.fromJson));
-      _historyLoaded = true;
-      _historyLoadError = false;
-      notifyListeners();
-      unawaited(_persistHistoryCache());
-    } on TimeoutException catch (e) {
-      // Transient — keep prior data, don't present loaded-empty state.
-      debugPrint('history GET timed out: $e — keeping prior data');
-      _historyLoadError = true;
-      notifyListeners();
-    } on SocketException catch (e) {
-      // Transient — keep prior data, don't present loaded-empty state.
-      debugPrint('history GET socket error: $e — keeping prior data');
-      _historyLoadError = true;
-      notifyListeners();
-    } on http.ClientException catch (e) {
-      // Transient — keep prior data, don't present loaded-empty state.
-      debugPrint('history GET client error: $e — keeping prior data');
-      _historyLoadError = true;
-      notifyListeners();
+      final body = await _api.getJson('/api/generations');
+      looks = [
+        for (final row in body['_list'] as List? ?? const [])
+          GenerationItem.fromJson(row as Map<String, dynamic>),
+      ];
     } catch (e) {
-      // Non-transient (auth/RLS/4xx/parse) — a definitive answer from
-      // the backend, so mark loaded; if `_history` is empty the empty
-      // state is correct here.
-      debugPrint('history GET failed: $e');
-      _historyLoaded = true;
-      _historyLoadError = false;
-      notifyListeners();
-    } finally {
-      _historyLoading = false;
+      debugPrint('[Generations] the list did not load: $e');
+      return;
     }
+    _history
+      ..clear()
+      ..addAll(looks);
+    _historyLoaded = true;
+    notifyListeners();
+    unawaited(_persistHistoryCache());
   }
 
   /// After [loadHistory] runs, if the live `_current` job has a
