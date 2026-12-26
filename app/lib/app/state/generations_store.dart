@@ -591,6 +591,7 @@ class GenerationsStore extends ChangeNotifier {
     final job = _current;
     if (job == null || job.generationId == null) return;
     final original = job.isFavorite;
+    _changes++;
     job.isFavorite = !original;
     _syncFavoriteToHistory(job.generationId!, job.isFavorite);
     notifyListeners();
@@ -620,12 +621,17 @@ class GenerationsStore extends ChangeNotifier {
   /// for new links, and all of them wait for this one.
   Future<void>? _historyLoad;
 
+  /// Counts hearts and deletions, so that a list can tell whether it was asked
+  /// for before the last one.
+  int _changes = 0;
+
   /// Load the user's looks, with new links to their photos. When that does not
   /// work, the ones that are here stay.
   Future<void> loadHistory() =>
       _historyLoad ??= _loadHistory().whenComplete(() => _historyLoad = null);
 
   Future<void> _loadHistory() async {
+    final before = _changes;
     final List<GenerationItem> looks;
     try {
       // ApiClient wraps top-level lists under `_list`.
@@ -638,6 +644,8 @@ class GenerationsStore extends ChangeNotifier {
       debugPrint('[Generations] the list did not load: $e');
       return;
     }
+    // It may not have the change yet, and would undo it.
+    if (_changes != before) return _loadHistory();
     _history
       ..clear()
       ..addAll(looks);
@@ -673,6 +681,7 @@ class GenerationsStore extends ChangeNotifier {
       notifyListeners();
     }
 
+    _changes++;
     show(!was);
     // Same review cue as the live `toggleFavorite` — only on favoriting.
     if (!was) unawaited(AppReview.onFavorite());
@@ -695,6 +704,7 @@ class GenerationsStore extends ChangeNotifier {
   Future<void> deleteGeneration(String generationId) async {
     final i = _history.indexWhere((g) => g.id == generationId);
     if (i < 0) return;
+    _changes++;
     final removed = _history.removeAt(i);
     if (_current?.generationId == generationId) _current = null;
     notifyListeners();

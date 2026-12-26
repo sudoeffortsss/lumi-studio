@@ -10,20 +10,28 @@ class _Server extends ApiClient {
   _Server(this.looks) : super(baseUrl: '');
 
   List<String> looks;
+  final liked = <String>{};
   final change = Completer<Map<String, dynamic>>();
 
+  /// Holds the next list back. It says how things were when it was asked for.
+  Completer<void>? delay;
+
   @override
-  Future<Map<String, dynamic>> getJson(String path) async => {
-        '_list': [
-          for (final id in looks)
-            {
-              'id': id,
-              'image_url': 'https://signed.test/$id',
-              'created_at': '2026-07-01T00:00:00Z',
-              'is_favorite': false,
-            },
-        ],
-      };
+  Future<Map<String, dynamic>> getJson(String path) async {
+    final list = [
+      for (final id in looks)
+        {
+          'id': id,
+          'image_url': 'https://signed.test/$id',
+          'created_at': '2026-07-01T00:00:00Z',
+          'is_favorite': liked.contains(id),
+        },
+    ];
+    final held = delay;
+    delay = null;
+    await held?.future;
+    return {'_list': list};
+  }
 
   @override
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) =>
@@ -85,6 +93,21 @@ void main() {
       [for (final look in store.history) look.isFavorite],
       [false, true, false],
     );
+  });
+
+  test('a list from before a heart that comes after it does not undo it',
+      () async {
+    final server = _Server(['a', 'b']);
+    final store = GenerationsStore(api: server);
+    await store.loadHistory();
+    final late = server.delay = Completer();
+    final loading = store.loadHistory();
+    server.change.complete({'is_favorite': true});
+    await store.toggleHistoryFavorite('a');
+    server.liked.add('a');
+    late.complete();
+    await loading;
+    expect([for (final look in store.history) look.isFavorite], [true, false]);
   });
 
   test('a list that was on its way does not bring a deleted look back',
