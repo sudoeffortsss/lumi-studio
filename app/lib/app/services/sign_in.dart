@@ -8,12 +8,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 ///
 /// Users are anonymous. There is no password to come back with, so a session
 /// that is thrown away takes the looks and the credits with it. The library
-/// throws it away after any answer to a refresh that is not a new session,
-/// unless the status is 500 or more, and it refreshes by itself: at launch,
-/// before a token runs out, when the app comes back. "Too many requests" is
-/// such an answer, and so is the page of a hotel's Wi-Fi. Only the codes below
-/// say that the session or the user is gone. After anything else the library
-/// hears "try again later", and keeps the session.
+/// throws it away after nearly every answer to a refresh that is not a new
+/// session, unless the status is 500 or more, and it refreshes by itself: at
+/// launch, before a token runs out, when the app comes back. "Too many
+/// requests" is such an answer, and so is the way to the sign-in page of a
+/// hotel's Wi-Fi. Only the codes below say that the session or the user is
+/// gone. After anything else the library hears "try again later", and keeps
+/// the session.
 class KeepsSession extends http.BaseClient {
   KeepsSession([http.Client? inner]) : _inner = inner ?? http.Client();
 
@@ -60,6 +61,21 @@ class KeepsSession extends http.BaseClient {
   @override
   void close() => _inner.close();
 }
+
+/// Starts Supabase with that client. main() and the tests both come through
+/// here, so a start without it cannot go unnoticed.
+Future<void> startSupabase({
+  required String url,
+  required String anonKey,
+  http.Client? network,
+  FlutterAuthClientOptions authOptions = const FlutterAuthClientOptions(),
+}) =>
+    Supabase.initialize(
+      url: url,
+      anonKey: anonKey,
+      httpClient: KeepsSession(network),
+      authOptions: authOptions,
+    );
 
 /// Makes sure somebody is signed in, and never swaps one user for another by
 /// accident. A new user is only made when there is no session, or when the

@@ -70,11 +70,10 @@ class _Phone extends LocalStorage {
 
   /// Opens the app the way main() does, and says who is signed in.
   Future<String?> open(_Server authServer) async {
-    await Supabase.initialize(
+    await startSupabase(
       url: 'https://auth.test',
       anonKey: 'key',
-      debug: false,
-      httpClient: KeepsSession(MockClient(authServer)),
+      network: MockClient(authServer),
       authOptions: FlutterAuthClientOptions(
         localStorage: this,
         detectSessionInUri: false,
@@ -102,16 +101,18 @@ void _test(String what, Future<void> Function(WidgetTester) body) =>
       }
     });
 
-/// Asks the backend for something and gives the status. Like the real one, it
-/// takes a token until it runs out.
-Future<int> _call() => http.runWithClient(
-      () async {
-        try {
-          await ApiClient(baseUrl: 'https://api.test').getJson('/api/looks');
-          return 200;
-        } on ApiException catch (e) {
-          return e.statusCode;
-        }
+/// Asks the backend for several things at once and gives the statuses. Like the
+/// real one, it takes a token until it runs out.
+Future<List<int>> _calls(int count) => http.runWithClient(
+      () {
+        final api = ApiClient(baseUrl: 'https://api.test');
+        return Future.wait([
+          for (var i = 0; i < count; i++)
+            api.getJson('/api/looks').then(
+                  (_) => 200,
+                  onError: (Object e) => (e as ApiException).statusCode,
+                ),
+        ]);
       },
       () => MockClient((request) async {
         final token = request.headers['Authorization']?.split('.')[1];
@@ -122,6 +123,8 @@ Future<int> _call() => http.runWithClient(
         return _json(end > now ? 200 : 401, {});
       }),
     );
+
+Future<int> _call() async => (await _calls(1)).single;
 
 /// The app pauses between its tries, and so does the library. This lets the
 /// pauses pass at once, and counts them.
@@ -134,6 +137,7 @@ Future<T> _skipPauses<T>(WidgetTester tester, Future<T> work) async {
   for (_paused = 0; !done && _paused < 120; _paused++) {
     await tester.pump(const Duration(seconds: 1));
   }
+  expect(done, isTrue, reason: 'two minutes, and it still goes on');
   return work;
 }
 
@@ -152,17 +156,56 @@ void main() {
     expect(_auth.currentUser!.id, 'me');
   });
 
-  _test('a new user only when the server refuses the old one', (tester) async {
-    final gone = _json(400, {'error_code': 'refresh_token_not_found', 'msg': ''});
-    await _skipPauses(tester, _Phone().open(_authServer(refresh: gone)));
-    expect(await _skipPauses(tester, _call()), 200);
-    expect(_auth.currentUser!.id, 'somebody-new');
+  for (final (what, answer) in [
+    ('refresh_token_not_found', {'code': 'refresh_token_not_found'}),
+    ('refresh_token_already_used', {'code': 'refresh_token_already_used'}),
+    ('session_not_found', {'code': 'session_not_found'}),
+    ('session_expired', {'code': 'session_expired'}),
+    ('user_not_found', {'code': 'user_not_found'}),
+    ('user_banned', {'code': 'user_banned'}),
+    ('it the old way', {'code': 400, 'error_code': 'session_not_found'}),
+  ]) {
+    _test('a new user when the server says $what', (tester) async {
+      final gone = _json(400, answer);
+      await _skipPauses(tester, _Phone().open(_authServer(refresh: gone)));
+      expect(await _skipPauses(tester, _call()), 200);
+      expect(_auth.currentUser!.id, 'somebody-new');
+    });
+  }
+
+  _test('first opened offline, it opens, and later makes one user', (tester) async {
+    var isOnline = false, made = 0;
+    Future<http.Response> server(http.Request request) async {
+      if (!isOnline) return _noConnection(request);
+      if (request.url.path.endsWith('/signup')) made++;
+      return _authServer()(request);
+    }
+
+    final phone = _Phone()..stored = null;
+    expect(await _skipPauses(tester, phone.open(server)), isNull);
+    expect(_paused, lessThan(5), reason: 'nobody waits long in front of a splash');
+
+    isOnline = true;
+    expect(await _skipPauses(tester, _calls(6)), List.filled(6, 200));
+    expect(made, 1);
+  });
+
+  _test('whoever asked hears that it did not work', (tester) async {
+    await _skipPauses(tester, _Phone().open(_noConnection));
+    Object? heard;
+    final asked = ensureSignedIn(_auth, refresh: true)
+        .then<void>((_) {}, onError: (Object e) => heard = e);
+    await _skipPauses(tester, asked);
+    expect(heard, isA<AuthException>());
   });
 
   for (final (what, answer) in [
     ('an error', _json(503, {'msg': 'try later'})),
     ('too many requests', _json(429, {'msg': 'slow down'})),
     ('something nobody can read', http.Response('<html>', 400)),
+    ('no to the request', _json(400, {'error_code': 'validation_failed'})),
+    ('no to the key of the app', _json(401, {'message': 'Invalid API key'})),
+    ('no for another reason', _json(403, {'error_code': 'no_authorization'})),
     ('the way to another page', http.Response('', 302)),
     ('an answer without a session', _json(200, {})),
   ]) {
