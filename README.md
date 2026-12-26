@@ -57,7 +57,7 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 `make check` runs 7 repository checks, the Flutter analyzer, 24 Dart tests, and 75 API tests. CI runs the same steps on every push. `make test-db` builds the database from its migrations on a real Postgres and tries 70 rules, such as who may read which table; CI runs that too. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
-To run the backend you need your own Supabase, Gemini, and RevenueCat accounts, and two private storage buckets, `user_uploads` and `generations`. [`api/.env.example`](api/.env.example) lists the keys. The repository includes [the prompt of one look](api/admin_tools/sample_prompt.txt) as a sample, not all of them.
+To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The content is not here: the tables with the looks and the persona texts start empty. [The prompt of one look](api/admin_tools/sample_prompt.txt) is included as a sample.
 
 ## License
 

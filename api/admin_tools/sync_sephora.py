@@ -99,7 +99,7 @@ SHOPPING_LIST = {
 
 def fetch_and_sync_products():
     """
-    Runs weekly: walk the list, search, clean, upsert. No price is stored.
+    Runs once a day: walk the list, search, clean, upsert. No price is stored.
     """
     # Credentials
     api_key = settings.RAPID_API_KEY

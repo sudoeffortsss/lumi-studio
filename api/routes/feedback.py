@@ -22,10 +22,9 @@ def get_feedback_survey(user: UserPayload = Depends(verify_token)):
     without a backend deploy — no response_model on purpose, adding a
     question or a locale must not require touching this file.
 
-    The client treats its bundled asset as the fallback, so a 404 (not
-    seeded yet) or any failure here degrades to the shipped survey
-    rather than blocking the user. Seed/refresh with
-    `python supabase/seed/seed_feedback_survey.py`.
+    The client treats its bundled asset as the fallback, so a 404 (no
+    such row yet) or any failure here degrades to the shipped survey
+    rather than blocking the user.
     """
     db = supabase_admin or supabase
     try:
