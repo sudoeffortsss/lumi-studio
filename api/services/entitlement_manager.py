@@ -335,11 +335,6 @@ def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
         # analytics. The counter is bumped by record_generation
         # after the AI call succeeds.
         _start_trial(user_id)
-        return EntitlementCheck(
-            allowed=True,
-            reason="trial",
-            trial_gens_remaining=effective_cap,
-        )
 
     gens_remaining = max(0, effective_cap - trial_used - being_made)
 

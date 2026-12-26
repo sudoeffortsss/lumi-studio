@@ -43,17 +43,25 @@ def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
     assert (user["trial_generations_used"], user["total_generations"]) == (4, 4)
 
 
-def test_the_last_try_starts_one_look_and_not_two(client, user, model):
+@pytest.mark.parametrize("ids", [("first", "second"), (None, None)], ids=["new app", "old app"])
+def test_the_last_try_starts_one_look_and_not_two(client, user, model, ids):
+    """Versions of the app from before June sent no id."""
     user["trial_generations_used"] = CAP - 1
     model.holds = True
     with ThreadPoolExecutor(1) as phone:
-        first = phone.submit(ask, client, "first")
+        first = phone.submit(ask, client, ids[0])
         call = model.next_call()
-        second = ask(client, "second")
+        second = ask(client, ids[1])
         assert (second.status_code, second.json()["detail"]["reason"]) == (402, "trial_exhausted")
         call.go_on.set()
         assert first.result().status_code == 200
     assert user["trial_generations_used"] == CAP
+
+
+@pytest.mark.parametrize("being_made, allowed", [(0, True), (CAP - 1, True), (CAP, False)])
+def test_a_new_user_gets_the_free_looks_and_no_more(user, being_made, allowed):
+    user["trial_started_at"] = None
+    assert entitlement_manager.can_generate(TEST_USER_ID, being_made).allowed == allowed
 
 
 def test_a_look_that_fails_gives_its_try_back(client, user, model):

@@ -34,16 +34,13 @@ class StillRunning(Exception):
 
 
 @contextmanager
-def turn(db, user_id: str, request_id: str | None) -> Iterator[dict | None]:
+def turn(db, user_id: str, request_id: str) -> Iterator[dict | None]:
     """Gives the look if this request already has one, or None if it is ours to make.
     Our claim ends with the `with` block, whatever happens inside it.
 
     Claim first, look second. The other way round, the first copy could finish in
     between: its look would be missed and a second one made.
     """
-    if not request_id:  # versions of the app from before June sent none
-        yield None
-        return
     claim, waiting = None, False
     try:
         for _ in range(MOST_LOOKS):
@@ -80,7 +77,7 @@ def finished(db, user_id: str, request_id: str) -> dict | None:
     return found.data if found and found.data.get("result_image_path") else None
 
 
-def others_being_made(db, user_id: str, request_id: str | None) -> int:
+def others_being_made(db, user_id: str, request_id: str) -> int:
     """How many other looks this user has started before this one and not finished."""
     cutoff = datetime.now(timezone.utc) - ABANDONED_AFTER
     rows = (

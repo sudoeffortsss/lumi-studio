@@ -1,5 +1,7 @@
 """One try-on: a selfie and a look in, a finished photo out."""
 
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.security import UserPayload
@@ -133,6 +135,10 @@ def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
+    # Versions of the app from before June sent no id. A made-up one cannot show that two
+    # requests are copies, but the look counts as used while it is being made.
+    payload.client_request_id = payload.client_request_id or str(uuid4())
+
     # One request id gets one look, however many copies of it arrive.
     try:
         with generation_requests.turn(db, user_id, payload.client_request_id) as look:
@@ -239,10 +245,9 @@ def _make_look(
     except Exception as e:
         # Another copy of this request may have finished first. Then the
         # database refused this one, and its look is the answer.
-        if payload.client_request_id:
-            look = generation_requests.finished(db, user_id, payload.client_request_id)
-            if look:
-                return _same_look_again(db, look, template_id)
+        look = generation_requests.finished(db, user_id, payload.client_request_id)
+        if look:
+            return _same_look_again(db, look, template_id)
         print(f"🔥 Generation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
