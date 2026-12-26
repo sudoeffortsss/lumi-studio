@@ -8,29 +8,31 @@ Each cites the code or the commits it comes from.
 **F1 through F8** come out of building the product between April and July 2026,
 reconstructed from commit history, code comments and the fix attempts recorded against
 each defect. **F9 through F11** come from rebuilding this repository's checks on
-2026-09-15. **F12** was found in December 2026, while reading everything again before
-publishing it. F6 and F7 each had a part that was written down here on 2026-09-16 as still
-open, and closed in December. The service stopped on 2026-09-29, so nothing dated December
-ever ran in production.
+2026-09-15. **F12 through F14** were found in December 2026, while reading everything again
+before publishing it. F6 and F7 each had a part that was written down here on 2026-09-16 as
+still open, and closed in December. The service stopped on 2026-09-29, so nothing dated
+December ever ran in production.
 
 Two worth reading if you read only two:
 
-- **F6** is the hardest defect in this repository. Eleven attempts, five recurrences,
-  six weeks. There were several causes behind one symptom, and the last one was made by
-  a fix: the thing being protected and the thing being painted got different keys, and
-  nothing in the system could tell.
-- **F3** is eight attempts across three days on a payments path, including one commit
-  that reverts the one before it.
+- **F6** is the hardest defect in this repository. It took six weeks. There were several
+  causes behind one symptom, and the last one was made by a fix: the thing being
+  protected and the thing being painted got different keys, and nothing in the system
+  could tell.
+- **F3** is three days on a payments path, including one commit that reverts the one
+  before it.
 
 ---
 
 ## Index
 
-★ marks the two called out above. Cost is attempts and recurrences as recorded
-against the defect, not elapsed effort.
+★ marks the two called out above. Attempts and recurrences come from notes made at the
+time, which are not in this repository. The commits show fewer.
 
 | | Finding | When | Cost |
 | --- | --- | --- | --- |
+| [**F14**](#f14--deleting-an-account-left-photos-behind) | Deleting an account left photos behind | 2026-12-25 | live May to September |
+| [**F13**](#f13--being-offline-was-taken-for-being-signed-out) | Being offline was taken for being signed out | 2026-12-26 | live until September |
 | [**F12**](#f12--the-apps-own-key-could-hand-out-credits) | The app's own key could hand out credits | 2026-12-25 | live May to September |
 | [**F11**](#f11--the-throttle-was-replaced-and-two-comments-kept-pointing-at-the-old-name) | The throttle was replaced and two comments kept the old name | 2026-09-15 | 4 months unread |
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
@@ -43,6 +45,61 @@ against the defect, not elapsed effort.
 | [**F3**](#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing) | ★ Four independent breaks behind one screen | 05-12 → 05-14 | 8 attempts · 4 recurrences · 3 days |
 | [**F2**](#f2--the-migration-was-recorded-as-applied-and-its-alter-had-never-run) | Recorded as applied, and the ALTER had never run | 05-11 | 2 attempts · 1 recurrence |
 | [**F1**](#f1--a-dev-bypass-flag-shipped-to-production-and-returned-200-the-whole-time) | A dev bypass flag shipped to production, returning 200 | 04-25 → 05-14 | 3 attempts |
+
+---
+
+## F14 · Deleting an account left photos behind
+
+**2026-12-25** · account deletion, storage · found by reading the code again before publishing it
+
+**What was believed.** Deleting an account removes every photo. Apple requires it
+(Guideline 5.1.1(v)), and the privacy policy promised it.
+
+**What was found.** Storage lists 100 files at a time. The code removed a page and moved its offset
+forward, but removing a page moves the rest up, so every second page stayed. An account with 250
+photos kept 100. And when photos could not be removed at all, the answer was still "deleted". After
+that nobody could ask again, because the user was gone.
+
+**What changed.** The sweep lists from the start until nothing is left (`37a9dac`). The user goes
+last, and only when every photo is gone (`66f6700`). If the answer gets lost, asking again works
+(`f171236`). `api/tests/test_account_deletion.py` has each case.
+
+**What is still so.** Deleting one *look* only takes it out of the list, on purpose since July, to
+see which looks people throw away. Its photos stay until the account is deleted, and the app says so
+now. Before, it said the photo was removed.
+
+**Lesson.** Do not page through a list while taking things out of it. And what cannot be asked for
+twice has to come last.
+
+---
+
+## F13 · Being offline was taken for being signed out
+
+**2026-12-26** · sign-in, on the phone · found by reading the code again before publishing it
+
+**What was believed.** A session that cannot be refreshed is no good any more. So the app signed the
+user out and made a new one, and nobody ever got stuck at the start.
+
+**What was found.** Users are anonymous. There is no email and no password to come back with, so the
+session on the phone is the only way into the account. When the app was opened without a connection
+and its token had run out, the refresh failed, and the app threw that session away. The looks and
+the credits stayed with an account nobody could reach. The same happened when the backend refused a
+token and the refresh met an error.
+
+**How it was confirmed.** With the sign-in library the app ships and a stand-in for the server, by
+opening the app offline and then online. On the old code nobody is signed in after the first start,
+and the second one makes a new user.
+
+**What changed.** A new user is only made when there is no session, or when the server refuses the
+one there is (`app/lib/app/services/sign_in.dart`, `185d219`). Two more things came out of it. The
+first screen took a user for a new one when it could not ask who they are, and walked them through
+the start again (`919732c`). And RevenueCat only heard who the user is once, when the app started,
+so a purchase could belong to somebody else than the credits (`1576a69`).
+
+**Did it ever happen?** It cannot be told. In the data it looks like one more installation.
+
+**Lesson.** "I could not ask" and "the answer is no" are two different things. Only the second is a
+reason to throw something away.
 
 ---
 
@@ -67,30 +124,32 @@ Granting 50 credits worked, with or without signing in. So did setting the balan
 **What changed,** after the service had stopped. `20261225000001_credits_backend_only.sql` closes the
 functions to everyone but the service role and drops the policy. In the same local run none of those
 calls changes anything any more, and the backend's own calls still work. `make test-db` tries them
-again on every push.
+again.
 
 **The second way in.** `/api/credits/purchase` took the app's word when RevenueCat had not listed a
 purchase yet. The same transaction id never paid twice, but an invented one was new every time, so
 a signed-in user could give themselves a pack that way too. That was probably not the rare case it
 was written for. To look for a purchase, the backend asked only version 1 of RevenueCat's API, and
 three days before this shipped that version had answered its key with a 403 (`ea7b9dc`). An honest
-purchase could go wrong as well: if RevenueCat's SDK returned no id, the app sent an empty one, and
-a pack of 20 would have become 40, once for the empty id and once for the real one.
+purchase could go wrong as well: if RevenueCat's SDK returned no id, the app sent an empty one. The
+first pack ever reported that way would have been added twice, once for the empty id and once for the
+real one.
 
 **What changed.** The endpoint only writes the report down: which pack, and how long ago Apple's
-sheet opened. Credits are added when RevenueCat lists the purchase, on whichever version of its API
-takes the key, under the App Store's own transaction id, which both versions give. The answer is
-"pending" until the ledger has a purchase of that pack from after the sheet opened, so an older one
-never stands in for it, and for three days every entitlement read asks again.
-`api/tests/test_credit_purchase.py` runs each case with both versions: an invented purchase, a late
-one, the same pack twice, and RevenueCat or the database failing halfway.
+sheet opened (`bea7587`). Credits are added when RevenueCat lists the purchase, under the App
+Store's own transaction id. Version 2 of its API is asked, the one that takes the key (`aedefb4`).
+The answer is "pending" until the ledger has a purchase of that pack from after the sheet opened, so
+an older one never stands in for it, and for three days every entitlement read asks again.
+`api/tests/test_credit_purchase.py` tries an invented purchase, a late one, the same pack twice, and
+RevenueCat or the database failing halfway. The stand-in for RevenueCat was written from its
+documentation. The service had stopped by then, so this code has never seen a live answer.
 
 **The same key, other doors.** The app never touches a table, it goes through the backend. Its key
 could all the same: anyone could read `templates`, which holds the prompt of every look, and a
 signed-in user could edit the rows of their own looks, the path of the photo included, which the
 backend then signed. `20261226000001_tables_backend_only.sql` drops every policy on a table and
-takes the rights away. `/api/generate` also took any path as the selfie, and read it with a key that
-opens every folder. It has to be the caller's own now (`api/tests/test_whose_photo.py`).
+takes the rights away (`15d9f02`). `/api/generate` also took any path as the selfie, and read it
+with a key that opens every folder. It has to be the caller's own now (`242a79f`, `7c0a863`).
 
 **Lesson.** The migration's own comment said the caller was responsible for checking the user id.
 The backend was never the only caller, so the function has to refuse for itself. And what the app
@@ -134,7 +193,7 @@ references looking live.
 `_onSubscriptionChanged` learns that listener storms are "throttled by the `_syncing`
 lock", goes looking for where `_syncing` is read, finds nothing, and has two ways to be
 wrong: conclude there is no throttle and add a redundant one, or conclude the comment is
-noise and stop trusting the other comments in a file of roughly 1,160 lines that is the most
+noise and stop trusting the other comments in a file of about a thousand lines that is the most
 defect-dense in the repo.
 
 **What changed.** The field and both assignments are gone, along with the outer
@@ -260,13 +319,13 @@ it does:
 | 2 | Store-level `_isDuplicateInFlight` | A copy resent by the transport or a proxy |
 | 3 | Retry policy that never resends a POST after a timeout or a 5xx | A POST resent after a dropped connection |
 | 4 | Idempotency key, looked up by the server | Two copies that overlap in time, and a new attempt after a timeout |
-| 5 | **The key claimed before the work, and saved together with the look** | A request without a key, which only old versions of the app sent |
+| 5 | **The key claimed before the work, and saved together with the look** | A request without a key, which only old versions of the app sent, and a new try after the app was closed |
 
 **What changed in June.** `aba6e96` added guards 2 to 4 together, with a partial unique index on
 `(user_id, client_request_id)`. The lookup took no lock, and the key was written on the row only
 after the generation had returned. So two copies that overlap both find no row, both call the model
 and both spend a try. That was written down here on 2026-09-16 as still open (`4de15ef`), with the
-service running, and it was closed on 2026-12-25, after the service had stopped.
+service running, and it was closed on 2026-12-25, after the service had stopped (`c876beb`).
 
 **What changed in December.** Run side by side in a test, the June code did call the model twice,
 make two looks and spend two tries. Now the first copy writes a row in `generation_requests` before
@@ -279,16 +338,17 @@ the database refuses a second look with the same key, and the charge comes after
 slow copy is given up on and then finishes after all, one look is kept and one is charged.
 
 The other gap was in the app. It made a new key for every attempt, so trying again after a timeout
-paid twice if the first try had finished on the server. A second try now sends the same key
-(`GenerationsStore.retry`).
+paid twice if the first try had finished on the server. A second try now sends the same key, for as
+long as the app stays open (`GenerationsStore.retry`).
 
 Two *different* looks at once were a gap of their own. The counters were read, raised in Python and
 written back, so looks that finished together counted as one, and somebody with one try left could
 start several. A look that is still being made now counts as used, and a counter is written only if
-nobody else wrote in between.
+no other look was counted in between (`78ea0c7`, `38a1a63`, `bbebff5`).
 
 `api/tests/test_generate_idempotency.py` and `api/tests/test_counting.py` have these cases. One is
-pinned as still not covered: two requests without a key are two looks.
+pinned as still not covered: two requests without a key are two looks. `supabase/tests/at_once.sh`
+does the same to the functions that hand out rewards and credits, on a real Postgres.
 
 **Did it ever happen?** Counting keys cannot tell. The index refuses the second one, and the June
 code swallowed that error, so a doubled look stayed in the table without a key. When the service
@@ -327,14 +387,13 @@ worst after the in-app Sephora browser ran, because that purged the decoded-imag
 cause was found, `8ebb8f2` had already added a database column and a backfill script for a tiny
 preview of each photo, which hid the flash.
 
-**What changed.** `c7b2e67` and `b77eb7c` gave display, pin and precache the same decode size.
-`b2ad07a` did that for the full-bleed photos, which had been decoded at source size, about 48 MP for
-a camera selfie, so the memory pressure itself was avoidable.
+**What changed.** `c7b2e67` and `b77eb7c` gave display, pin and precache the same decode size, and
+`b2ad07a` did the same for the full-size photos.
 
-**What stayed.** The avatar was only half converted. From 05-25 it painted under the key without
-the token and pinned the one with it. That was written down here on 2026-09-16 and closed on
-2026-12-25. Since the day after, nobody passes a key or a size separately. A photo is one `Photo`,
-the URL and the size to decode at, and what shows it, pins it and shares it all take that
+**What stayed.** The avatar was only half converted. From 05-25 it painted under the key without the
+token and pinned the one with it. That was written down here on 2026-09-16 and closed on 2026-12-25
+(`c569fa7`). Since `7e4cbe4` nobody passes a key or a size separately. A photo is one `Photo`, the
+URL and the size to decode at, and what shows it, pins it and shares it all take that
 (`app/lib/app/ui/user_photo.dart`).
 
 **Lesson.** An image pin only protects the exact cache key that is painted. As long as two places
@@ -366,7 +425,7 @@ instanced static `.ttf` files**, each registered with an explicit `weight:`, and
 italics with `style: italic`.
 
 **What changed.** One static file per weight, so there is nothing left to interpolate. The
-helper still passes `FontVariation('wght', …)` (`tokens.dart:184`); against an instanced face
+helper still passes `FontVariation('wght', …)` (`tokens.dart`); against an instanced face
 that is a no-op, and it was never removed. `f359898` is the commit that both added that
 machinery and shipped the static files, which is why its subject line still reads "VF font wght
 fix" next to this finding's "abandon variable fonts entirely". The fix also had to be applied
@@ -510,9 +569,10 @@ wrong thing successfully".
 **What changed.** `6c613bb` closed the first window, and since September the `deploy` gate in
 `tools/repo_checks.py` looks for a truthy `MOCK_AI` in `api/cloudbuild.yaml`. That catches the April
 shape and cannot catch the May one, because the value it would have to read is on the running
-service. For that one there was only a manual check before each release. On 2026-12-26, after the
-service had stopped, the backend got a check of its own: on Cloud Run it does not start with the
-flag on (`api/core/config.py`), and Cloud Run keeps the revision before it.
+service. For that one there was only an item on a release checklist, and it was never ticked. On
+2026-12-26, after the service had stopped, the backend got a check of its own: on Cloud Run it does
+not start with the flag on (`api/core/config.py`, `63db837`), and Cloud Run keeps the revision
+before it.
 
 **Lesson.** A wrong value that still returns 200 is invisible in logs, so it cannot be caught by
 watching for errors. **A repository check cannot verify state that is not in the repository.** Only

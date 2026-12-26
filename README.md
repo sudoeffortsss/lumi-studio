@@ -4,21 +4,22 @@ Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyon
 
 ![Four screens: the gallery, the camera, the finished look, and the same face before](docs/images/demo.jpg)
 
-**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, 337 accounts had made 912 looks.
+**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, its database held 912 looks from 337 accounts.
 
 ```bash
-brew install --cask flutter   # built with Flutter 3.41.6
+brew install --cask flutter   # 3.41.6 or newer
 make demo                     # the same demo on your machine, at http://localhost:8080
 ```
 
-## The hard parts
+## What went wrong
 
-- **A retry must not charge twice.** Two copies of one request make one look, even when they arrive at the same time, and the user is charged only after the look is saved. Code: [`generation_requests.py`](api/services/generation_requests.py), [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
-- **The app's word is not enough to hand out credits.** They are added only when RevenueCat lists the purchase, once for each, and the database refuses everyone but the backend. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
-- **Four systems each remember whether you subscribed:** Apple, RevenueCat, the backend, and the app. When the backend says "pay" and the app still says "subscribed", the app drops its copy and both ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
-- **Photos flashed white for six weeks.** It took 11 attempts, and the last cause came from one of them: the code kept one copy of a photo in memory and drew a different one. Both are now the same object. Code: [`user_photo.dart`](app/lib/app/ui/user_photo.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
+Five problems from when the app was live, and what the code does now. The month says when each was fixed. The service had stopped by December, so those fixes never ran in production. The app had no paying customers, so the purchase code was only ever exercised with test purchases.
 
-Some gaps in these stayed open until December 2026, two of them known since September. While the app was live, the app's word was enough to get credits. The service had already stopped when the gaps were closed, so those fixes never ran in production.
+- **A retry could charge twice** (June, the rest in December). Now two copies of one request make one look, even at the same moment, and the user is charged only after it is saved. Code: [`generation_requests.py`](api/services/generation_requests.py), [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
+- **The app's word was enough to get credits** (December). Now they are added only when RevenueCat lists the purchase, once for each, and the database refuses everyone but the backend. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
+- **Opening the app offline could cost you your account** (December). There is no password, so a lost session is a lost account. Now a new one is made only when the server refuses the old one. Code: [`sign_in.dart`](app/lib/app/services/sign_in.dart). Story: [F13](docs/findings.md#f13--being-offline-was-taken-for-being-signed-out).
+- **Four systems disagreed about who had subscribed** (May): Apple, RevenueCat, the backend, and the app. Now, when the backend says "pay" and the app still says "subscribed", the app drops its copy and both ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
+- **Photos flashed white for six weeks** (June, the profile photo in December). The code kept one copy of a photo in memory and drew a different one. Now both are the same object. Code: [`user_photo.dart`](app/lib/app/ui/user_photo.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
 
 ## How a try-on works
 
@@ -29,15 +30,15 @@ Some gaps in these stayed open until December 2026, two of them known since Sept
 
 ## Where it ended
 
-The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before. Accounts are anonymous, one for each install, so they are not a count of people. The survey said to skip a question about something that went well, so the last two rows are about the people who had a problem to report, not about everybody.
+The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before. Accounts are anonymous, and one phone could end up with more than one, so they are not a count of people. Accounts that were deleted are not in it. The survey paid ten free looks and said to skip a question about something that went well, so the last two rows are about those who had a problem to report, not about everybody.
 
 | What | Count |
 | --- | --- |
 | Accounts that made a look | 337 |
-| Looks made | 912 |
+| Looks in the database | 912 |
 | Countries, by the phone's region setting | 34 |
-| Answered "What did not work about your finished look?" | 59 |
-| Of those, picked "It did not look like me" | 31 |
+| Accounts that answered "What did not work about your finished look?" | 59 |
+| Of those, picked "It did not look like me", one of four answers | 31 |
 
 That last number is the problem the app did not solve. The survey that found it is in [`feedback_survey_screen.dart`](app/lib/app/screens/feedback_survey_screen.dart).
 
@@ -48,16 +49,18 @@ That last number is the problem the app did not solve. The survey that found it 
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
 | [`api/`](api/) | The FastAPI backend, built for Cloud Run: 28 endpoints, one file per area in `routes/`. |
 | [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. The ones dated December 2026 never ran in production. |
-| [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
+| [`docs/findings.md`](docs/findings.md) | 14 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 
 The history was cleaned before publishing. Private notes, account ids, and all prompts but one are gone, so an old commit can mention something that is not here.
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 54 Dart tests, and 78 API tests. CI runs the same steps on every push. `make test-db` builds the database from its migrations on a real Postgres and tries 74 rules, such as who may read which table. Then it sends the same purchase and the same reward from 20 connections at once. CI runs that too. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
+`make check` runs 7 repository checks, the Flutter analyzer, 54 Dart tests, and 78 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion. Most other backend code has no tests.
 
-To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The content is not here: the tables with the looks and the persona texts start empty. [The prompt of one look](api/admin_tools/sample_prompt.txt) is included as a sample.
+`make test-db` needs a Postgres. It builds the database from its migrations and tries 74 rules, such as who may read which table. Then 40 accounts claim the same reward from 20 connections each at the same moment: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
+
+To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The database starts empty. The app brings its own copy of the looks and the persona texts. The prompts are not included, except [one as a sample](api/admin_tools/sample_prompt.txt).
 
 ## License
 
