@@ -160,6 +160,10 @@ def _generate(
             status_code=status.HTTP_409_CONFLICT,
             detail="This look is still being made. Please try again in a moment.",
         )
+    except generation_requests.LookDeleted:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail="This look has been deleted."
+        )
 
 
 def _make_look(

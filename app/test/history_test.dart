@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/state/generations_store.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,9 +43,29 @@ class _Server extends ApiClient {
   Future<Map<String, dynamic>> deleteJson(String path) => change.future;
 }
 
+/// The photos on the phone. Keeps count of the ones it had to remove.
+class _Phone extends Fake implements BaseCacheManager {
+  final removed = <String>[];
+
+  @override
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async =>
+      null;
+
+  @override
+  Future<void> removeFile(String key) async => removed.add(key);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  late _Phone phone;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    CachedNetworkImageProvider.defaultCacheManager = phone = _Phone();
+  });
 
   /// A new look arrives at the top of the list while [change] waits.
   Future<GenerationsStore> during(
@@ -119,5 +141,14 @@ void main() {
       () => server.change.complete(const {}),
     );
     expect([for (final look in store.history) look.id], ['new', 'b']);
+  });
+
+  test('a look that was deleted takes its photo off the phone', () async {
+    final server = _Server(['a', 'b'])..change.complete(const {});
+    final store = GenerationsStore(api: server);
+    await store.loadHistory();
+    await store.deleteGeneration('a');
+    await pumpEventQueue();
+    expect(phone.removed, ['https://signed.test/a']);
   });
 }

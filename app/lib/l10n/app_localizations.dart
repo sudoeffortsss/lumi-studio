@@ -527,7 +527,7 @@ abstract class AppLocalizations {
   /// Confirmation dialog body explaining the destructive action.
   ///
   /// In en, this message translates to:
-  /// **'This takes the look out of your library for good. Its photos are deleted together with your account.'**
+  /// **'This deletes the look and its photos. You can\'t undo this.'**
   String get wardrobeDeleteDialogBody;
 
   /// Cancel action on the delete-creation dialog. Phrased as 'Keep' rather than 'Cancel' to read as the safer option.

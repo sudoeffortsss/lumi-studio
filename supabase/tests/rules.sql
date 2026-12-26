@@ -137,6 +137,16 @@ begin
 end $$;
 
 
+-- A look in the library has its photo. A deleted one keeps none.
+do $$
+begin
+  perform test.holds('a look in the library cannot lose its photo', test.run('service_role',
+    'update public.generations set result_image_path = null'), 'refused');
+  perform test.holds('a deleted one can', test.run('service_role',
+    'update public.generations set deleted_at = now(), result_image_path = null'), '2 row(s)');
+end $$;
+
+
 -- The survey pays once.
 do $$
 declare

@@ -55,6 +55,9 @@ class _Photos extends Fake implements BaseCacheManager {
     if (file == null) return null;
     return FileInfo(file, FileSource.Cache, DateTime(2020), key);
   }
+
+  @override
+  Future<void> removeFile(String key) async => onPhone.remove(key);
 }
 
 const _path = 'https://photos.test/me/look.png';
@@ -144,6 +147,14 @@ void main() {
     photos.onPhone.clear();
     expect(await const Photo('$_path?token=new').read(photos), _png);
     expect(photos.asked, hasLength(1));
+  });
+
+  test('a photo that was deleted is off the phone, with its file', () async {
+    final file = photos.onPhone[_path] = MemoryFileSystem().file('look.png')
+      ..writeAsBytesSync(_png);
+    await const Photo('$_path?token=1').forget(photos);
+    expect(photos.onPhone, isEmpty);
+    expect(file.existsSync(), isFalse);
   });
 
   test('forgetting all photos takes the files off the phone', () async {

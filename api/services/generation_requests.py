@@ -33,6 +33,10 @@ class StillRunning(Exception):
     """The first copy is still at work, and this one cannot wait any longer."""
 
 
+class LookDeleted(Exception):
+    """The look of this request was made, and the user has deleted it since."""
+
+
 @contextmanager
 def turn(db, user_id: str, request_id: str) -> Iterator[dict | None]:
     """Gives the look if this request already has one, or None if it is ours to make.
@@ -74,7 +78,9 @@ def finished(db, user_id: str, request_id: str) -> dict | None:
         .maybe_single()
         .execute()
     )
-    return found.data if found and found.data.get("result_image_path") else None
+    if found and not found.data["result_image_path"]:
+        raise LookDeleted
+    return found.data if found else None
 
 
 def others_being_made(db, user_id: str, request_id: str) -> int:

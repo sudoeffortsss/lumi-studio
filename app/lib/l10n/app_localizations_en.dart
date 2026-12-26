@@ -244,7 +244,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wardrobeDeleteDialogBody =>
-      'This takes the look out of your library for good. Its photos are deleted together with your account.';
+      'This deletes the look and its photos. You can\'t undo this.';
 
   @override
   String get wardrobeDeleteDialogKeep => 'Keep';

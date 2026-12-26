@@ -67,9 +67,13 @@ last, and only when every photo is gone (`66f6700`). If the answer gets lost, as
 (`f171236`). The app deletes the folder with the copies itself (`2b9c565`).
 `api/tests/test_account_deletion.py` has each case on the server.
 
-**What is still so.** Deleting one *look* only takes it out of the list, on purpose since July, to
-see which looks people throw away. Its photos stay until the account is deleted, and the app says so
-now. Before, it said the photo was removed.
+**And one look.** Since July, deleting one *look* only took it out of the list, to see which looks
+people throw away. Its photos stayed until the account was deleted, while the app said the photo was
+removed. They are deleted at once now, on the server and on the phone. A selfie stays as long as
+something else uses it, as with the first look, which is made from the profile photo. The finished
+photo goes last, because the list shows every look that has one, so after a failure it is still
+there to delete again (`api/routes/portfolio.py`). Looks that were deleted before that keep their
+photos until the account goes.
 
 **Lesson.** Do not page through a list while taking things out of it. And what cannot be asked for
 twice has to come last.

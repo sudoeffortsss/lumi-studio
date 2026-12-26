@@ -373,7 +373,7 @@
     "description": "Confirmation dialog title for deleting a generation from the user's library."
   },
 
-  "wardrobeDeleteDialogBody": "This takes the look out of your library for good. Its photos are deleted together with your account.",
+  "wardrobeDeleteDialogBody": "This deletes the look and its photos. You can't undo this.",
   "@wardrobeDeleteDialogBody": {
     "description": "Confirmation dialog body explaining the destructive action."
   },

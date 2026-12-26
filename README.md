@@ -54,7 +54,7 @@ That last number is the problem the app did not solve. The survey that found it 
 | --- | --- |
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
 | [`api/`](api/) | The FastAPI backend, built for Cloud Run: 28 endpoints, one file per area in `routes/`. |
-| [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. The ones dated December 2026 never ran in production. |
+| [`supabase/`](supabase/) | The Postgres schema, as 33 migrations. The ones dated December 2026 never ran in production. |
 | [`docs/findings.md`](docs/findings.md) | 14 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, the load test, and the color matcher that paired looks with products. |
 
@@ -62,9 +62,9 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 84 Dart tests, and 107 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion.
+`make check` runs 7 repository checks, the Flutter analyzer, 86 Dart tests, and 119 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion.
 
-`make test-db` needs a Postgres. It builds the database from its migrations and tries 74 rules, such as who may read which table. Then 40 accounts claim the same reward 20 times each, over 20 connections at once: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
+`make test-db` needs a Postgres. It builds the database from its migrations and tries 76 rules, such as who may read which table. Then 40 accounts claim the same reward 20 times each, over 20 connections at once: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
 
 To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. [`api/.env.example`](api/.env.example) lists the keys. Supabase needs the migrations, anonymous sign-in turned on, two private storage buckets, `user_uploads` and `generations`, and a public one, `templates`. The database starts empty. The app brings its own copy of the looks and the persona texts. The prompts are not included, except [one as a sample](api/admin_tools/sample_prompt.txt).
 

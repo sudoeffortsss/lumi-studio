@@ -251,7 +251,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wardrobeDeleteDialogBody =>
-      'El look desaparece de tu colección para siempre. Sus fotos se borran junto con tu cuenta.';
+      'Esto borra el look y sus fotos. No se puede deshacer.';
 
   @override
   String get wardrobeDeleteDialogKeep => 'Mantener';

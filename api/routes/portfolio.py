@@ -120,28 +120,74 @@ def toggle_favorite(generation_id: UUID, user: UserPayload = Depends(verify_toke
     return {"success": True, "is_favorite": new_value}
 
 
-@router.delete("/api/generations/{generation_id}", tags=["Portfolio"])
-def delete_generation(generation_id: UUID, user: UserPayload = Depends(verify_token)):
-    """Soft delete (2026-07-07): stamp deleted_at, keep the row and the
-    result image. The list view filters on deleted_at, so the look
-    disappears for the user, and which template and input made it stays
-    on record. The row and the image go when the account is deleted
-    (users FK cascade + _sweep in account.py).
-    """
-    look_id = str(generation_id)
-    db = supabase_admin
-    res = (
-        db.table("generations")
-        .select("id, deleted_at")
-        .eq("id", look_id)
-        .eq("user_id", user.id)
+def _selfie_is_still_used(db, user_id: str, look_id: str, path: str) -> bool:
+    """The first look is made from the profile photo, and two looks can share
+    one selfie."""
+    profile = (
+        db.table("users")
+        .select("onboarding_selfie_path")
+        .eq("id", user_id)
         .maybe_single()
         .execute()
     )
-    if not res or res.data.get("deleted_at"):
+    if profile and profile.data["onboarding_selfie_path"] == path:
+        return True
+    others = (
+        db.table("generations")
+        .select("id")
+        .eq("user_id", user_id)
+        .eq("original_image_path", path)
+        .neq("id", look_id)
+        .is_("deleted_at", "null")
+        .limit(1)
+        .execute()
+    )
+    return bool(others.data)
+
+
+@router.delete("/api/generations/{generation_id}", tags=["Portfolio"])
+def delete_generation(generation_id: UUID, user: UserPayload = Depends(verify_token)):
+    """Delete a look and its photos: the finished one, the tiny preview, and the
+    selfie unless something else still shows it.
+
+    The finished photo goes last, because the list shows every look that has one.
+    So after a failure the look is still there to delete again, or nothing of it
+    is left to see.
+
+    The row stays without any photo, so it is still known which looks people
+    throw away. It keeps its request id, so that a late copy of the request
+    cannot make the look again, and charge for it again.
+    """
+    db = supabase_admin
+    look = lambda query: query.eq("id", str(generation_id)).eq("user_id", user.id)
+    found = look(
+        db.table("generations").select("deleted_at, result_image_path, original_image_path")
+    ).maybe_single().execute()
+    # Until 2026-12-26 a look was only marked as deleted, and kept its photos.
+    if not found or (found.data["deleted_at"] and not found.data["result_image_path"]):
         return {"success": True, "message": "Already deleted"}
-    deleted_at = datetime.now(timezone.utc).isoformat()
-    db.table("generations").update({"deleted_at": deleted_at}).eq("id", look_id).eq(
-        "user_id", user.id
-    ).execute()
+
+    def remove(bucket: str, path: str | None):
+        # A row from before 20261226000001 could name a file of somebody else.
+        if path and is_own_photo(user.id, path):
+            db.storage.from_(bucket).remove([path])
+
+    selfie, photo = found.data["original_image_path"], found.data["result_image_path"]
+    is_shared = lambda: _selfie_is_still_used(db, user.id, str(generation_id), selfie)
+    try:
+        if selfie and not is_shared():
+            remove("user_uploads", selfie)
+        blank = {"original_image_path": None, "thumb_preview": None}
+        look(db.table("generations").update(blank)).execute()
+        if selfie and not is_shared():
+            # Another look was deleted at the same moment, and each saw the other.
+            remove("user_uploads", selfie)
+        remove("generations", photo)
+        gone = {"result_image_path": None, "deleted_at": datetime.now(timezone.utc).isoformat()}
+        look(db.table("generations").update(gone)).execute()
+    except Exception as e:
+        print(f"Error deleting {generation_id}: {type(e).__name__}: {e}")
+        raise HTTPException(
+            status_code=500, detail="Could not delete the photo. Please try again."
+        )
     return {"success": True, "message": "Generation deleted"}

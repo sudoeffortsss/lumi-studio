@@ -58,6 +58,16 @@ class Photo {
     }
   }
 
+  /// Takes this one off the phone, because it was deleted.
+  Future<void> forget([BaseCacheManager? cache]) async {
+    cache ??= CachedNetworkImageProvider.defaultCacheManager;
+    final onPhone = await cache.getFileFromCache(key);
+    await cache.removeFile(key); // leaves the file, see [forgetAll]
+    if (onPhone != null && await onPhone.file.exists()) {
+      await onPhone.file.delete();
+    }
+  }
+
   @override
   bool operator ==(Object other) =>
       other is Photo &&

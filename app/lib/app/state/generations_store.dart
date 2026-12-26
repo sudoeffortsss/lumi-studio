@@ -12,6 +12,7 @@ import '../models/generation_job.dart';
 import '../models/product_recommendation.dart';
 import '../services/app_review.dart';
 import '../services/selfie_uploader.dart';
+import '../ui/user_photo.dart';
 
 /// Owns the currently in-flight Gemini generation job so any screen can
 /// observe it. Only one active job at a time — if a second start fires
@@ -697,10 +698,9 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
-  /// Delete a past generation. The backend hides it (a soft delete) and
-  /// keeps the row and the image until the account is deleted; we
-  /// optimistically drop it from the history list locally and revert
-  /// on failure.
+  /// Delete a past generation. The backend deletes its photos and keeps
+  /// the row without them; we optimistically drop it from the history
+  /// list locally and revert on failure.
   Future<void> deleteGeneration(String generationId) async {
     final i = _history.indexWhere((g) => g.id == generationId);
     if (i < 0) return;
@@ -715,6 +715,7 @@ class GenerationsStore extends ChangeNotifier {
       _history.removeWhere((g) => g.id == generationId);
       notifyListeners();
       unawaited(_persistHistoryCache());
+      unawaited(_forgetPhotos(removed));
     } catch (e) {
       debugPrint('deleteGeneration failed: $e — restoring');
       // If the list was loaded again meanwhile, it has the look already.
@@ -724,6 +725,18 @@ class GenerationsStore extends ChangeNotifier {
       notifyListeners();
       unawaited(_persistHistoryCache());
       rethrow;
+    }
+  }
+
+  /// The server has deleted them. If something else still shows the selfie, it
+  /// is loaded again.
+  Future<void> _forgetPhotos(GenerationItem look) async {
+    try {
+      await Photo(look.imageUrl).forget();
+      final selfie = look.originalImageUrl;
+      if (selfie != null) await Photo(selfie).forget();
+    } catch (e) {
+      debugPrint('the photos of ${look.id} are still on the phone: $e');
     }
   }
 

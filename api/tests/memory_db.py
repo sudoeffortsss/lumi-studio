@@ -152,7 +152,8 @@ class MemoryDB:
 
 
 class MemoryStorage:
-    """Buckets of files. Set `is_down` to make every change fail."""
+    """Buckets of files. Set `is_down` to make every change fail, or to the name of a
+    bucket to make only the changes there fail."""
 
     def __init__(self, **buckets):
         self.buckets, self.is_down = buckets, False
@@ -161,7 +162,7 @@ class MemoryStorage:
         files = self.buckets[name]
 
         def change(do):
-            if self.is_down:
+            if self.is_down in (True, name):
                 raise RuntimeError("storage did not answer")
             do()
 

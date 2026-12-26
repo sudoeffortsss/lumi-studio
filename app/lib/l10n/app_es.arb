@@ -86,7 +86,7 @@
   "wardrobeOpenError": "Los detalles del look aún no están listos. Reinicia la app.",
   "wardrobeFavoriteSaveFailed": "No se pudo guardar. Inténtalo de nuevo.",
   "wardrobeDeleteDialogTitle": "¿Eliminar esta creación?",
-  "wardrobeDeleteDialogBody": "El look desaparece de tu colección para siempre. Sus fotos se borran junto con tu cuenta.",
+  "wardrobeDeleteDialogBody": "Esto borra el look y sus fotos. No se puede deshacer.",
   "wardrobeDeleteDialogKeep": "Mantener",
   "wardrobeDeleteDialogConfirm": "Eliminar",
   "wardrobeDeleteFailed": "No se pudo eliminar. Inténtalo de nuevo.",
