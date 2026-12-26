@@ -18,31 +18,21 @@ def _sweep_user_storage(admin, bucket: str, user_id: str) -> int:
     under a flat "<user_id>/<filename>" path (see ai_painter_gemini.py
     and the Flutter selfie_uploader), so listing that one folder
     catches everything — including try-on selfies that never produced
-    a generations row. Paginates because storage list() caps a page at
-    100. Returns the count removed; never raises (caller treats the
-    sweep as non-blocking).
+    a generations row. list() returns at most 100, and removing a page
+    moves the rest up, so this lists from the start each time until
+    nothing more goes. Returns the count removed; never raises (caller
+    treats the sweep as non-blocking).
     """
     removed = 0
     try:
         store = admin.storage.from_(bucket)
-        offset = 0
-        page = 100
         while True:
-            items = store.list(
-                path=user_id,
-                options={"limit": page, "offset": offset},
-            ) or []
-            paths = [
-                f"{user_id}/{it['name']}"
-                for it in items
-                if it.get("name")
-            ]
-            if paths:
-                store.remove(paths)
-                removed += len(paths)
-            if len(items) < page:
+            items = store.list(path=user_id, options={"limit": 100}) or []
+            paths = [f"{user_id}/{it['name']}" for it in items if it.get("name")]
+            gone = store.remove(paths) if paths else []
+            if not gone:
                 break
-            offset += page
+            removed += len(gone)
     except Exception as e:
         print(f"⚠️ account-delete storage sweep ({bucket}) non-blocking: {e}")
     return removed
