@@ -21,9 +21,6 @@ class Settings(BaseSettings):
     # Google Gemini (AI image generation)
     GOOGLE_API_KEY: str | None = None
 
-    # OpenAI (GPT Image generation)
-    OPENAI_API_KEY: str | None = None
-
     # RapidAPI (Sephora product sync)
     RAPID_API_KEY: str | None = None
     RAPID_API_HOST: str | None = None

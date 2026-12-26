@@ -417,8 +417,7 @@ class SubscriptionManager:
         affected row count so a silent zero-row update (user_id miss,
         RLS rejection, etc.) shows up in Cloud Run logs.
 
-        Mirrors apply_subscription_event (webhook path): when a user
-        transitions from non-subscribed → subscribed, open a fresh
+        When a user transitions from non-subscribed → subscribed, open a fresh
         usage-cap period (period_started_at = now, period_generations
         = 0). Without this, the daily-cap check sees pre-subscription
         trial generations as "today's usage" and locks the user out

@@ -73,53 +73,5 @@ def print_schema():
             print(f"  {col_name}: {col_type} {nullable}{default_str}{extra}")
 
 
-def get_schema_as_dict() -> dict:
-    """
-    Simplified schema, for callers that want to work with it rather than read it.
-    Shape: {
-        "table_name": {
-            "columns": {
-                "col_name": {
-                    "type": "uuid",
-                    "nullable": False,
-                    "default": "gen_random_uuid()",
-                    "is_pk": True,
-                    "fk": {"table": "users", "column": "id"} | None
-                }
-            }
-        }
-    }
-    """
-    import re
-    definitions = get_all_table_definitions()
-    result = {}
-
-    for table_name, schema in definitions.items():
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
-
-        columns = {}
-        for col_name, col_def in properties.items():
-            desc = col_def.get("description", "")
-
-            # foreign key
-            fk = None
-            fk_match = re.search(r"<fk table='(\w+)' column='(\w+)'/>", desc)
-            if fk_match:
-                fk = {"table": fk_match.group(1), "column": fk_match.group(2)}
-
-            columns[col_name] = {
-                "type": col_def.get("format", col_def.get("type", "unknown")),
-                "nullable": col_name not in required,
-                "default": col_def.get("default"),
-                "is_pk": "<pk/>" in desc,
-                "fk": fk
-            }
-
-        result[table_name] = {"columns": columns}
-
-    return result
-
-
 if __name__ == "__main__":
     print_schema()

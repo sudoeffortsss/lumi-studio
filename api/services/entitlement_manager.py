@@ -31,24 +31,14 @@ Why hybrid (daily + period) not just period:
     "Lumi resets tomorrow" message daily, while the period cap
     controls aggregate cost. Whichever hits first.
 
-Cap-hit routing (V1.0.1, post-2026-05-15):
-    Subscriber + cap hit (daily OR period) + credit_balance > 0:
-        ALLOW — funded by credit. consumed_from='credit'.
-        record_generation routes to credit_manager.consume_credit().
-    Subscriber + cap hit + credit_balance == 0:
-        BLOCK with daily_cap_hit / period_cap_hit reason +
-        can_buy_credits=True. Frontend opens the PAYG floating window
-        (3 SKUs: $1.99/5, $4.99/20, $9.99/50). The "Adjust plan →"
-        link inside the window still routes to the upgrade-ladder
-        paywall (Weekly→{M,Y}, Monthly→{Y}).
-    Trial exhausted: the credit-pack window, with a link to the
-        subscription plans.
-
-    The "friendly snackbar on daily cap" + "upgrade-ladder paywall
-    on period cap" behaviors documented in earlier versions of this
-    file are SUPERSEDED. The orange capsule (lib/app/ui/
-    lumi_top_banner.dart LumiNotifications) is no longer fired on
-    cap-hit — it's reserved for non-paywall notifications.
+At a cap:
+    A subscriber with credits goes on. The look is paid with a credit
+        (consumed_from='credit').
+    A subscriber without credits is blocked with daily_cap_hit or
+        period_cap_hit, and can_buy_credits=True. The app opens the
+        credit-pack window.
+    With the free looks used up it is the same window, with a link to
+        the subscription plans.
 
 The manager exposes:
     can_generate(user_id) -> EntitlementCheck
@@ -59,8 +49,6 @@ The manager exposes:
     record_generation(user_id) -> None
         Increment counters. Call AFTER a successful generation —
         failed generations don't burn quota.
-    apply_subscription_event(user_id, event_type, product_id) -> None
-        Not called. The webhook triggers a full sync instead.
 """
 
 from __future__ import annotations
@@ -125,21 +113,6 @@ PERIOD_DAYS_BY_PERIOD = {
     "weekly":   7,
     "monthly": 30,
     "yearly":  30,
-}
-
-# RevenueCat event types, read only by apply_subscription_event below,
-# which is not called any more.
-RC_GRANT_EVENTS = {
-    "INITIAL_PURCHASE",
-    "RENEWAL",
-    "PRODUCT_CHANGE",
-    "UNCANCELLATION",
-}
-RC_REVOKE_EVENTS = {
-    "EXPIRATION",
-    "CANCELLATION",  # cancellation = won't renew, but stays active until expiry
-    "BILLING_ISSUE",
-    "SUBSCRIBER_ALIAS",  # rare; treat conservatively as revoke until next event
 }
 
 
@@ -511,89 +484,6 @@ def _counters_after(user: dict, consumed_from: str) -> dict:
     return {"trial_generations_used": int(user.get("trial_generations_used") or 0) + 1}
 
 
-def apply_subscription_event(
-    user_id: str,
-    event_type: str,
-    product_id: Optional[str] = None,
-    expiration_at_ms: Optional[int] = None,
-) -> None:
-    """**DEPRECATED 2026-05-14.** Kept for reference / rollback.
-
-    The webhook handler at `/api/webhooks/revenuecat` now follows
-    RC's canonical pattern: webhook as trigger → call
-    `subscription_manager.sync_with_revenuecat(user_id)` → write
-    full normalized state from RC REST API. This event-payload-
-    diff function is no longer called anywhere in production code.
-
-    Why we moved off this function:
-      - Each RC event type has different payload shape; this code
-        only handled a hardcoded subset (GRANT/REVOKE sets), so any
-        new RC event type would silently no-op
-      - Diff-based state mutation drifts on dropped events; full-
-        snapshot pull is naturally self-correcting
-      - sync_with_revenuecat already existed for the client-triggered
-        `/api/subscription/sync` path, so unifying on it removes
-        two-codepath divergence risk
-
-    Original docstring follows:
-
-    Webhook entrypoint. Maps a RevenueCat event onto users row.
-
-    Idempotent: replays of the same event leave state correct (the
-    event's expiration_at is authoritative — we don't accumulate).
-    """
-    db = _db()
-    payload: dict = {}
-
-    if event_type in RC_GRANT_EVENTS:
-        payload["is_subscribed"] = True
-        if product_id:
-            payload["subscription_period"] = _period_from_product_id(product_id)
-        if expiration_at_ms is not None:
-            payload["subscription_end_date"] = _ms_to_iso(expiration_at_ms)
-        # New subscription opens a fresh usage-cap period at grant
-        # time. Existing subscribers renewing keep their period
-        # (don't penalize the calendar boundary).
-        #
-        # Same-day-re-subscribe symmetry with subscription_manager.py:
-        # also reset `daily_generations` on a true non-sub → sub
-        # transition. Without this a user who expires + resubscribes
-        # within the same UTC day inherits the prior subscription's
-        # daily counter and gets daily_cap_hit on the very next
-        # generation. last_generation_at intentionally left alone to
-        # preserve DAU/WAU analytics — daily_generations=0 plus the
-        # existing UTC-date-equality branch in record_generation is
-        # sufficient to make the next gen increment from 0 → 1.
-        existing = _load_user(user_id)
-        if existing and not _is_subscription_active(existing):
-            payload["period_started_at"] = datetime.now(timezone.utc).isoformat()
-            payload["period_generations"] = 0
-            payload["daily_generations"] = 0
-    elif event_type in RC_REVOKE_EVENTS:
-        # CANCELLATION ≠ EXPIRATION in RC's model: cancellation just
-        # sets won't-renew, the user stays subscribed until
-        # subscription_end_date. EXPIRATION is the actual cutoff.
-        if event_type == "EXPIRATION":
-            payload["is_subscribed"] = False
-            payload["subscription_period"] = None
-        elif expiration_at_ms is not None:
-            # CANCELLATION: keep is_subscribed=true but record the
-            # confirmed end date so a subsequent EXPIRATION webhook
-            # is consistent.
-            payload["subscription_end_date"] = _ms_to_iso(expiration_at_ms)
-    else:
-        print(f"EntitlementManager: ignoring unknown RC event '{event_type}'")
-        return
-
-    if not payload:
-        return
-
-    try:
-        db.table("users").update(payload).eq("id", user_id).execute()
-    except Exception as e:
-        print(f"EntitlementManager.apply_subscription_event failed: {e}")
-
-
 def get_state(user_id: str) -> dict:
     """Public read used by /api/entitlement to populate client UI
     (paywall messaging, "X gens left" badges, upgrade-ladder
@@ -872,22 +762,3 @@ def _parse_ts(val) -> Optional[datetime]:
         except Exception:
             return None
     return None
-
-
-def _ms_to_iso(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).isoformat()
-
-
-def _period_from_product_id(product_id: str) -> str:
-    """Heuristic mapping product_id → 'weekly' | 'monthly' | 'yearly'.
-    Substring match keeps it resilient to the exact App Store product
-    naming (e.g. 'lumi_pro_monthly', 'lumi_pro_yearly_5999',
-    'lumi_pro_weekly_699'). Defaults to 'monthly' on ambiguity (the
-    safest middle cap).
-    """
-    pid = product_id.lower()
-    if "year" in pid or "annual" in pid or "yr" in pid:
-        return "yearly"
-    if "week" in pid or "wk" in pid:
-        return "weekly"
-    return "monthly"
