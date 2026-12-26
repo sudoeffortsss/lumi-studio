@@ -35,6 +35,7 @@ import '../ui/smart_look_image.dart';
 import '../ui/tokens.dart';
 import 'main_shell.dart';
 import 'paywall_screen.dart';
+import 'try_on_selfie_screen.dart';
 
 /// Payoff screen after Result — large after-makeup selfie + amber
 /// frosted bottom panel with the look's identity and shoppable
@@ -900,6 +901,9 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           ),
         ),
 
+        if (widget.look.viewOnlyNote case final note? when liveHist == null)
+          _ViewOnlyButton(note: note, sheetSize: _initSize),
+
         // Bottom sheet — slides up over the lower portion of the
         // photo. Save / Share / Compare live inside its top handle
         // row.
@@ -910,6 +914,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           initSize: _initSize,
           maxSize: _maxSize,
           onTogglePeek: _togglePeeking,
+          canCompare: widget.look.viewOnlyNote == null || liveHist != null,
           // Save / Share are enabled when we have *something*
           // personalised to act on — either a complete in-flight job
           // for this look, or a durable historical entry. For browsing
@@ -1119,14 +1124,16 @@ class _BeforePhoto extends StatelessWidget {
     final local = localPath;
     if (local != null && local.isNotEmpty) {
       return SizedBox.expand(
-        child: Image.file(
-          File(local),
-          fit: BoxFit.cover,
-          alignment: const Alignment(0, -0.4),
+        child: Image(
           // Downsample the raw camera/gallery selfie to display size —
           // a full-res capture is huge and stays resident. See
           // [_fullBleedDecodeCap].
-          cacheHeight: _fullBleedDecodeCap(context),
+          image: ResizeImage(
+            FileImage(File(local)),
+            height: _fullBleedDecodeCap(context),
+          ),
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.4),
           // File missing/unreadable (rare temp-dir cleanup mid-session)
           // → fall back to the neutral cream backdrop, same as a null
           // signed URL. Never the wrong face.
@@ -1166,6 +1173,66 @@ class _BeforePhoto extends StatelessWidget {
 /// Floating "BEFORE" pill shown over the photo while peeking.
 /// Cream pill with brand.accent text — quiet, editorial, doesn't
 /// compete with the photo.
+/// Shown on a look that can be opened but not tried on. Says why, and takes
+/// the user to the first look that can be. Sits on the photo, just above the
+/// resting position of the bottom sheet.
+class _ViewOnlyButton extends StatelessWidget {
+  const _ViewOnlyButton({required this.note, required this.sheetSize});
+
+  final String note;
+
+  /// Resting height of the bottom sheet, as a fraction of the screen.
+  final double sheetSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = LookBundleScope.of(context).firstTryOn;
+    return Positioned(
+      left: AppSpace.lg,
+      right: AppSpace.lg,
+      bottom: MediaQuery.sizeOf(context).height * sheetSize + AppSpace.md,
+      child: Center(
+        child: Material(
+          color: brand.accentHi,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            onTap: target == null
+                ? null
+                : () => TryOnSelfieScreen.open(context, templateId: target.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+                vertical: AppSpace.sm,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      note,
+                      textAlign: TextAlign.center,
+                      style: AppText.labelStrong().copyWith(
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.sm),
+                  const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BeforeBadge extends StatelessWidget {
   const _BeforeBadge();
 
@@ -1645,6 +1712,9 @@ class _BottomPanel extends StatefulWidget {
   final double maxSize;
   final VoidCallback onTogglePeek;
 
+  /// False on a view-only look: there is no result to compare with.
+  final bool canCompare;
+
   /// True when there's *something* personalised to save or share —
   /// either a completed in-flight job for this look or a durable past
   /// generation handed in via [FullLookScreen.historicalItem]. False →
@@ -1664,6 +1734,7 @@ class _BottomPanel extends StatefulWidget {
     required this.initSize,
     required this.maxSize,
     required this.onTogglePeek,
+    required this.canCompare,
     required this.canAct,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -1753,6 +1824,7 @@ class _BottomPanelState extends State<_BottomPanel> {
                       minSize: widget.minSize,
                       maxSize: widget.maxSize,
                       onTogglePeek: widget.onTogglePeek,
+                      canCompare: widget.canCompare,
                       canAct: widget.canAct,
                       isFavorite: widget.isFavorite,
                       onToggleFavorite: widget.onToggleFavorite,
@@ -1818,10 +1890,11 @@ class _PanelHeader extends StatelessWidget {
   final double minSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
+  final bool canCompare;
 
   /// Save / Share enabled when something personalised exists. Compare
-  /// is independent — it always works against whatever Before photo
-  /// is available.
+  /// is independent — it works against whatever Before photo is
+  /// available, unless the look is view-only.
   final bool canAct;
   final bool isFavorite;
   final VoidCallback onToggleFavorite;
@@ -1831,6 +1904,7 @@ class _PanelHeader extends StatelessWidget {
     required this.minSize,
     required this.maxSize,
     required this.onTogglePeek,
+    required this.canCompare,
     required this.canAct,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -1933,6 +2007,7 @@ class _PanelHeader extends StatelessWidget {
                       // Dark FullLook panel — bump pebble fill to
                       // stay legible against the gradient.
                       fillAlpha: 0.22,
+                      enabled: canCompare,
                       onTap: onTogglePeek,
                     ),
                     const SizedBox(width: AppSpace.xs),
@@ -2122,13 +2197,13 @@ class _FocusRow extends StatelessWidget {
     // Label values come from curated JSON (typically Lips/Eyes/Cheeks/Brows).
     switch (label.trim().toLowerCase()) {
       case 'lips':
-        return Symbols.lips_rounded;
+        return Symbols.lips;
       case 'eyes':
         return Icons.remove_red_eye_rounded;
       case 'cheeks':
         // Material Symbols doesn't expose a dedicated "chin" glyph; the
         // closest lower-face cue in the set is a face variant icon.
-        return Symbols.face_6_rounded;
+        return Icons.face_6_rounded;
       case 'brows':
         // No dedicated brow icon in Material; brush reads as "groom/shape".
         return Icons.brush_rounded;
@@ -2167,6 +2242,8 @@ class _FocusRow extends StatelessWidget {
             resolvedIcon,
             color: Colors.white,
             size: Responsive.size(context, 18),
+            // Drawn small, so use the small optical size. Flutter defaults to 48.
+            opticalSize: 24,
           ),
         ),
         const SizedBox(width: AppSpace.md),

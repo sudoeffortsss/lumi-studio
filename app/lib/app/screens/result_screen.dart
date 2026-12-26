@@ -118,7 +118,7 @@ class _ResultScreenState extends State<ResultScreen> {
     // rides along only as analytics metadata. Bail early if no
     // template is bound (defensive — shouldn't happen post-curation).
     final repo = LookBundleScope.of(context);
-    final primaryTemplateId = repo.primaryBundleFor(result.archetypeId)?.id;
+    final primaryTemplateId = repo.tryOnBundleFor(result.archetypeId)?.id;
     if (primaryTemplateId == null) {
       LumiNotifications.show(
         context,
@@ -175,7 +175,7 @@ class _ResultScreenState extends State<ResultScreen> {
     // wrong rather than mash the CTA wondering why nothing happens.
     final lookId = LookBundleScope.of(
       context,
-    ).primaryBundleFor(result.archetypeId)?.id;
+    ).tryOnBundleFor(result.archetypeId)?.id;
     if (lookId == null) {
       debugPrint(
         '[ResultScreen] No look bundle for archetype '

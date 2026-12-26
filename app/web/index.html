@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lumi Studio, an iOS makeup try-on app, running in the browser on sample data.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lumi Studio demo">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Lumi Studio, browser demo</title>
+  <style>
+    :root { --cream: #f4eee6; --ink: #2b2521; --soft: #7d726a; --accent: #d9691e; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--cream); color: var(--ink);
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    #page { min-height: 100%; display: flex; align-items: center; justify-content: center; gap: 72px; padding: 24px; }
+    #about { max-width: 340px; }
+    #about h1 { margin: 0 0 12px; font-size: 32px; font-weight: 300; letter-spacing: -0.4px; }
+    #about h1 b { color: var(--accent); font-weight: 300; }
+    #about p { margin: 0 0 14px; }
+    #about .note { color: var(--soft); font-size: 14px; }
+    #about a { color: var(--accent); }
+    /* The app was designed for a phone, so the desktop page gives it one. */
+    #phone { position: relative; width: 402px; height: min(874px, calc(100vh - 48px)); flex: none; overflow: hidden;
+      border-radius: 44px; background: #fff; box-shadow: 0 0 0 10px #1d1a18, 0 30px 70px rgba(60, 40, 20, .28); }
+    #app { width: 100%; height: 100%; }
+    /* Drawn over the safe areas that lib/demo/demo_binding.dart reports. */
+    #status, #home { position: absolute; left: 0; right: 0; pointer-events: none; }
+    #status { top: 0; height: 54px; display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 30px 0 44px; font-size: 16px; font-weight: 600; color: #111; }
+    #status i { position: absolute; left: 50%; top: 12px; width: 118px; height: 34px; margin-left: -59px;
+      border-radius: 17px; background: #000; }
+    #home { bottom: 8px; width: 134px; height: 5px; margin: auto; border-radius: 3px; background: #111; }
+    @media (max-width: 860px) {
+      #page { display: block; padding: 0; }
+      #about, #status, #home { display: none; }
+      #phone { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="page">
+  <section id="about">
+    <h1><b>Lumi</b> Studio</h1>
+    <p>An iOS app that shows a makeup look on your own selfie. This is the same Flutter code, compiled for the browser.</p>
+    <p>Try it: open the gallery, pick <b>Champagne</b> or <b>Noir</b>, take the sample photo, then compare before and after.</p>
+    <p><a href="?">Start at home</a> or <a href="?onboarding">start as a new user</a>.</p>
+    <p class="note">Everything here is sample data, and nothing leaves your browser. The portraits are AI-generated, and results are saved images, not live model output. Purchases are off. The app was on the App Store until September 30, 2026; the service is shut down.</p>
+  </section>
+  <main id="phone">
+    <div id="app"></div>
+    <div id="status" aria-hidden="true">9:41<i></i>
+      <svg width="27" height="13" viewBox="0 0 27 13"><rect x=".5" y=".5" width="22" height="12" rx="3.5" fill="none" stroke="#111" opacity=".5"/><rect x="2" y="2" width="19" height="9" rx="2" fill="#111"/><path d="M24 4.5v4a2.2 2.2 0 0 0 0-4z" fill="#111" opacity=".5"/></svg>
+    </div>
+    <div id="home" aria-hidden="true"></div>
+  </main>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

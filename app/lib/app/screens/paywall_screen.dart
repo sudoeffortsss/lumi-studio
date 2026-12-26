@@ -192,6 +192,13 @@ class _PaywallScreenState extends State<PaywallScreen> {
       '[Paywall] _loadOfferings start · '
       'manager.isConfigured=${manager.isConfigured}',
     );
+    if (!manager.isAvailable) {
+      setState(() {
+        _loadingOfferings = false;
+        _errorMessage = AppLocalizations.of(context)!.purchasesOff;
+      });
+      return;
+    }
     setState(() {
       _loadingOfferings = true;
       _errorMessage = null;
@@ -527,7 +534,9 @@ class _PaywallScreenState extends State<PaywallScreen> {
                         else if (_errorMessage != null)
                           _ErrorState(
                             message: _errorMessage!,
-                            onRetry: _loadOfferings,
+                            onRetry: SubscriptionScope.of(context).isAvailable
+                                ? _loadOfferings
+                                : null,
                           )
                         else
                           _TierStack(

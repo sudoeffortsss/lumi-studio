@@ -64,6 +64,11 @@ class SubscriptionManager extends ChangeNotifier {
   Offerings? _offerings;
 
   bool get isConfigured => _configured;
+
+  /// False when this build has no RevenueCat key for the platform, as in the
+  /// browser demo. Nothing can be bought, so screens say that instead of
+  /// blaming the connection.
+  bool get isAvailable => _apiKeyForPlatform().isNotEmpty;
   CustomerInfo? get customerInfo => _customerInfo;
   Offerings? get offerings => _offerings;
 

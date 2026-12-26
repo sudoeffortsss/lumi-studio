@@ -47,6 +47,11 @@ class LookBundle {
   /// from V1's `templates.ai_prompt` row; do not mutate at runtime.
   final String aiPrompt;
 
+  /// Set when this look can be opened but not tried on. The text says why and
+  /// is shown on the look page. Only the browser demo sets it, for looks that
+  /// have no saved result.
+  final String? viewOnlyNote;
+
   const LookBundle({
     required this.id,
     required this.archetypeId,
@@ -58,6 +63,7 @@ class LookBundle {
     this.applicationSteps = const [],
     required this.picks,
     required this.aiPrompt,
+    this.viewOnlyNote,
   });
 
   LookBundle copyWith({
@@ -70,6 +76,7 @@ class LookBundle {
     List<ApplicationStep>? applicationSteps,
     List<ProductPick>? picks,
     String? aiPrompt,
+    String? viewOnlyNote,
   }) => LookBundle(
     id: id,
     archetypeId: archetypeId ?? this.archetypeId,
@@ -81,6 +88,7 @@ class LookBundle {
     applicationSteps: applicationSteps ?? this.applicationSteps,
     picks: picks ?? this.picks,
     aiPrompt: aiPrompt ?? this.aiPrompt,
+    viewOnlyNote: viewOnlyNote ?? this.viewOnlyNote,
   );
 
   factory LookBundle.fromJson(Map<String, dynamic> json) => LookBundle(
@@ -100,6 +108,7 @@ class LookBundle {
         .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
         .toList(),
     aiPrompt: json['ai_prompt'] as String? ?? '',
+    viewOnlyNote: json['view_only_note'] as String?,
   );
 }
 

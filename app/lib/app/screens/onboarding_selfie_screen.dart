@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
@@ -138,7 +139,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (fresh == null) return;
       final primary = LookBundleScope.of(
         context,
-      ).primaryBundleFor(fresh.archetypeId);
+      ).tryOnBundleFor(fresh.archetypeId);
       if (primary == null) return;
       GenerationsScope.of(context).prefetchProductsForTemplate(primary.id);
     });
@@ -176,7 +177,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
         // bgra8888 (iOS) / nv21 (Android); takePicture still writes a JPEG
         // file regardless. With guidance off, keep the plain jpeg group.
         imageFormatGroup: kLiveSelfieGuidance
-            ? (Platform.isAndroid
+            ? (defaultTargetPlatform == TargetPlatform.android
                   ? ImageFormatGroup.nv21
                   : ImageFormatGroup.bgra8888)
             : ImageFormatGroup.jpeg,
@@ -549,7 +550,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     final fresh = widget.freshResult;
     if (fresh != null) {
       final repo = LookBundleScope.of(context);
-      final primary = repo.primaryBundleFor(fresh.archetypeId);
+      final primary = repo.tryOnBundleFor(fresh.archetypeId);
       if (primary == null) {
         // Library wasn't seeded / refreshed in time. Surface the
         // failure here and bail to MainShell so the user isn't stuck
@@ -957,7 +958,7 @@ class _SelfiePreview extends StatelessWidget {
               Transform(
                 alignment: Alignment.center,
                 transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
-                child: Image.file(captured!, fit: BoxFit.cover),
+                child: Image(image: FileImage(captured!), fit: BoxFit.cover),
               )
             else if (camera != null && camera!.value.isInitialized)
               _MirroredCameraPreview(controller: camera!)

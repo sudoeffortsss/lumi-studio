@@ -31,6 +31,7 @@
   "paywallDisclaimerWeekly": "{price} facturado semanalmente · cancela cuando quieras",
 
   "paywallLoadError": "No se pudieron cargar las opciones de suscripción. Revisa tu conexión e inténtalo de nuevo.",
+  "purchasesOff": "Las compras están desactivadas en esta demo.",
   "paywallNoProductsError": "No hay productos de suscripción disponibles. Asegúrate de que tus productos estén configurados en App Store Connect Y vinculados a una Oferta en RevenueCat.",
   "paywallTryAgain": "Inténtalo de nuevo",
   "paywallWelcomeQueen": "Bienvenida a Lumi Queen",

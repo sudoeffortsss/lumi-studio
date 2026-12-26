@@ -359,11 +359,12 @@ class CreditPackFloatingWindow {
     if (proactive) {
       final l10n = AppLocalizations.of(context);
       if (l10n == null) return;
+      final available = SubscriptionScope.of(context).isAvailable;
       LumiNotifications.show(
         context,
-        l10n.creditPackLoadError,
+        available ? l10n.creditPackLoadError : l10n.purchasesOff,
         icon: null,
-        tone: LumiCapsuleTone.error,
+        tone: available ? LumiCapsuleTone.error : LumiCapsuleTone.primary,
         duration: const Duration(seconds: 4),
       );
       return;

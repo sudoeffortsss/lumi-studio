@@ -103,6 +103,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t load subscription options. Check your connection and try again.';
 
   @override
+  String get purchasesOff => 'Purchases are turned off in this demo.';
+
+  @override
   String get paywallNoProductsError =>
       'No subscription products available. Make sure your products are configured in App Store Connect AND attached to an Offering in RevenueCat.';
 

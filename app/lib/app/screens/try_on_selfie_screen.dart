@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
@@ -96,6 +97,17 @@ class TryOnSelfieScreen extends StatefulWidget {
     BuildContext context, {
     required String templateId,
   }) async {
+    // A view-only look has no try-on. Show the look itself instead.
+    final look = LookBundleScope.of(context).bundle(templateId);
+    if (look?.viewOnlyNote != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FullLookScreen(lookBundleId: templateId),
+        ),
+      );
+      return;
+    }
+
     // Atomic-purchase-flow guard (2026-05-18). If a PAYG floating
     // window OR PaywallScreen is open right now, the user is mid-
     // purchase. Silently ignore the tap — see EntitlementStore.
@@ -475,7 +487,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         // bgra8888 (iOS) / nv21 (Android); takePicture still writes a JPEG
         // file regardless. With guidance off, keep the plain jpeg group.
         imageFormatGroup: kLiveSelfieGuidance
-            ? (Platform.isAndroid
+            ? (defaultTargetPlatform == TargetPlatform.android
                   ? ImageFormatGroup.nv21
                   : ImageFormatGroup.bgra8888)
             : ImageFormatGroup.jpeg,
@@ -1250,7 +1262,7 @@ class _SelfiePreview extends StatelessWidget {
               Transform(
                 alignment: Alignment.center,
                 transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
-                child: Image.file(captured!, fit: BoxFit.cover),
+                child: Image(image: FileImage(captured!), fit: BoxFit.cover),
               )
             else if (camera != null && camera!.value.isInitialized)
               _MirroredCameraPreview(controller: camera!)

@@ -42,9 +42,9 @@ class SelfieSetupHints extends StatelessWidget {
       runSpacing: AppSpace.xs,
       children: [
         _Hint(icon: Symbols.eyeglasses_rounded, text: l10n.selfieGuideGlasses),
-        _Hint(icon: Symbols.face_6_rounded, text: l10n.selfieGuideHair),
+        _Hint(icon: Icons.face_6_rounded, text: l10n.selfieGuideHair),
         if (showLighting)
-          _Hint(icon: Symbols.wb_sunny_rounded, text: l10n.selfieGuideLighting),
+          _Hint(icon: Icons.wb_sunny_rounded, text: l10n.selfieGuideLighting),
       ],
     );
   }
@@ -64,7 +64,8 @@ class _Hint extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: brand.inkSoft),
+        // Drawn small, so use the small optical size. Flutter defaults to 48.
+        Icon(icon, size: 14, opticalSize: 24, color: brand.inkSoft),
         const SizedBox(width: AppSpace.xxs),
         Text(text, style: appText(12, FontWeight.w500, color: brand.inkSoft)),
       ],

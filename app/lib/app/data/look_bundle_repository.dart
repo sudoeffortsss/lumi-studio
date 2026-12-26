@@ -62,13 +62,16 @@ class LookBundleRepository extends ChangeNotifier {
   /// changed) — that's the wanted "newly DB-published template can
   /// surface as Today's Edit without an app update" behaviour.
   LookBundle? bundleForToday({String? userId}) {
-    if (_all.isEmpty) return null;
+    // Sort ids for a stable index ordering across `refresh()` calls.
+    final ids = [
+      for (final b in _all)
+        if (b.viewOnlyNote == null) b.id,
+    ]..sort();
+    if (ids.isEmpty) return null;
     final now = DateTime.now().toUtc();
     final dateKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     final seed = '$dateKey:${userId ?? ''}';
-    // Sort ids for a stable index ordering across `refresh()` calls.
-    final ids = _byId.keys.toList()..sort();
     // Mask the sign bit so the result is always non-negative — `.abs()`
     // would overflow back to negative on Int.min.
     final index = (seed.hashCode & 0x7fffffff) % ids.length;
@@ -93,6 +96,17 @@ class LookBundleRepository extends ChangeNotifier {
       firstMatch ??= b;
     }
     return firstMatch;
+  }
+
+  /// The first look that can be tried on, in catalogue order.
+  LookBundle? get firstTryOn =>
+      _all.where((b) => b.viewOnlyNote == null).firstOrNull;
+
+  /// The look to try on for this archetype: its primary look, or
+  /// [firstTryOn] when that one is view-only.
+  LookBundle? tryOnBundleFor(String archetypeId) {
+    final primary = primaryBundleFor(archetypeId);
+    return primary?.viewOnlyNote == null ? primary : firstTryOn;
   }
 
   Future<void> loadSeed() async {
