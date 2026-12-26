@@ -37,20 +37,25 @@ Future<String> uploadSelfieToSupabase(File selfie, {String prefix = ''}) async {
   // timeout/socket drop, the retry OVERWRITES the same (unique, per-call
   // timestamped) path instead of getting a 409 "already exists" that would
   // surface a successful upload as a failure.
+  // A network that takes the photo and never answers ends a try after 30
+  // seconds, and only twice, because the user may be looking at a spinner.
   const maxRetries = 3; // 4 tries total
   for (var attempt = 0; ; attempt++) {
     try {
-      await supabase.storage.from('user_uploads').upload(
+      await supabase.storage
+          .from('user_uploads')
+          .upload(
             path,
             selfie,
             fileOptions: FileOptions(
               contentType: 'image/$safeExt',
               upsert: true,
             ),
-          );
+          )
+          .timeout(const Duration(seconds: 30));
       return path;
     } on TimeoutException catch (e) {
-      if (attempt >= maxRetries) rethrow;
+      if (attempt >= 1) rethrow;
       debugPrint('selfie upload timeout (attempt ${attempt + 1}): $e');
     } on SocketException catch (e) {
       if (attempt >= maxRetries) rethrow;
