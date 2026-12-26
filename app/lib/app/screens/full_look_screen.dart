@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../../l10n/app_localizations.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/look_bundle_repository.dart';
@@ -468,8 +467,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     }
   }
 
-  /// Takes the photo from the disk cache, under the key it was shown with, so
-  /// that sharing does not download it again and also works offline.
   Future<void> _share(String url, String lookTitle) async {
     // Debounce rapid taps. Without this, a second tap fires a new
     // Share.shareXFiles while the first sheet is still being
@@ -480,13 +477,12 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     if (_sharing) return;
     _sharing = true;
     try {
-      final file = await DefaultCacheManager()
-          .getSingleFile(url, key: Photo(url).key);
+      final photo = await Photo(url).read();
       // Stamp the Lumi wordmark before the image leaves the app, so the
       // shared (or saved-to-Photos) copy carries the brand — the
       // distribution hook. The in-app image and the disk cache are
       // left untouched; only this exported temp copy is watermarked.
-      final sharePath = await watermarkedShareFile(await file.readAsBytes());
+      final sharePath = await watermarkedShareFile(photo);
       if (!mounted) return;
       await Share.shareXFiles(
         [XFile(sharePath)],

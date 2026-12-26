@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:beauty_persona/app/ui/pinned_image.dart';
 import 'package:beauty_persona/app/ui/user_photo.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file/file.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -30,6 +31,27 @@ class _Photos extends Fake implements BaseCacheManager {
     if (url.endsWith('expired')) throw Exception('400: the link has expired');
     final file = MemoryFileSystem().file('photo.png')..writeAsBytesSync(_png);
     yield FileInfo(file, FileSource.Online, DateTime(2099), url);
+  }
+
+  @override
+  Future<File> getSingleFile(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+  }) async =>
+      (await getFileStream(url, key: key).first as FileInfo).file;
+
+  /// Photos that were loaded a long time ago.
+  final onPhone = <String, File>{};
+
+  @override
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async {
+    final file = onPhone[key];
+    if (file == null) return null;
+    return FileInfo(file, FileSource.Cache, DateTime(2020), key);
   }
 }
 
@@ -108,6 +130,17 @@ void main() {
       ),
     );
     expect(shows(tester), isTrue, reason: 'at once, without loading it again');
+    expect(photos.asked, hasLength(1));
+  });
+
+  test('a photo on the phone is read from there, however old it is', () async {
+    photos.onPhone[_path] = MemoryFileSystem().file('old.png')
+      ..writeAsBytesSync(_png);
+    expect(await const Photo('$_path?token=expired').read(photos), _png);
+    expect(photos.asked, isEmpty);
+
+    photos.onPhone.clear();
+    expect(await const Photo('$_path?token=new').read(photos), _png);
     expect(photos.asked, hasLength(1));
   });
 }

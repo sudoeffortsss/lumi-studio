@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 /// One photo of the user, at one size.
 ///
@@ -29,6 +32,16 @@ class Photo {
         height,
         CachedNetworkImageProvider(url, cacheKey: key),
       );
+
+  /// The file, from the phone if it is there. Its age does not matter, because
+  /// a photo never changes under its key. The cache alone would load it again
+  /// after an hour, and by then the link has expired too.
+  Future<Uint8List> read([BaseCacheManager? cache]) async {
+    cache ??= DefaultCacheManager();
+    final onPhone = await cache.getFileFromCache(key);
+    final file = onPhone?.file ?? await cache.getSingleFile(url, key: key);
+    return file.readAsBytes();
+  }
 
   @override
   bool operator ==(Object other) =>
