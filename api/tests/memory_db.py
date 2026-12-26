@@ -147,7 +147,8 @@ class MemoryStorage:
             upload=lambda path, file, file_options=None: change(lambda: files.update({path: file})),
             remove=lambda paths: change(lambda: [files.pop(p, None) for p in paths]),
             create_signed_url=lambda path, seconds: {"signedURL": f"https://signed.test/{path}"},
+            # A file that is not there gets no link, and no error is raised.
             create_signed_urls=lambda paths, seconds: [
-                {"signedURL": f"https://signed.test/{p}"} for p in paths
+                {"signedURL": f"https://signed.test/{p}" if p in files else None} for p in paths
             ],
         )

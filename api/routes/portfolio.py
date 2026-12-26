@@ -52,6 +52,11 @@ def get_generations(user: UserPayload = Depends(verify_token)):
 
         items = []
         for row, result_s in zip(rows, result_signed):
+            if not result_s.get("signedURL"):
+                # Storage has no such file. There is nothing to show for this
+                # look, and the others must still be listed.
+                print(f"[Generations] {row['id']} has no photo in storage")
+                continue
             orig_path = row.get("original_image_path")
             items.append(
                 res_models.GenerationItem(
