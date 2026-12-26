@@ -12,7 +12,7 @@ router = APIRouter()
 # Account — Apple App Store Guideline 5.1.1(v) account deletion.
 # ==================================================================
 def _sweep_user_storage(admin, bucket: str, user_id: str) -> int:
-    """Best-effort delete of every object under <user_id>/ in `bucket`.
+    """Delete every object under <user_id>/ in `bucket`, and say how many.
 
     Both the `generations` and `user_uploads` buckets key every object
     under a flat "<user_id>/<filename>" path (see ai_painter_gemini.py
@@ -20,21 +20,15 @@ def _sweep_user_storage(admin, bucket: str, user_id: str) -> int:
     catches everything — including try-on selfies that never produced
     a generations row. list() returns at most 100, and removing a page
     moves the rest up, so this lists from the start each time until
-    nothing more goes. Returns the count removed; never raises (caller
-    treats the sweep as non-blocking).
+    nothing is left. Raises when files stay behind.
     """
+    store = admin.storage.from_(bucket)
     removed = 0
-    try:
-        store = admin.storage.from_(bucket)
-        while True:
-            items = store.list(path=user_id, options={"limit": 100}) or []
-            paths = [f"{user_id}/{it['name']}" for it in items if it.get("name")]
-            gone = store.remove(paths) if paths else []
-            if not gone:
-                break
-            removed += len(gone)
-    except Exception as e:
-        print(f"⚠️ account-delete storage sweep ({bucket}) non-blocking: {e}")
+    while files := store.list(path=user_id, options={"limit": 100}):
+        gone = store.remove([f"{user_id}/{file['name']}" for file in files])
+        if not gone:
+            raise RuntimeError(f"{bucket}: none of {len(files)} files were removed")
+        removed += len(gone)
     return removed
 
 
@@ -57,14 +51,14 @@ def delete_account(user: UserPayload = Depends(verify_token)):
     is what stops a RevenueCat webhook replay from re-granting an
     already-funded pack. Migration 20260524000001 switched that FK to
     ON DELETE SET NULL, so the rows survive the users-row delete with
-    user_id = NULL (anonymized — no longer joinable to a person, and
-    hidden from every client by the RLS SELECT policy). Unused PAYG
-    credits are therefore forfeited on deletion; the client warns the
-    user before they confirm.
+    user_id = NULL, and this database no longer says whose they were.
+    RevenueCat's own record of the customer is not deleted here. Unused
+    PAYG credits are therefore forfeited on deletion; the client warns
+    the user before they confirm.
 
-    The storage sweep is best-effort. The auth-user delete is the
-    critical step — a failure there returns 500 so the client can let
-    the user retry rather than reporting a delete that did not happen.
+    The photos go first, because once the user is gone nobody can ask
+    for them again. If one of them cannot be removed, or the identity
+    cannot, the answer is a 500 and the app lets the user try again.
     """
     user_id = user.id
     admin = supabase_admin
@@ -77,24 +71,21 @@ def delete_account(user: UserPayload = Depends(verify_token)):
             detail="Account deletion is unavailable. Please try again later.",
         )
 
-    # 1. Best-effort storage sweep (non-blocking).
-    gen_removed = _sweep_user_storage(admin, "generations", user_id)
-    sel_removed = _sweep_user_storage(admin, "user_uploads", user_id)
-
-    # 2. Critical step: delete the auth identity. Cascades through
-    #    public.users to generations / quiz_results / referral_codes;
-    #    credit_pack_purchases.user_id is SET NULL (ledger preserved).
     try:
+        photos = sum(
+            _sweep_user_storage(admin, bucket, user_id)
+            for bucket in ("generations", "user_uploads")
+        )
+        # Cascades through public.users to generations / quiz_results /
+        # referral_codes; credit_pack_purchases.user_id is SET NULL
+        # (ledger preserved).
         admin.auth.admin.delete_user(user_id)
     except Exception as e:
-        print(f"🔥 account-delete failed for {user_id}: {e}")
+        print(f"🔥 account-delete failed for {user_id}: {type(e).__name__}: {e}")
         raise HTTPException(
             status_code=500,
             detail="Could not delete account. Please try again.",
         )
 
-    print(
-        f"✅ account deleted: {user_id} "
-        f"(storage removed: {gen_removed} generations, {sel_removed} uploads)"
-    )
+    print(f"✅ account deleted: {user_id} ({photos} photos removed)")
     return {"success": True}

@@ -8,15 +8,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from api.routes.account import _sweep_user_storage
+import api.routes.account as account
+from api.auth.security import UserPayload
+from api.main import app
+from api.tests.conftest import TEST_USER_ID
 
 
 class FakeBucket:
     """list() returns at most 100 names, and remove() returns what it removed."""
 
-    def __init__(self, count, refuses=False):
+    def __init__(self, count):
         self.names = [f"{i}.jpg" for i in range(count)]
-        self.refuses = refuses
+        self.refuses = False
 
     def list(self, path, options):
         start = options.get("offset", 0)
@@ -30,18 +33,29 @@ class FakeBucket:
         return [{"name": p} for p in paths]
 
 
-def sweep(bucket):
-    admin = SimpleNamespace(storage=SimpleNamespace(from_=lambda name: bucket))
-    return _sweep_user_storage(admin, "generations", "user-1")
-
-
 @pytest.mark.parametrize("count", [0, 1, 100, 250])
 def test_every_photo_is_removed(count):
     bucket = FakeBucket(count)
-    assert sweep(bucket) == count
+    admin = SimpleNamespace(storage=SimpleNamespace(from_=lambda name: bucket))
+    assert account._sweep_user_storage(admin, "generations", "user-1") == count
     assert bucket.names == []
 
 
-def test_it_stops_when_storage_removes_nothing():
-    bucket = FakeBucket(3, refuses=True)
-    assert sweep(bucket) == 0
+def test_an_account_is_not_called_deleted_while_photos_are_left(client, monkeypatch):
+    buckets = {"generations": FakeBucket(3), "user_uploads": FakeBucket(2)}
+    deleted = []
+    monkeypatch.setattr(account, "supabase_admin", SimpleNamespace(
+        storage=SimpleNamespace(from_=buckets.get),
+        auth=SimpleNamespace(admin=SimpleNamespace(delete_user=deleted.append)),
+    ))
+    me = UserPayload(id=TEST_USER_ID, email="test@example.com")
+    monkeypatch.setitem(app.dependency_overrides, account.verify_token, lambda: me)
+
+    buckets["user_uploads"].refuses = True
+    assert client.delete("/api/account").status_code == 500
+    assert deleted == []
+
+    buckets["user_uploads"].refuses = False
+    assert client.delete("/api/account").json() == {"success": True}
+    assert deleted == [TEST_USER_ID]
+    assert [bucket.names for bucket in buckets.values()] == [[], []]
