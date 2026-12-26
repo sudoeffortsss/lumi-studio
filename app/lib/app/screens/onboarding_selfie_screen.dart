@@ -954,7 +954,7 @@ class _SelfiePreview extends StatelessWidget {
               // this would flip text / hair part / etc on capture.
               Transform(
                 alignment: Alignment.center,
-                transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
+                transform: Matrix4.diagonal3Values(-1, 1, 1),
                 child: Image(image: FileImage(captured!), fit: BoxFit.cover),
               )
             else if (camera != null && camera!.value.isInitialized)

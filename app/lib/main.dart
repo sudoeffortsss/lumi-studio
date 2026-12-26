@@ -92,11 +92,11 @@ Future<void> _precacheLaunchSplash() {
   final stream = provider.resolve(ImageConfiguration.empty);
   late final ImageStreamListener listener;
   listener = ImageStreamListener(
-    (_, __) {
+    (_, _) {
       stream.removeListener(listener);
       if (!completer.isCompleted) completer.complete();
     },
-    onError: (_, __) {
+    onError: (_, _) {
       stream.removeListener(listener);
       if (!completer.isCompleted) completer.complete();
     },

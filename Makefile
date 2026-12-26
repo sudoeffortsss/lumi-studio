@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help demo demo-build check analyze test test-api test-db static baseline preview lint-debt lock
+.PHONY: help demo demo-build check analyze test test-api test-db static baseline preview lock
 
 # Counted, not typed. The figure written here on 2026-09-15 was exact that day and
 # 8 lines stale the next. A number with nothing forcing it to keep up is a number
@@ -57,14 +57,12 @@ static:  ## repository checks: assets, fonts, translations, migrations, grants, 
 	@printf "\033[1m--- repository checks ---\033[0m\n"
 	@python3 tools/repo_checks.py all
 
-# --no-fatal-infos, not because infos do not matter, but so that a green light
-# means something precise: zero errors and zero warnings. Infos here are mostly
-# style (null-aware syntax, underscore count) and would train everyone to ignore
-# a permanently red gate, which is F9 in another costume. The infos that are NOT
-# style are surfaced by `make lint-debt`, which is where they stay visible.
-analyze:  ## flutter analyze. fatal on errors and warnings, infos go to lint-debt
+# Any hint fails it, also one about style. There are none, so one that shows up is
+# read. For months there were 12, printed at every run, and five of them were real: a
+# page used after a wait that it may not have outlived.
+analyze:  ## flutter analyze. fatal on errors, warnings and hints
 	@printf "\n\033[1m--- flutter analyze ---\033[0m\n"
-	@cd app && flutter analyze --no-fatal-infos
+	@cd app && flutter analyze
 
 test:  ## flutter test
 	@printf "\n\033[1m--- flutter test ---\033[0m\n"
@@ -133,14 +131,6 @@ lock:  ## regenerate api/requirements.lock.txt inside python:3.11-slim
 		sh -c "pip install --quiet pip-tools && pip-compile requirements.txt \
 		       -o requirements.lock.txt --strip-extras --quiet"
 	@printf "wrote api/requirements.lock.txt\n"
-
-lint-debt:  ## infos analyze does not fail on, with the ones that are real bugs marked
-	@printf "\n\033[1m--- analyzer infos, not gating ---\033[0m\n"
-	@cd app && flutter analyze 2>&1 | grep "info •" | sed 's/.*• //' | sort | uniq -c | sort -rn || true
-	@printf "\n\033[33m!\033[0m   use_build_context_synchronously is \033[1mnot a style rule\033[0m.\n"
-	@printf "    Each one is a BuildContext used after an async gap, which crashes if\n"
-	@printf "    the widget was disposed while the await was in flight. Those are real\n"
-	@printf "    and unfixed. The rest of this list is formatting.\n\n"
 
 # Screenshot tool, NOT part of `check`. It lives in app/tool/ because it
 # asserts nothing, so it gets no vote on whether the build is green. It runs through

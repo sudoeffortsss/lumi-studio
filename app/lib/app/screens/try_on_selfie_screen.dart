@@ -811,6 +811,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
       // 2026-05-18: persisted once-per-user (SharedPreferences),
       // not per-session. See ProfileStore.aiConsentGiven doc.
       await profileStore.recordAIConsent();
+      if (!mounted) return;
     }
 
     final entitlement = EntitlementScope.of(context);
@@ -900,6 +901,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
         setState(() => _busy = true);
       }
     }
+    if (!mounted) return;
 
     final look = LookBundleScope.of(context).bundle(widget.templateId);
     final archetypeId = look?.archetypeId;
@@ -1253,7 +1255,7 @@ class _SelfiePreview extends StatelessWidget {
             if (hasShot)
               Transform(
                 alignment: Alignment.center,
-                transform: Matrix4.identity()..scale(-1.0, 1.0, 1.0),
+                transform: Matrix4.diagonal3Values(-1, 1, 1),
                 child: Image(image: FileImage(captured!), fit: BoxFit.cover),
               )
             else if (camera != null && camera!.value.isInitialized)
