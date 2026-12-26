@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # entitlement grants from spoofed requests in dev.
     REVENUECAT_WEBHOOK_AUTH: str | None = None
 
+    # What the scheduler sends to /admin/sync-sephora. Without it, that
+    # endpoint refuses everybody.
+    CRON_TOKEN: str | None = None
+
     # For development: skip the model and return the input image.
     MOCK_AI: bool = False
 
