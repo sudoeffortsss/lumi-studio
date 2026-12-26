@@ -597,7 +597,7 @@ def apply_subscription_event(
 def get_state(user_id: str) -> dict:
     """Public read used by /api/entitlement to populate client UI
     (paywall messaging, "X gens left" badges, upgrade-ladder
-    routing). Never raises.
+    routing).
     """
     check = can_generate(user_id)
     # Second read on purpose: can_generate owns its own _load_user and
@@ -641,26 +641,25 @@ def _load_user(user_id: str) -> Optional[dict]:
     comes back as None and increment logic silently writes 0+1=1
     on every generation, clobbering the prior value. (Caught 2026-
     05-13 when daily/total counters added without a select update.)
+
+    None means there is no such user. A read that failed raises, because
+    "we could not look" must not reach the user as "you have nothing left".
     """
-    try:
-        resp = (
-            _db()
-            .table("users")
-            .select(
-                "id, is_subscribed, subscription_period, subscription_end_date, "
-                "trial_started_at, trial_generations_used, "
-                "period_started_at, period_generations, "
-                "daily_generations, total_generations, last_generation_at, "
-                "credit_balance, feedback_bonus_gens, feedback_submitted_at"
-            )
-            .eq("id", user_id)
-            .single()
-            .execute()
+    found = (
+        _db()
+        .table("users")
+        .select(
+            "id, is_subscribed, subscription_period, subscription_end_date, "
+            "trial_started_at, trial_generations_used, "
+            "period_started_at, period_generations, "
+            "daily_generations, total_generations, last_generation_at, "
+            "credit_balance, feedback_bonus_gens, feedback_submitted_at"
         )
-        return resp.data
-    except Exception as e:
-        print(f"EntitlementManager._load_user failed for {user_id}: {e}")
-        return None
+        .eq("id", user_id)
+        .maybe_single()
+        .execute()
+    )
+    return found.data if found else None
 
 
 def _is_subscription_active(user: dict) -> bool:

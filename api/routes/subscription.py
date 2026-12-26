@@ -44,9 +44,10 @@ def get_entitlement_state(user: UserPayload = Depends(ensure_user_exists)):
     paywall trigger position, "X gens left in trial" badges, "fair
     use" copy when the usage cap is hit.
 
-    Always 200; the `allowed` field tells the client whether a
-    generate would currently succeed. Useful for pre-flight checks
-    that don't burn a Gemini call.
+    The `allowed` field tells the client whether a generate would
+    currently succeed. Useful for pre-flight checks that don't burn a
+    Gemini call. When the database cannot be read this is a 500, and the
+    app keeps what it knew.
 
     While a reported credit pack is not confirmed, this asks RevenueCat
     again first, so the credits show up without the app doing anything.

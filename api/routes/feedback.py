@@ -90,11 +90,14 @@ def submit_feedback(
     # Fresh remaining so the client can update its "X free left" capsule
     # immediately (the +10 moves it upward) without a round-trip through
     # /api/generate.
-    check = entitlement_manager.can_generate(user.id)
+    try:
+        remaining = entitlement_manager.can_generate(user.id).trial_gens_remaining
+    except Exception as e:
+        # The survey and the bonus are saved. Only this number is missing.
+        print(f"[Feedback] no fresh count for user={user.id}: {e}")
+        remaining = None
     return res_models.SubmitFeedbackResponse(
-        granted_bonus_gens=granted,
-        reason=reason,
-        trial_gens_remaining=check.trial_gens_remaining,
+        granted_bonus_gens=granted, reason=reason, trial_gens_remaining=remaining
     )
 
 
