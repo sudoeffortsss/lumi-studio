@@ -8,11 +8,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 ///
 /// Users are anonymous. There is no password to come back with, so a session
 /// that is thrown away takes the looks and the credits with it. The library
-/// throws it away after any answer from 400 to 499 to a refresh, and it
-/// refreshes by itself: at launch, before a token runs out, when the app comes
-/// back. "Too many requests" is such an answer, and so is the page of a hotel's
-/// Wi-Fi. Only the codes below say that the session or the user is gone. After
-/// anything else the library hears "try again later", and keeps the session.
+/// throws it away after any answer to a refresh that is not a new session,
+/// unless the status is 500 or more, and it refreshes by itself: at launch,
+/// before a token runs out, when the app comes back. "Too many requests" is
+/// such an answer, and so is the page of a hotel's Wi-Fi. Only the codes below
+/// say that the session or the user is gone. After anything else the library
+/// hears "try again later", and keeps the session.
 class KeepsSession extends http.BaseClient {
   KeepsSession([http.Client? inner]) : _inner = inner ?? http.Client();
 
@@ -33,24 +34,26 @@ class KeepsSession extends http.BaseClient {
     final answer = await _inner.send(request);
     final isRefresh =
         request.url.queryParameters['grant_type'] == 'refresh_token';
-    if (!isRefresh || answer.statusCode ~/ 100 != 4) return answer;
+    if (!isRefresh || answer.statusCode >= 500) return answer;
     final body = await answer.stream.toBytes();
     return http.StreamedResponse(
       Stream.value(body),
-      _gone.contains(_code(body)) ? answer.statusCode : 503,
+      _isClear(answer.statusCode, body) ? answer.statusCode : 503,
       headers: answer.headers,
       request: request,
     );
   }
 
-  /// Newer servers call it `code`. Older ones call it `error_code`, and `code`
-  /// is the status.
-  static Object? _code(List<int> body) {
+  /// A new session, or one of the codes. Newer servers call that `code`. Older
+  /// ones call it `error_code`, and `code` is the status.
+  static bool _isClear(int status, List<int> body) {
     try {
-      final error = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
-      return error['error_code'] ?? error['code'];
+      final json = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+      return status == 200
+          ? json['access_token'] is String
+          : _gone.contains(json['error_code'] ?? json['code']);
     } catch (_) {
-      return null;
+      return false;
     }
   }
 

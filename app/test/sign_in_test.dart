@@ -163,6 +163,8 @@ void main() {
     ('an error', _json(503, {'msg': 'try later'})),
     ('too many requests', _json(429, {'msg': 'slow down'})),
     ('something nobody can read', http.Response('<html>', 400)),
+    ('the way to another page', http.Response('', 302)),
+    ('an answer without a session', _json(200, {})),
   ]) {
     _test('$what from the auth server keeps the user', (tester) async {
       final phone = _Phone();
