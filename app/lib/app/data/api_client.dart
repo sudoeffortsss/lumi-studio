@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../services/sign_in.dart';
+
 /// Thin HTTP wrapper for the beauty_persona backend. Injects the current
 /// Supabase session JWT into every call so the backend can verify_token.
 /// Also injects Accept-Language so the backend's Channel B endpoints
@@ -41,38 +43,20 @@ class ApiClient {
   // users in the same session.
   Future<void>? _signInInFlight;
 
-  Future<void> _ensureSignedIn() {
-    final auth = Supabase.instance.client.auth;
-    if (auth.currentSession != null) return Future<void>.value();
-    return _signInInFlight ??= () async {
-      try {
-        if (auth.currentSession == null) {
-          await auth.signInAnonymously();
-        }
-      } finally {
-        _signInInFlight = null;
-      }
-    }();
-  }
+  Future<void> _ensureSignedIn({bool refresh = false}) =>
+      _signInInFlight ??= ensureSignedIn(
+        Supabase.instance.client.auth,
+        refresh: refresh,
+      ).whenComplete(() => _signInInFlight = null);
 
-  // Recover from a 401: refresh an expired/rotated token, or sign in if
-  // there's no session at all. Bounded internal retry so a network blip on
-  // the recovery call itself doesn't strand the user. Returns true if a
-  // live session now exists.
+  // Recover from a 401: refresh the token, or sign in if there is no session
+  // any more. Bounded internal retry so a network blip on the recovery call
+  // itself doesn't strand the user. Returns true if the token is a new one.
   Future<bool> _recoverAuth() async {
-    final auth = Supabase.instance.client.auth;
     for (var attempt = 1; attempt <= 2; attempt++) {
       try {
-        if (auth.currentSession == null) {
-          await _ensureSignedIn();
-        } else {
-          try {
-            await auth.refreshSession();
-          } catch (_) {
-            await auth.signInAnonymously();
-          }
-        }
-        if (auth.currentSession != null) return true;
+        await _ensureSignedIn(refresh: true);
+        return true;
       } catch (e) {
         debugPrint('[ApiClient] auth recovery attempt $attempt failed: $e');
         if (attempt < 2) {
@@ -80,7 +64,7 @@ class ApiClient {
         }
       }
     }
-    return auth.currentSession != null;
+    return false;
   }
 
   // Sends a request with auth-readiness, one-shot 401 recovery, AND a

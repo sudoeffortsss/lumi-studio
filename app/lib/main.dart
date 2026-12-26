@@ -14,6 +14,7 @@ import 'app/data/sources/remote_archetype_source.dart';
 import 'app/data/sources/remote_look_bundle_source.dart';
 import 'app/data/subscription_manager.dart';
 import 'app/screens/splash_screen.dart';
+import 'app/services/sign_in.dart';
 import 'app/state/connectivity_notifier.dart';
 import 'app/state/entitlement_store.dart';
 import 'app/state/generations_store.dart';
@@ -66,49 +67,7 @@ Future<void> main() async {
 
   await Supabase.initialize(url: Env.supabaseUrl, anonKey: Env.supabaseAnonKey);
 
-  // Reuse any stored session across restarts; if expired, refresh via the
-  // stored refresh_token; if that fails (or there's no session at all),
-  // sign in anonymously. This gives every user a stable auth.users row so
-  // the backend can attribute quiz history and generations to them, and
-  // guarantees the first API call goes out with a live JWT.
-  // Establish an anonymous session before runApp so the first API calls
-  // carry a live JWT. Cold launches can be briefly offline, so retry a
-  // few times with short backoff instead of giving up after one failed
-  // attempt — a single silent failure here left the app session-less and
-  // every authenticated call 401'd ("Not authenticated") until the next
-  // relaunch (the 2026-06-17 onboarding apiException storm). Belt-and-
-  // braces: ApiClient also recovers auth + retries on the first 401, so
-  // even if all attempts here fail the user isn't permanently stuck.
-  final auth = Supabase.instance.client.auth;
-  for (var attempt = 0; attempt < 3; attempt++) {
-    final session = auth.currentSession;
-    if (session != null && !session.isExpired) break;
-    try {
-      if (session == null) {
-        await auth.signInAnonymously();
-      } else {
-        // Present but expired — refresh; if that fails, mint a new anon.
-        try {
-          await auth.refreshSession();
-        } catch (_) {
-          await auth.signOut();
-          await auth.signInAnonymously();
-        }
-      }
-    } catch (e) {
-      debugPrint('boot anon sign-in attempt ${attempt + 1}/3 failed: $e');
-    }
-    if (auth.currentSession != null) break;
-    if (attempt < 2) {
-      await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
-    }
-  }
-  if (auth.currentSession == null) {
-    debugPrint(
-      'boot: no anon session after retries — ApiClient recovers on the '
-      'first 401',
-    );
-  }
+  await signInAtLaunch(Supabase.instance.client.auth);
 
   // Block on the splash pre-decode (almost always already finished —
   // the network calls above outlast it). Guarantees a non-blank first
