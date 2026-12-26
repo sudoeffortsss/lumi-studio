@@ -1,60 +1,61 @@
 # Lumi Studio
 
-AI makeup try-on for iOS. Live on the App Store and still in use.
+Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyone who wants to see a look on their face before trying it.
 
-Flutter app, FastAPI backend on Cloud Run, Supabase Postgres. Built and operated
-by one person.
+![Four screens: the gallery, the camera, the finished look, and the same face before](docs/images/demo.jpg)
 
-## Run it
-
-```bash
-# App
-flutter pub get
-flutter run -d "iPhone 17 Pro"
-
-# Backend, in a second terminal
-python3 -m venv .venv
-.venv/bin/pip install -r api/requirements.lock.txt
-.venv/bin/uvicorn api.main:app --port 8000 --reload
-```
-
-Pointing the app at a local backend needs `--dart-define=API_BASE_URL=...`;
-the default in `lib/app/data/env.dart` points at Cloud Run.
-
-## Verify it
+**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026, and the service behind it is now shut down.
 
 ```bash
-make check     # 6 repository checks, the analyzer, 15 Dart tests, 10 api tests
-make help      # everything else
+brew install --cask flutter   # built with Flutter 3.41.6
+make demo                     # the same demo on your machine, at http://localhost:8080
 ```
 
-Four of those six checks exist because this project already shipped that class of
-defect. The other two say so themselves when you run them: `secrets` is labelled
-preventive, and `migrations` only checks that every migration filename carries a
-unique stamp, not whether one actually ran. Each was deliberately broken once and
-observed to fail before it was committed.
+## The hard parts
 
-## Layout
+- **A retry must not charge twice.** Every "generate" request carries an id, and sending the same id again returns the look already made. The same purchase never adds credits twice. Two gaps are still open: two copies that overlap in time both run, and trying again after a timeout counts as a new request. Code: [`generate.py`](api/routes/generate.py), [`credit_manager.py`](api/services/credit_manager.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
+- **Four systems each remember whether you subscribed:** Apple, RevenueCat, the backend, and the app. The bad case is the backend saying "pay" while the app still says "subscribed". The app then drops its copy, and both sides ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
+- **Photos flashed white for six weeks.** The code kept one copy of a photo in memory and drew a different one. It took 11 attempts to see it, and the profile photo still has the bug. Code: [`pinned_image.dart`](app/lib/app/ui/pinned_image.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
 
-```text
-lib/          Flutter app
-api/          FastAPI backend, and its tests
-supabase/     schema; 26 migrations applied in filename date order
-tools/        offline pipelines, never shipped inside the app
-docs/         icon artwork
-```
+## How a try-on works
 
-## Going deeper
+1. The phone checks that the photo has a face in it, then uploads it to private storage.
+2. `POST /api/generate` checks how many looks the user has left, then sends the photo and the look's prompt to Gemini 3.1 Flash Image.
+3. The result goes to private storage, and the app gets a link that expires after one hour.
+4. The user is charged one look only after the result exists.
 
-- **[FINDINGS.md](FINDINGS.md)** records the eleven times an assumption about this
-  repository turned out to be wrong, with the commits. Start at F6 if you only
-  read one: eleven attempts, five recurrences, six weeks.
+## Where it ended
 
-## A note on this file
+The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before.
 
-It used to be a 25KB architecture document, and it was four months out of date:
-it named a model version that had been replaced, a font package that had been
-removed, and three of the twenty-six migrations. That was not a discipline
-problem. A README is a place with no mechanism forcing it to keep up, so
-anything that changes will rot there. What changes now lives in FINDINGS.md, which
-only ever grows. What is left here is meant to still be true in six months.
+| What | Count |
+| --- | --- |
+| Accounts that made a look | 337 |
+| Looks made | 912 |
+| Countries, by the phone's region setting | 34 |
+| Answered "What did not work about your finished look?" | 59 |
+| Of those, picked "It did not look like me" | 31 |
+
+That last number is the problem the app did not solve. The survey that found it is in [`feedback_survey_screen.dart`](app/lib/app/screens/feedback_survey_screen.dart).
+
+## What is in here
+
+| Folder | What it is |
+| --- | --- |
+| [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
+| [`api/`](api/) | The FastAPI backend that ran on Cloud Run: 28 endpoints, one file per area in `routes/`. |
+| [`supabase/`](supabase/) | The Postgres schema, as 27 migrations. |
+| [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
+| [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
+
+The history was cleaned before publishing. Private notes, account ids, and all prompts but one are gone, so an old commit can mention something that is not here.
+
+## Test it
+
+`make check` runs 7 repository checks, the Flutter analyzer, 20 Dart tests, and 15 API tests. CI runs the same steps on every push. The API tests cover repeated generate requests, the subscription sync, and account deletion. Credit purchases and most other backend code have no tests.
+
+To run the backend you need your own Supabase, Gemini, and RevenueCat accounts, and two private storage buckets, `user_uploads` and `generations`. [`api/.env.example`](api/.env.example) lists the keys. The repository includes one look's prompt as a sample, not all of them.
+
+## License
+
+Copyright 2026 Thunder Matrix, Inc. All rights reserved. You may read this code and run the demo. You may not use, change, or redistribute it. See [LICENSE](LICENSE).
