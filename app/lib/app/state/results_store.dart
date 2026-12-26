@@ -6,9 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/api_client.dart';
 import '../models/persona_result.dart';
 
-/// Persistent PSR quiz history. Source of truth is the backend's
-/// `quiz_results` table (scoped by authenticated user); the in-memory
-/// list mirrors it for synchronous UI access.
+/// Persistent PSR quiz history, newest first. Source of truth is the backend's
+/// `quiz_results` table (scoped by authenticated user). The phone keeps a copy.
 class ResultsStore extends ChangeNotifier {
   ResultsStore({required ApiClient api}) : _api = api;
 
@@ -18,116 +17,109 @@ class ResultsStore extends ChangeNotifier {
   List<PersonaResult> get history => List.unmodifiable(_results);
   PersonaResult? get latest => _results.isEmpty ? null : _results.first;
 
-  /// Append a new result locally and write it to the backend.
-  /// UI is updated immediately; network failures are logged but don't
-  /// block the user. Callers can `await` to know when persistence
-  /// completes, or fire-and-forget.
+  /// The results the server has, as it last listed them. Kept so that an app
+  /// opened without a connection still knows the persona.
+  static const String _savedKey = 'quiz_results';
+
+  /// Results that still have to be sent.
+  static const String _pendingKey = 'pending_quiz_results';
+
+  /// Shows a new result at once and sends it. It waits on the phone until the
+  /// server has it, so it is not lost when the connection drops or the app is
+  /// closed. The first quiz is the whole start of the app, and nobody waits
+  /// for this call.
   Future<void> add(PersonaResult r) async {
     _results.insert(0, r);
     notifyListeners();
-    final payload = {
+    final item = jsonEncode({
       'archetype_id': r.archetypeId,
       'presence': r.presence,
       'softness': r.softness,
       'refinement': r.refinement,
       'taken_at': r.takenAt.toUtc().toIso8601String(),
-    };
-    // Persist to a disk outbox BEFORE the POST so the canonical PSR result
-    // survives a network drop / app kill. The quiz result is the core
-    // onboarding artifact and the caller fire-and-forgets (then navigates
-    // straight to ResultScreen), so without this a first-run user on flaky
-    // data could finish the quiz, see their persona, and have the result
-    // silently never reach the backend. flushPending() drains it at boot.
-    await _enqueuePending(payload);
-    try {
-      await _api.postJson('/api/quiz-results', body: payload);
-      await _removePending(payload);
-    } catch (e) {
-      debugPrint('quiz-results POST failed — kept in offline outbox: $e');
-    }
-  }
-
-  // ── Offline outbox for the canonical quiz result ──────────────────
-  // Disk-backed (SharedPreferences) so a failed write survives app kill
-  // and is re-sent on the next connected boot. Note: a timeout AFTER a
-  // server-side success would re-send and could create a duplicate row;
-  // a benign duplicate is strictly preferable to losing the user's
-  // persona result (backend dedup on a client id would close that edge).
-  static const String _pendingKey = 'pending_quiz_results';
-
-  Future<void> _enqueuePending(Map<String, dynamic> payload) async {
+    });
     try {
       final prefs = await SharedPreferences.getInstance();
-      final list = prefs.getStringList(_pendingKey) ?? <String>[];
-      list.add(jsonEncode(payload));
-      await prefs.setStringList(_pendingKey, list);
+      await prefs.setStringList(_pendingKey, [..._pending(prefs), item]);
     } catch (e) {
-      debugPrint('quiz-results outbox enqueue failed: $e');
+      debugPrint('quiz-results could not be kept: $e');
+    }
+    await _send(item);
+  }
+
+  /// Sends what is still waiting. Safe to call at every start and whenever the
+  /// connection is back: callers at the same time share one round. If an
+  /// answer is lost, the result is sent twice, and two equal rows do no harm.
+  Future<void> flushPending() =>
+      _flushing ??= _flush().whenComplete(() => _flushing = null);
+  Future<void>? _flushing;
+
+  Future<void> _flush() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final item in _pending(prefs)) {
+      await _send(item);
     }
   }
 
-  Future<void> _removePending(Map<String, dynamic> payload) async {
+  Future<void> _send(String item) async {
     try {
+      final row = await _api.postJson(
+        '/api/quiz-results',
+        body: jsonDecode(item),
+      );
+      // Only this one goes. Another quiz may have been finished meanwhile.
       final prefs = await SharedPreferences.getInstance();
-      final list = prefs.getStringList(_pendingKey) ?? <String>[];
-      list.remove(jsonEncode(payload));
-      await prefs.setStringList(_pendingKey, list);
+      await prefs.setStringList(_pendingKey, _pending(prefs)..remove(item));
+      await prefs.setString(_savedKey, jsonEncode([row, ..._saved(prefs)]));
     } catch (e) {
-      debugPrint('quiz-results outbox remove failed: $e');
+      debugPrint('quiz-results POST failed, kept on the phone: $e');
     }
   }
 
-  /// Re-POST any quiz result that never reached the backend (offline at
-  /// submit time). Safe to call every boot — a successful re-POST clears
-  /// it, persistent failure leaves it queued. Call BEFORE [load] so a
-  /// drained result is included in the refresh.
-  Future<void> flushPending() async {
-    final SharedPreferences prefs;
-    try {
-      prefs = await SharedPreferences.getInstance();
-    } catch (_) {
-      return;
-    }
-    final raw = prefs.getStringList(_pendingKey) ?? <String>[];
-    if (raw.isEmpty) return;
-    final remaining = <String>[];
-    for (final item in raw) {
-      try {
-        final payload = jsonDecode(item) as Map<String, dynamic>;
-        await _api.postJson('/api/quiz-results', body: payload);
-      } catch (e) {
-        debugPrint('quiz-results outbox flush failed — still queued: $e');
-        remaining.add(item);
-      }
-    }
-    await prefs.setStringList(_pendingKey, remaining);
+  /// What the phone knows, for the time until the server answers.
+  Future<void> loadKnown() async {
+    final prefs = await SharedPreferences.getInstance();
+    _show(prefs);
   }
 
-  /// Pull history from the backend into memory. Call once at app boot
-  /// after the user has a Supabase session.
+  /// Ask the server. Without an answer, what the phone knows stays.
   Future<void> load() async {
     try {
       final body = await _api.getJson('/api/quiz-results');
-      final list =
-          (body['results'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-      _results
-        ..clear()
-        ..addAll(
-          list.map(
-            (row) => PersonaResult(
-              id: row['id'] as String,
-              takenAt: DateTime.parse(row['taken_at'] as String),
-              archetypeId: row['archetype_id'] as String,
-              presence: (row['presence'] as num).toDouble(),
-              softness: (row['softness'] as num).toDouble(),
-              refinement: (row['refinement'] as num).toDouble(),
-            ),
-          ),
-        );
-      notifyListeners();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_savedKey, jsonEncode(body['results'] ?? const []));
+      _show(prefs);
     } catch (e) {
       debugPrint('quiz-results GET failed: $e');
     }
+  }
+
+  List<String> _pending(SharedPreferences prefs) => [
+    ...?prefs.getStringList(_pendingKey),
+  ];
+
+  List<dynamic> _saved(SharedPreferences prefs) =>
+      jsonDecode(prefs.getString(_savedKey) ?? '[]') as List<dynamic>;
+
+  void _show(SharedPreferences prefs) {
+    _results
+      ..clear()
+      ..addAll([
+        for (final row in [
+          ..._pending(prefs).map(jsonDecode),
+          ..._saved(prefs),
+        ])
+          PersonaResult(
+            id: row['id'] as String? ?? '',
+            takenAt: DateTime.parse(row['taken_at'] as String),
+            archetypeId: row['archetype_id'] as String,
+            presence: (row['presence'] as num).toDouble(),
+            softness: (row['softness'] as num).toDouble(),
+            refinement: (row['refinement'] as num).toDouble(),
+          ),
+      ])
+      ..sort((a, b) => b.takenAt.compareTo(a.takenAt));
+    notifyListeners();
   }
 }
 

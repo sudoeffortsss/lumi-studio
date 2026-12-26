@@ -173,7 +173,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
     // that was opened offline has missed, the instant the network returns.
     _connectivity = ConnectivityNotifier(
       onReconnect: () {
-        unawaited(_results.flushPending());
+        unawaited(_results.flushPending().then((_) => _results.load()));
         unawaited(_profile.refresh());
         unawaited(_generations.loadHistory());
         unawaited(_entitlement.refresh());
@@ -198,6 +198,7 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
       'generations.loadCachedHistory',
       _generations.loadCachedHistory,
     );
+    await _safeBoot('results.loadKnown', _results.loadKnown);
 
     // Eagerly warm the disk image cache for the 10 template PNGs.
     // Onboarding never displays a template image, so this runs
