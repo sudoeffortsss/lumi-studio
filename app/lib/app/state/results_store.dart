@@ -17,7 +17,6 @@ class ResultsStore extends ChangeNotifier {
 
   List<PersonaResult> get history => List.unmodifiable(_results);
   PersonaResult? get latest => _results.isEmpty ? null : _results.first;
-  bool get hasHistory => _results.isNotEmpty;
 
   /// Append a new result locally and write it to the backend.
   /// UI is updated immediately; network failures are logged but don't
@@ -127,42 +126,8 @@ class ResultsStore extends ChangeNotifier {
         );
       notifyListeners();
     } catch (e) {
-      debugPrint('quiz-results GET failed: $e — keeping in-memory mocks');
+      debugPrint('quiz-results GET failed: $e');
     }
-  }
-
-  /// Offline fallback: seed a few mock results so Home still renders
-  /// when the backend is unreachable. Only populates when the list is empty.
-  void seedMocksIfEmpty() {
-    if (_results.isNotEmpty) return;
-    final now = DateTime.now();
-    _results.addAll([
-      PersonaResult(
-        id: 'mock-3',
-        takenAt: now.subtract(const Duration(days: 2, hours: 4)),
-        archetypeId: 'psr_lhl',
-        presence: 0.38,
-        softness: 0.81,
-        refinement: 0.44,
-      ),
-      PersonaResult(
-        id: 'mock-2',
-        takenAt: now.subtract(const Duration(days: 11)),
-        archetypeId: 'psr_hlh',
-        presence: 0.72,
-        softness: 0.34,
-        refinement: 0.78,
-      ),
-      PersonaResult(
-        id: 'mock-1',
-        takenAt: now.subtract(const Duration(days: 34)),
-        archetypeId: 'psr_hhh',
-        presence: 0.74,
-        softness: 0.68,
-        refinement: 0.71,
-      ),
-    ]);
-    notifyListeners();
   }
 }
 

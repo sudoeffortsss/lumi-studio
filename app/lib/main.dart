@@ -306,13 +306,6 @@ class _BeautyPersonaAppState extends State<BeautyPersonaApp>
             : null,
       ),
     );
-
-    // If the user has no persisted quiz history (fresh install or
-    // backend unreachable), seed a few mock rows so Home has a stable
-    // identity panel after the background history load settles.
-    if (!_results.hasHistory) {
-      _results.seedMocksIfEmpty();
-    }
   }
 
   @override
