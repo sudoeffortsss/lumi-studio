@@ -1,0 +1,95 @@
+"""One look for one request id, also when two copies of the request overlap.
+
+The app can send the same request twice: the connection drops after the request
+arrived, and the phone sends it again. Two things keep that from costing two looks:
+
+    1. A row in generation_requests says "this one is being made". The second copy
+       finds it, waits, and gets the same look. This saves the model call.
+    2. The finished look is written with the request id in it, that pair is unique
+       in the database, and the user is charged only after the write. This saves
+       the user's money, even when the first part goes wrong.
+"""
+
+import time
+from datetime import datetime, timedelta, timezone
+
+# A look takes 10 to 30 seconds. After this long the first copy's server is gone
+# or stuck, and the next copy makes the look itself.
+ABANDONED_AFTER = timedelta(minutes=2)
+
+# A waiting copy looks once a second. The app stops listening after 90 seconds.
+PAUSE = 1.0
+MOST_LOOKS = 75
+
+
+class StillRunning(Exception):
+    """The first copy is still at work, and this one has waited long enough."""
+
+
+def take_turn(db, user_id: str, request_id: str) -> dict | None:
+    """The look, if this request already has one. None if it is ours to make.
+
+    Claim first, look second. The other way round, the first copy could finish in
+    between: its look would be missed and a second one made.
+    """
+    for _ in range(MOST_LOOKS):
+        ours = _claim(db, user_id, request_id)
+        look = finished(db, user_id, request_id)
+        if look:
+            if ours:
+                let_go(db, user_id, request_id)
+            return look
+        if ours:
+            return None
+        time.sleep(PAUSE)
+    raise StillRunning
+
+
+def finished(db, user_id: str, request_id: str) -> dict | None:
+    found = (
+        db.table("generations")
+        .select("id, result_image_path, template_id, is_favorite")
+        .eq("user_id", user_id)
+        .eq("client_request_id", request_id)
+        .maybe_single()
+        .execute()
+    )
+    return found.data if found and found.data.get("result_image_path") else None
+
+
+def let_go(db, user_id: str, request_id: str) -> None:
+    try:
+        db.table("generation_requests").delete().eq("user_id", user_id).eq(
+            "client_request_id", request_id
+        ).execute()
+    except Exception as e:
+        # The answer is already decided. The row stops counting on its own.
+        print(f"[Generate] could not let go of {request_id}: {type(e).__name__}: {e}")
+
+
+def _claim(db, user_id: str, request_id: str) -> bool:
+    now = datetime.now(timezone.utc)
+    new = (
+        db.table("generation_requests")
+        .upsert(
+            {
+                "user_id": user_id,
+                "client_request_id": request_id,
+                "started_at": now.isoformat(),
+            },
+            on_conflict="user_id,client_request_id",
+            ignore_duplicates=True,
+        )
+        .execute()
+    )
+    if new.data:
+        return True
+    abandoned = (
+        db.table("generation_requests")
+        .update({"started_at": now.isoformat()})
+        .eq("user_id", user_id)
+        .eq("client_request_id", request_id)
+        .lt("started_at", (now - ABANDONED_AFTER).isoformat())
+        .execute()
+    )
+    return bool(abandoned.data)

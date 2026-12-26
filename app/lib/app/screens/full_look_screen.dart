@@ -588,9 +588,8 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
   }
 
   /// Tapped from the failed-job error placeholder in [HeroPhoto].
-  /// Re-fires `/api/generate` against the same template + the user's
-  /// already-uploaded selfie path. No new selfie upload needed —
-  /// `startGenerationFromPath` reuses `users_uploads/<path>` directly.
+  /// [GenerationsStore.retry] sends the same request again, with the
+  /// selfie that is already uploaded.
   ///
   /// Pre-conditions enforced upstream (in [HeroPhoto]'s build):
   ///   - failure must NOT carry a paywallReason (those are routed to
@@ -621,11 +620,7 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
     // Reset hero-load retry counter — the new job's signedUrl will be
     // a fresh artifact, any prior URL-decoding failures don't apply.
     _heroRetryCount = 0;
-    store.startGenerationFromPath(
-      templateId: failedJob.templateId,
-      archetypeId: failedJob.archetypeId,
-      userImagePath: selfiePath,
-    );
+    store.retry(failedJob);
   }
 
   Future<void> _toggleFavorite() async {

@@ -32,7 +32,7 @@ against the defect, not elapsed effort.
 | [**F10**](#f10--there-was-something-in-test-that-was-not-a-test) | There was something in `test/` that was not a test | 2026-09-15 |  |
 | [**F9**](#f9--the-suite-had-been-red-for-114-days-and-nothing-reported-it) | The suite had been red for 114 days | 2026-09-15 | 114 days unseen |
 | [**F8**](#f8--the-framework-picked-its-behavior-by-reference-identity-and-half-an-override-turned-it-off-silently) | Reference identity, and half an override turned it off silently | 06-06 → 07-09 | 8 attempts · 3 recurrences · 5 weeks |
-| [**F7**](#f7--client-side-debounce-is-not-idempotency) | Client-side debounce is not idempotency | 06-18 | two gaps still open |
+| [**F7**](#f7--client-side-debounce-is-not-idempotency) | Client-side debounce is not idempotency | 06-18 | five guards, the last on 12-25 |
 | [**F6**](#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted) | ★ The pin protected a different key than the one painted | 04-29 → 06-09 | **11 attempts · 5 recurrences · 6 weeks** |
 | [**F5**](#f5--the-platform-text-engine-does-not-infer-the-weight-axis-and-the-simulator-hides-it) | CoreText does not infer the weight axis, and the simulator hides it | 04-25 → 05-25 | 8 attempts · 2 recurrences |
 | [**F4**](#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at) | An idempotency guard has to outlive the user row | 05-24 | caught before it shipped |
@@ -226,42 +226,44 @@ push through one route class. Funnel it; do not patch each caller.
 
 ## F7 · Client-side debounce is not idempotency
 
-**2026-06-18** · payments, generation path · four guards, one of them on the server
+**2026-06-18 to 2026-12-25** · payments, generation path · five guards, two of them on the server
 
 **What was believed.** Disabling the CTA while a generation is running prevents a double
 charge.
 
 **What was found.** `POST /api/generate` had no server-side at-most-once guarantee. A network
 retry, a proxy replay, or a re-tap arriving from a different screen ran a fresh Gemini call
-and debited the entitlement bucket again. Every guard in the app catches a narrower case than
-it looks like it does:
+and debited the entitlement bucket again. Every guard catches a narrower case than it looks like
+it does:
 
 | | Guard | What gets past it |
 | --- | --- | --- |
 | 1 | Per-screen UI boolean | Re-entry from another screen |
 | 2 | Store-level `_isDuplicateInFlight` | A copy resent by the transport or a proxy |
 | 3 | Retry policy that never resends a POST after a timeout or a 5xx | A POST resent after a dropped connection |
-| 4 | **Idempotency key, checked by the server** | **Two copies that overlap in time, and a new attempt after a timeout** |
+| 4 | Idempotency key, looked up by the server | Two copies that overlap in time, and a new attempt after a timeout |
+| 5 | **The key claimed before the work, and saved together with the look** | A request without a key, which only old versions of the app sent |
 
-**What changed.** `aba6e96` added the last three together, with the migration inside it: a nullable
-`client_request_id` with a partial unique index on `(user_id, client_request_id)`. The handler
-dedups on it and returns the existing generation with a fresh signed URL and no charge.
+**What changed in June.** `aba6e96` added guards 2 to 4 together, with a partial unique index on
+`(user_id, client_request_id)`. The lookup took no lock, and the key was written on the row only
+after the generation had returned.
 
-**What it does not cover, and this is the part worth saying out loud.** Two gaps are open today.
+**What changed in December.** Two copies that overlapped both found no row. Run side by side in a
+test, the June code called the model twice, made two looks and spent two tries. Now the first copy
+writes a row in `generation_requests` before it starts, and the second one waits and gets the same
+look (`api/services/generation_requests.py`). If the first copy fails, the second takes over. If its
+server dies, the row stops counting after two minutes.
 
-*Overlap.* The key is stamped on the row *after* the generation returns, and the dedup read at
-`api/routes/generate.py:96` takes no lock. Two requests carrying the same key that overlap in
-time both find no row, both call Gemini and both debit; the second stamp then violates the unique
-index, and the bare `except Exception: pass` around it swallows that. The window is as long as a
-Gemini call.
+That part only saves a model call. What protects the user is that the look is saved with its key,
+the database refuses a second look with the same key, and the charge comes after that. So when a
+slow copy is given up on and then finishes after all, one look is kept and one is charged.
 
-*A new attempt after a timeout.* The app makes a new key for every attempt the user starts
-(`generations_store.dart:434`). If a request times out on the phone but finishes on the server,
-trying again sends a new key, and the user pays for both.
+The other gap was in the app. It made a new key for every attempt, so trying again after a timeout
+paid twice if the first try had finished on the server. A second try now sends the same key
+(`GenerationsStore.retry`).
 
-`api/tests/test_generate_idempotency.py` pins the case that holds, a repeat that arrives after the
-first has finished, and one uncomfortable half on purpose, that a request without the key skips the
-lookup altogether. Neither gap has a test.
+`api/tests/test_generate_idempotency.py` has these cases, and pins the one that is still not
+covered: two requests without a key are two looks.
 
 **The store-level guard was kept, not deleted.** It is now the first line rather than the only
 line.

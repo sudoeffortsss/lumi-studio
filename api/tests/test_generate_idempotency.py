@@ -1,139 +1,177 @@
-"""Characterization tests for at-most-once on POST /api/generate, SEQUENTIAL only.
+"""One request id makes one look and costs one try, however its copies arrive.
 
-These pin what the handler does today. They are not a claim that the behavior
-is correct, and a failure here does not mean a bug: it means the behavior
-changed, and somebody has to decide on purpose whether that change was wanted.
-
-Read the scope in the first line literally. The guarantee these tests cover is
-at-most-once for a replay that arrives AFTER the first request has finished.
-They do not cover two requests that overlap in time, and that case is not
-covered anywhere, because it is not held anywhere: the key is stamped on the
-row after the generation returns, the dedup read takes no lock, and the bare
-except around the stamp swallows the unique-index violation. The window is as
-wide as a Gemini call and it is open today. FINDINGS F7 has the mechanism.
-
-This header said "the at-most-once guarantee" and "the server-side key is the
-one that actually holds" until 2026-09-18, with no qualifier on either. FINDINGS
-F7 was corrected on 2026-09-16 and this file was not, so for two days the
-repository made the same claim at two different strengths. That is the defect
-class this project keeps hitting: a claim written somewhere with no mechanism
-forcing it to stay true.
-
-Why this path and not another: it is the only quota-consuming POST in the API,
-and it needed four guards (FINDINGS F7). Each of the three in the app covers a
-narrower case than it looks like it does.
-
-Production carried 784 of these keys with zero duplicates, plus 7 older rows
-with a null key. That is from a direct query against the production database on
-2026-09-13, not from anything in this repository, so it is evidence about the
-past rather than a check that keeps holding. These tests are the part that keeps
-holding.
+/api/generate is the only call that spends a user's tries, and it needed five guards
+(docs/findings.md F7). These tests run the real route, painter and counters. The
+database, the storage and the model are stand-ins.
 """
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace as Box
+
+import pytest
+
 import api.routes.generate as generate
-from api.services.entitlement_manager import EntitlementCheck
+import api.services.ai_painter_gemini as painter
+import api.services.entitlement_manager as entitlement_manager
+import api.services.generation_requests as generation_requests
+from api.services.template_manager import template_manager
 from api.tests.conftest import TEST_USER_ID
+from api.tests.memory_db import MemoryDB, MemoryStorage
 
-TEMPLATE_ID = "editorial_burgundy_v1"
-REQUEST_KEY = "req-abc-123"
-
-EXISTING_GENERATION = {
-    "id": "gen-already-here",
-    "result_image_path": f"{TEST_USER_ID}/after/gen-already-here.png",
-    "template_id": TEMPLATE_ID,
-    "is_favorite": True,
-}
-
-TEMPLATE_ROW = {"id": TEMPLATE_ID, "picks": [], "archetype_id": "psr_hlh"}
+LOOK = "champagne"
+SELFIE = f"{TEST_USER_ID}/selfie.jpg"
 
 
-def _body(**overrides):
-    body = {
-        "user_image_path": f"{TEST_USER_ID}/selfie.jpg",
-        "template_id": TEMPLATE_ID,
-        "client_request_id": REQUEST_KEY,
-    }
-    body.update(overrides)
-    return body
+class Model:
+    """Answers at once, or holds each call until the test lets it go on."""
+
+    def __init__(self):
+        self.holds, self.calls, self.arrived = False, [], threading.Semaphore(0)
+
+    def generate_content(self, **request):
+        call = Box(go_on=threading.Event(), fails=False)
+        self.calls.append(call)
+        self.arrived.release()
+        assert not self.holds or call.go_on.wait(5)
+        if call.fails:
+            raise RuntimeError("the model gave up")
+        photo = Box(mime_type="image/png", data=b"a finished look")
+        return Box(candidates=[Box(content=Box(parts=[Box(inline_data=photo)]))])
+
+    def next_call(self):
+        assert self.arrived.acquire(timeout=5)
+        return self.calls[-1]
 
 
-def test_replayed_request_key_returns_the_existing_generation(
-    client, fake_db, fake_products, monkeypatch
-):
-    """A second POST with a seen client_request_id returns the first result."""
-    db = fake_db(templates=TEMPLATE_ROW, generations=EXISTING_GENERATION)
-
-    # If the handler reaches the entitlement gate, it did not take the
-    # idempotent path, and something would have been charged. Blow up loudly
-    # rather than let the test pass for the wrong reason.
-    def _must_not_run(*args, **kwargs):
-        raise AssertionError(
-            "entitlement gate was reached on a replayed request, "
-            "which means the request would have been charged"
-        )
-
-    monkeypatch.setattr(generate.entitlement_manager, "can_generate", _must_not_run)
-
-    r = client.post("/api/generate", json=_body())
-
-    assert r.status_code == 200, r.text
-    got = r.json()
-
-    # The reply is the original generation, not a new one.
-    assert got["generation_id"] == EXISTING_GENERATION["id"]
-    assert got["storage_path"] == EXISTING_GENERATION["result_image_path"]
-    assert got["is_favorite"] is True
-
-    # The signed URL is minted fresh rather than replayed from the first call.
-    # That matters: signed URLs expire, so returning the cached one would hand
-    # back a link that may already be dead.
-    assert "fresh=1" in got["signed_url"]
-
-    # The duplicate lookup is scoped by BOTH user and key. Scoped by key alone
-    # it would leak one user's generation to another who happened to send the
-    # same client-generated id.
-    eq_args = [c[2] for c in db.calls_on("generations") if c[1] == "eq"]
-    assert ("user_id", TEST_USER_ID) in eq_args
-    assert ("client_request_id", REQUEST_KEY) in eq_args
+@pytest.fixture
+def model(monkeypatch):
+    stand_in = Model()
+    monkeypatch.setattr(painter, "client", Box(models=stand_in))
+    monkeypatch.setattr(painter.settings, "MOCK_AI", False)
+    monkeypatch.setattr(template_manager, "get_prompt_by_id", lambda template_id: "a prompt")
+    return stand_in
 
 
-def test_a_request_without_a_key_is_not_deduplicated(
-    client, fake_db, fake_products, monkeypatch
-):
-    """Pins the uncomfortable half of the guarantee, on purpose.
-
-    `if payload.client_request_id:` means a request that omits the key skips
-    the duplicate lookup entirely and goes straight to the entitlement gate.
-    There is no server-side protection at all in that case; the guarantee is
-    at-most-once *per key*, not per request.
-
-    That is not a hypothetical. Production has 7 generation rows carrying a
-    null key, from clients that predate the field. This test exists so that if
-    someone later decides to reject keyless requests, or to synthesize a key
-    server-side, the change registers here instead of arriving silently.
-    """
-    db = fake_db(templates=TEMPLATE_ROW, generations=EXISTING_GENERATION)
-
-    reached = []
-
-    # Build the real EntitlementCheck rather than a stand-in. A hand-rolled
-    # stub only carries the fields the handler happens to read today, so it
-    # breaks the moment the handler reads one more, and the failure looks like
-    # a bug in the code under test instead of a stale test double.
-    def _gate(user_id):
-        reached.append(user_id)
-        return EntitlementCheck(allowed=False, reason="needs_paywall")
-
-    monkeypatch.setattr(generate.entitlement_manager, "can_generate", _gate)
-
-    r = client.post("/api/generate", json=_body(client_request_id=None))
-
-    # The duplicate lookup never happened: no query touched `generations`.
-    assert db.calls_on("generations") == [], (
-        "a keyless request queried the dedup table; the guard is supposed to "
-        "be skipped entirely when there is no key"
+@pytest.fixture
+def db(monkeypatch, fake_products, model):
+    database = MemoryDB(
+        users=[{"id": TEST_USER_ID, "trial_started_at": "2026-05-12T00:00:00+00:00"}],
+        templates=[{"id": LOOK, "archetype_id": "psr_hlh"}],
+        generations=[],
+        generation_requests=[],
     )
-    # And it went on to the charging path rather than returning the existing
-    # generation, which is exactly what makes a keyless retry double-charge.
-    assert reached == [TEST_USER_ID]
-    assert r.status_code != 200
+    database.storage = MemoryStorage(user_uploads={SELFIE: b"a selfie"}, generations={})
+    monkeypatch.setattr(generate, "supabase_admin", database)
+    monkeypatch.setattr(entitlement_manager, "supabase_admin", database)
+    monkeypatch.setattr(painter, "supabase", database)
+    monkeypatch.setattr(generation_requests, "PAUSE", 0.01)
+    return database
+
+
+def ask(client, request_id="request-1"):
+    return client.post(
+        "/api/generate",
+        json={"user_image_path": SELFIE, "template_id": LOOK, "client_request_id": request_id},
+    )
+
+
+def looks(db):
+    return [row["id"] for row in db.tables["generations"]]
+
+
+def spent(db):
+    return db.tables["users"][0].get("trial_generations_used", 0)
+
+
+def test_the_same_request_again_returns_the_same_look(client, db):
+    first, again = ask(client).json(), ask(client).json()
+    assert again["generation_id"] == first["generation_id"]
+    assert again["signed_url"], "a new link, because the first one expires"
+    assert (len(looks(db)), spent(db)) == (1, 1)
+
+
+def test_two_copies_at_the_same_time_make_one_look(client, db, model):
+    model.holds = True
+    with ThreadPoolExecutor(2) as phones:
+        first = phones.submit(ask, client)
+        call = model.next_call()
+        second = phones.submit(ask, client)
+        time.sleep(0.1)
+        assert not second.done(), "the second copy waits for the first"
+        call.go_on.set()
+        assert first.result().json()["generation_id"] == second.result().json()["generation_id"]
+    assert len(model.calls) == 1
+    assert (len(looks(db)), spent(db)) == (1, 1)
+
+
+def test_the_second_copy_takes_over_when_the_first_one_fails(client, db, model):
+    model.holds = True
+    with ThreadPoolExecutor(2) as phones:
+        first = phones.submit(ask, client)
+        call = model.next_call()
+        second = phones.submit(ask, client)
+        call.fails = True
+        call.go_on.set()
+        model.next_call().go_on.set()
+        assert first.result().status_code == 500
+        assert second.result().status_code == 200
+    assert (len(looks(db)), spent(db)) == (1, 1)
+
+
+def test_a_request_left_by_a_dead_server_is_taken_over(client, db):
+    long_ago = datetime.now(timezone.utc) - timedelta(minutes=3)
+    db.tables["generation_requests"].append({
+        "user_id": TEST_USER_ID,
+        "client_request_id": "request-1",
+        "started_at": long_ago.isoformat(),
+    })
+    assert ask(client).status_code == 200
+    assert (len(looks(db)), spent(db)) == (1, 1)
+    assert db.tables["generation_requests"] == []
+
+
+def test_one_is_kept_and_charged_even_when_both_are_made(client, db, model):
+    """The first copy is slow enough to be given up on, and then finishes after all."""
+    model.holds = True
+    with ThreadPoolExecutor(2) as phones:
+        first = phones.submit(ask, client)
+        slow = model.next_call()
+        [claim] = db.tables["generation_requests"]
+        claim["started_at"] = "2026-05-12T00:00:00+00:00"
+        second = phones.submit(ask, client)
+        model.next_call().go_on.set()
+        look = second.result().json()["generation_id"]
+        slow.go_on.set()
+        assert first.result().json()["generation_id"] == look
+    assert (looks(db), spent(db)) == ([look], 1)
+    assert len(db.storage.buckets["generations"]) == 1, "the photo nobody sees is gone too"
+
+
+def test_waiting_ends_with_a_plain_answer(client, db, model, monkeypatch):
+    monkeypatch.setattr(generation_requests, "MOST_LOOKS", 2)
+    model.holds = True
+    with ThreadPoolExecutor(1) as phone:
+        first = phone.submit(ask, client)
+        call = model.next_call()
+        assert ask(client).status_code == 409
+        call.go_on.set()
+        assert first.result().status_code == 200
+
+
+def test_a_refused_request_can_be_sent_again(client, db):
+    """Out of tries, then the user buys more. The same request has to work now."""
+    user = db.tables["users"][0]
+    user["trial_generations_used"] = entitlement_manager.TRIAL_GEN_CAP
+    assert ask(client).status_code == 402
+    user["feedback_bonus_gens"] = 10
+    assert ask(client).status_code == 200
+
+
+def test_a_request_without_an_id_is_not_protected(client, db):
+    """Pinned on purpose. Older versions of the app sent no id."""
+    ask(client, None)
+    ask(client, None)
+    assert (len(looks(db)), spent(db)) == (2, 2)

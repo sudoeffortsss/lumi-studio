@@ -51,11 +51,16 @@ class AIPainter:
         user_id: str,
         template_id: str,
         user_image_path: str,
+        client_request_id: str | None = None,
         prompt_override: str = None
     ) -> dict:
         """
         Resolve the prompt, fetch the selfie, send both to the model, store
         what comes back.
+
+        The request id is written together with the look. The pair (user_id,
+        client_request_id) is unique, so a second look for the same request
+        is refused here, before anybody is charged for it.
         """
 
         # Dev bypass. Must never be true in a deploy config: it returns the
@@ -154,9 +159,15 @@ class AIPainter:
                 "original_image_path": user_image_path,
                 "result_image_path": result_path,
                 "thumb_preview": _thumb_preview_b64(ai_result_bytes),
+                "client_request_id": client_request_id,
             }).execute()
             generation_id = insert_result.data[0]["id"] if insert_result.data else None
         except Exception as e:
+            # Nobody will ever see this photo, so it must not stay behind.
+            try:
+                supabase.storage.from_("generations").remove([result_path])
+            except Exception as leftover:
+                print(f"[Gemini] {result_path} is still in storage: {leftover}")
             raise ValueError(f"could not write the generations row: {e}")
 
         # Signed URL back to the client

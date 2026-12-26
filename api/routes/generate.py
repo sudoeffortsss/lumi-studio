@@ -8,11 +8,44 @@ from api.core.database import supabase, supabase_admin
 from api.deps import ensure_user_exists
 from api.schemas import request as req_models
 from api.schemas import response as res_models
-from api.services import entitlement_manager
+from api.services import entitlement_manager, generation_requests
 from api.services.ai_painter import ai_painter
 from api.services.product_finder import product_finder
 
 router = APIRouter()
+
+
+def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]:
+    """Real Sephora-synced rows from the `products` table, matched on the
+    template's `product_tags`. product_finder falls back to three products when
+    the template has no tags. A tag with nothing in stock adds nothing.
+    """
+    return [
+        res_models.ProductRecommendation(
+            id=p.get("id") or "",
+            name=p.get("name") or "",
+            brand=p.get("brand"),
+            image_url=p.get("image_url"),
+            purchase_link=p.get("purchase_link"),
+            category_tag=p.get("category_tag"),
+        )
+        for p in product_finder.get_products_for_template(template_id)
+    ]
+
+
+def _same_look_again(db, look: dict, template_id: str) -> res_models.GenerateResponse:
+    """The answer to a request that already has its look. No charge."""
+    signed = db.storage.from_("generations").create_signed_urls(
+        [look["result_image_path"]], 60 * 60 * 24
+    )
+    return res_models.GenerateResponse(
+        status="success",
+        signed_url=signed[0]["signedURL"] if signed else "",
+        storage_path=look["result_image_path"],
+        generation_id=look["id"],
+        is_favorite=look.get("is_favorite", False),
+        recommendations=_recommendations(look.get("template_id") or template_id),
+    )
 
 
 # ==================================================================
@@ -89,51 +122,29 @@ def generate_image(
                 detail=f"archetype {payload.archetype_id} has no template",
             )
 
-    # Idempotency: if this client_request_id already produced a generation
-    # for this user, return it WITHOUT re-generating or re-charging. This
-    # holds for a repeat that arrives after the first request has finished.
-    # Two copies that overlap in time both run: docs/findings.md F7.
-    if payload.client_request_id:
-        dup = (
-            db.table("generations")
-            .select("id, result_image_path, template_id, is_favorite")
-            .eq("user_id", user_id)
-            .eq("client_request_id", payload.client_request_id)
-            .maybe_single()
-            .execute()
-        )
-        dup_row = dup.data if dup else None
-        if dup_row and dup_row.get("result_image_path"):
-            print(
-                f"[Generate] idempotent replay user={user_id} "
-                f"client_request_id={payload.client_request_id} → "
-                f"returning existing generation {dup_row['id']} (no charge)"
+    # One request id gets one look, however many copies of it arrive.
+    request_id = payload.client_request_id
+    if request_id:
+        try:
+            look = generation_requests.take_turn(db, user_id, request_id)
+        except generation_requests.StillRunning:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This look is still being made. Please try again in a moment.",
             )
-            signed = db.storage.from_("generations").create_signed_urls(
-                [dup_row["result_image_path"]], 60 * 60 * 24
-            )
-            recs = product_finder.get_products_for_template(
-                dup_row.get("template_id") or template_id
-            )
-            return res_models.GenerateResponse(
-                status="success",
-                signed_url=signed[0]["signedURL"] if signed else "",
-                storage_path=dup_row["result_image_path"],
-                generation_id=dup_row["id"],
-                is_favorite=dup_row.get("is_favorite", False),
-                recommendations=[
-                    res_models.ProductRecommendation(
-                        id=p.get("id") or "",
-                        name=p.get("name") or "",
-                        brand=p.get("brand"),
-                        image_url=p.get("image_url"),
-                        purchase_link=p.get("purchase_link"),
-                        category_tag=p.get("category_tag"),
-                    )
-                    for p in recs
-                ],
-            )
+        if look:
+            print(f"[Generate] user={user_id} request={request_id} → same look {look['id']}, no charge")
+            return _same_look_again(db, look, template_id)
+    try:
+        return _make_look(db, user_id, template_id, payload)
+    finally:
+        if request_id:
+            generation_requests.let_go(db, user_id, request_id)
 
+
+def _make_look(
+    db, user_id: str, template_id: str, payload: req_models.GenerateRequest
+) -> res_models.GenerateResponse:
     # Entitlement gate: trial + subscribed + usage-cap + credit fallback.
     # BYPASS_CREDITS=true short-circuits ALL gating (dev/staging).
     # consumed_from captures which bucket will fund a successful gen;
@@ -169,72 +180,31 @@ def generate_image(
             user_id=user_id,
             template_id=template_id,
             user_image_path=payload.user_image_path,
+            client_request_id=payload.client_request_id,
         )
 
-        # Recommendations: pull real Sephora-synced rows from the
-        # `products` table via product_finder (matched on the template's
-        # `product_tags`). The previous path read `templates.picks` ←
-        # `look_bundles.json`, but those curation entries only carry
-        # name/brand (no image_url / purchase_link / id), which yielded
-        # blank-white-tile cards on the client's RECENT PRODUCTS strip.
-        # product_finder falls back to three products when the template
-        # has no product_tags. A tag with nothing in stock adds nothing.
-        finder_rows = product_finder.get_products_for_template(template_id)
-        recommendations = [
-            res_models.ProductRecommendation(
-                id=p.get("id") or "",
-                name=p.get("name") or "",
-                brand=p.get("brand"),
-                image_url=p.get("image_url"),
-                purchase_link=p.get("purchase_link"),
-                category_tag=p.get("category_tag"),
-            )
-            for p in finder_rows
-        ]
+        recommendations = _recommendations(template_id)
 
-        # Fill in what the ai_painter did not write on the row:
-        #   archetype_id       the client's, else the template's own
-        #   client_request_id  the key the duplicate lookup above reads
-        # A second query reads is_favorite back, so the client can draw the
-        # bookmark chip without a follow-up call.
+        # The ai_painter does not know the archetype: the client's, else the
+        # template's own. Best-effort, the look is already made.
         gen_id = ai_result.get("generation_id")
-        is_favorite = False
-        archetype_id_for_backfill = payload.archetype_id
-        if gen_id:
-            try:
-                if archetype_id_for_backfill is None:
-                    tpl_arch_res = (
-                        db.table("templates")
-                        .select("archetype_id")
-                        .eq("id", template_id)
-                        .maybe_single()
-                        .execute()
-                    )
-                    archetype_id_for_backfill = (
-                        (tpl_arch_res.data or {}).get("archetype_id")
-                    )
-                backfill: dict = {}
-                if archetype_id_for_backfill:
-                    backfill["archetype_id"] = archetype_id_for_backfill
-                # Stamp the idempotency key on the row so a future replay of
-                # the same client_request_id is deduped (above) without a
-                # re-charge.
-                if payload.client_request_id:
-                    backfill["client_request_id"] = payload.client_request_id
-                if backfill:
-                    db.table("generations").update(backfill).eq(
-                        "id", gen_id
-                    ).execute()
-                row = (
-                    db.table("generations")
-                    .select("is_favorite")
-                    .eq("id", gen_id)
+        try:
+            archetype_id = payload.archetype_id
+            if archetype_id is None:
+                template = (
+                    db.table("templates")
+                    .select("archetype_id")
+                    .eq("id", template_id)
                     .maybe_single()
                     .execute()
                 )
-                is_favorite = bool((row.data or {}).get("is_favorite", False))
-            except Exception:
-                pass
+                archetype_id = template.data.get("archetype_id") if template else None
+            if gen_id and archetype_id:
+                db.table("generations").update({"archetype_id": archetype_id}).eq(
+                    "id", gen_id
+                ).execute()
+        except Exception as e:
+            print(f"[Generate] archetype not written on {gen_id}: {type(e).__name__}: {e}")
 
         # Record the successful generation against the right bucket
         # (free counter / credit balance / trial counter) per the
@@ -251,12 +221,18 @@ def generate_image(
             signed_url=ai_result["signed_url"],
             storage_path=ai_result["storage_path"],
             generation_id=gen_id,
-            is_favorite=is_favorite,
+            is_favorite=False,
             recommendations=recommendations,
         )
     except HTTPException:
         raise
     except Exception as e:
+        # Another copy of this request may have finished first. Then the
+        # database refused this one, and its look is the answer.
+        if payload.client_request_id:
+            look = generation_requests.finished(db, user_id, payload.client_request_id)
+            if look:
+                return _same_look_again(db, look, template_id)
         print(f"🔥 Generation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

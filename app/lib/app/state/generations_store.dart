@@ -428,9 +428,10 @@ class GenerationsStore extends ChangeNotifier {
     return false;
   }
 
-  /// Per-attempt idempotency key for /api/generate. Stable for the lifetime
-  /// of one POST (so a transport re-send dedups server-side), unique across
-  /// distinct attempts. Scoped per user by the backend's unique index.
+  /// Idempotency key for /api/generate, one for each job. A resend by the
+  /// network and a second try by the user both send the job's own key, and
+  /// the server makes one look for it. Scoped per user by the backend's
+  /// unique index.
   String _newClientRequestId(String templateId) =>
       '$templateId-${DateTime.now().microsecondsSinceEpoch}';
 
@@ -442,12 +443,14 @@ class GenerationsStore extends ChangeNotifier {
     required String templateId,
     String? archetypeId,
     required String userImagePath,
+    String? clientRequestId,
   }) async {
     if (_isDuplicateInFlight(templateId)) return;
     prefetchProductsForTemplate(templateId);
     final job = GenerationJob(
       templateId: templateId,
       archetypeId: archetypeId,
+      clientRequestId: clientRequestId ?? _newClientRequestId(templateId),
       startedAt: DateTime.now(),
       status: GenerationStatus.generating,
       storagePath: userImagePath,
@@ -462,9 +465,7 @@ class GenerationsStore extends ChangeNotifier {
           'user_image_path': userImagePath,
           'template_id': templateId,
           if (archetypeId != null) 'archetype_id': archetypeId,
-          // Idempotency key — backend returns the existing generation (no
-          // re-charge) if this request is ever replayed.
-          'client_request_id': _newClientRequestId(templateId),
+          'client_request_id': job.clientRequestId,
         },
       );
       job.signedUrl = body['signed_url'] as String?;
@@ -504,6 +505,16 @@ class GenerationsStore extends ChangeNotifier {
     }
   }
 
+  /// Try a failed job again with the same photo and the same request id.
+  /// The phone may have stopped waiting while the server went on and made
+  /// the look. Then the server returns that one, and charges nothing.
+  Future<void> retry(GenerationJob failed) => startGenerationFromPath(
+        templateId: failed.templateId,
+        archetypeId: failed.archetypeId,
+        userImagePath: failed.storagePath!,
+        clientRequestId: failed.clientRequestId,
+      );
+
   /// Auto-dismiss the "Your look is ready" capsule after 3 seconds.
   /// The user shouldn't have to manually tap the close X each time —
   /// completion is a momentary event, not a persistent state.
@@ -538,6 +549,7 @@ class GenerationsStore extends ChangeNotifier {
     final job = GenerationJob(
       templateId: templateId,
       archetypeId: archetypeId,
+      clientRequestId: _newClientRequestId(templateId),
       startedAt: DateTime.now(),
       // The on-device file is known immediately — bind it so the
       // Compare "BEFORE" photo shows the selfie being generated right
@@ -561,8 +573,7 @@ class GenerationsStore extends ChangeNotifier {
           'user_image_path': path,
           'template_id': templateId,
           if (archetypeId != null) 'archetype_id': archetypeId,
-          // Idempotency key — see startGenerationFromPath.
-          'client_request_id': _newClientRequestId(templateId),
+          'client_request_id': job.clientRequestId,
         },
       );
       job.signedUrl = body['signed_url'] as String?;

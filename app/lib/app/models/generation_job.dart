@@ -15,6 +15,7 @@ class GenerationJob {
   GenerationJob({
     required this.templateId,
     this.archetypeId,
+    required this.clientRequestId,
     required this.startedAt,
     this.status = GenerationStatus.uploading,
     this.localImagePath,
@@ -40,6 +41,10 @@ class GenerationJob {
   /// user just try on"). Not load-bearing for prompt resolution
   /// post-2026-04-27 — the backend uses templateId directly.
   final String? archetypeId;
+
+  /// Sent with /api/generate. The server makes one look for one id, so a
+  /// second try of this job sends the same one. See GenerationsStore.retry.
+  final String clientRequestId;
   final DateTime startedAt;
 
   GenerationStatus status;

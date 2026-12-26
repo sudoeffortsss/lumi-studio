@@ -1,14 +1,23 @@
-"""An in-memory stand-in for the Supabase client: the few calls the tests need."""
+"""An in-memory stand-in for the Supabase client: the few calls the tests need.
 
+Every call runs under one lock and rows are copied out, so two requests at the same
+time see each other the way they would in Postgres.
+"""
+
+import threading
+import uuid
 from datetime import datetime
 from types import SimpleNamespace
 
+_at = datetime.fromisoformat
+
 
 class Query:
-    """A PostgREST query on a list of rows."""
+    """A PostgREST query. Nothing happens until execute()."""
 
-    def __init__(self, rows):
-        self.rows, self.tests, self.one, self.values = rows, [], "", None
+    def __init__(self, db, name):
+        self.db, self.name = db, name
+        self.tests, self.one, self.change = [], "", None
 
     def select(self, *columns):
         return self
@@ -32,8 +41,11 @@ class Query:
         return self.eq(column, None)
 
     def gte(self, column, value):
-        at = datetime.fromisoformat
-        self.tests.append(lambda row: at(row[column]) >= at(value))
+        self.tests.append(lambda row: _at(row[column]) >= _at(value))
+        return self
+
+    def lt(self, column, value):
+        self.tests.append(lambda row: _at(row[column]) < _at(value))
         return self
 
     def single(self):
@@ -44,21 +56,57 @@ class Query:
         self.one = "at most one"
         return self
 
-    def update(self, values):
-        self.values = values
+    def insert(self, row):
+        self.change = lambda rows, found: self._insert(rows, row)
         return self
 
-    def upsert(self, row, on_conflict):
+    def upsert(self, row, on_conflict, ignore_duplicates=False):
         key = on_conflict.split(",")
-        self.rows[:] = [r for r in self.rows if any(r[k] != row[k] for k in key)] + [dict(row)]
+
+        def change(rows, found):
+            same = [r for r in rows if all(r[k] == row[k] for k in key)]
+            if same and ignore_duplicates:
+                return []
+            for r in same:
+                rows.remove(r)
+            return self._insert(rows, row)
+
+        self.change = change
         return self
+
+    def update(self, values):
+        def change(rows, found):
+            for row in found:
+                row.update(values)
+            return found
+
+        self.change = change
+        return self
+
+    def delete(self):
+        def change(rows, found):
+            for row in found:
+                rows.remove(row)
+            return found
+
+        self.change = change
+        return self
+
+    def _insert(self, rows, row):
+        key = self.db.unique.get(self.name)
+        if key and None not in [row.get(k) for k in key]:
+            if any(all(r.get(k) == row[k] for k in key) for r in rows):
+                raise RuntimeError(f"duplicate key value in {self.name}")
+        rows.append({"id": str(uuid.uuid4()), **row})
+        return rows[-1:]
 
     def execute(self):
-        found = [row for row in self.rows if all(test(row) for test in self.tests)]
-        if self.values is not None:
-            for row in found:
-                row.update(self.values)
-        found = [dict(row) for row in found]
+        with self.db.lock:
+            rows = self.db.tables[self.name]
+            found = [row for row in rows if all(test(row) for test in self.tests)]
+            if self.change:
+                found = self.change(rows, found)
+            found = [dict(row) for row in found]
         if not self.one:
             return SimpleNamespace(data=found)
         if found:
@@ -69,8 +117,37 @@ class Query:
 
 
 class MemoryDB:
+    unique: dict[str, tuple[str, ...]] = {
+        "generations": ("user_id", "client_request_id"),
+    }
+
     def __init__(self, **tables):
-        self.tables = tables
+        self.tables, self.lock = tables, threading.Lock()
 
     def table(self, name):
-        return Query(self.tables[name])
+        return Query(self, name)
+
+
+class MemoryStorage:
+    """Buckets of files. Set `is_down` to make every change fail."""
+
+    def __init__(self, **buckets):
+        self.buckets, self.is_down = buckets, False
+
+    def from_(self, name):
+        files = self.buckets[name]
+
+        def change(do):
+            if self.is_down:
+                raise RuntimeError("storage did not answer")
+            do()
+
+        return SimpleNamespace(
+            download=lambda path: files[path],
+            upload=lambda path, file, file_options=None: change(lambda: files.update({path: file})),
+            remove=lambda paths: change(lambda: [files.pop(p, None) for p in paths]),
+            create_signed_url=lambda path, seconds: {"signedURL": f"https://signed.test/{path}"},
+            create_signed_urls=lambda paths, seconds: [
+                {"signedURL": f"https://signed.test/{p}"} for p in paths
+            ],
+        )
