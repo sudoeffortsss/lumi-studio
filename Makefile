@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help demo demo-build check analyze test test-api static baseline preview lint-debt lock
+.PHONY: help demo demo-build check analyze test test-api test-db static baseline preview lint-debt lock
 
 # Counted, not typed. The figure written here on 2026-09-15 was exact that day and
 # 8 lines stale the next. A number with nothing forcing it to keep up is a number
@@ -50,8 +50,8 @@ check: static analyze test test-api  ## the gate. run this before saying you ver
 	@printf "    subscription sync; which entitlement the V2 parser selects; credit\n"
 	@printf "    purchases, on both sides (F12); the photo sweep behind account\n"
 	@printf "    deletion; and the demo backend.\n"
-	@printf "    Not covered: the database itself. The tests imitate its unique indexes\n"
-	@printf "    (F4, F7). Also not covered: every other path through $(API_PY_LINES) lines of Python.\n\n"
+	@printf "    These tests imitate the database. \`make test-db\` tries the real rules.\n"
+	@printf "    Not covered: every other path through $(API_PY_LINES) lines of Python.\n\n"
 
 static:  ## repository checks: assets, fonts, translations, migrations, grants, secrets, deploy
 	@printf "\033[1m--- repository checks ---\033[0m\n"
@@ -97,6 +97,14 @@ PYTHON ?= $(or $(shell command -v python3.11),$(shell command -v python3.12),$(s
 test-api: .venv  ## backend tests: generate, credit purchases, subscription sync, account deletion
 	@printf "\n\033[1m--- api tests ---\033[0m\n"
 	@.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings
+
+# Not part of `make check`, because it needs a Postgres to try the rules on. psql finds
+# it through PGHOST, PGUSER and PGPASSWORD; CI starts one. It builds a database called
+# lumi_rules from nothing each time.
+test-db:  ## the rules that live in the database, on a real Postgres: who may do what, and what is unique
+	@psql -X -q -d postgres -c 'drop database if exists lumi_rules' -c 'create database lumi_rules'
+	@cat supabase/tests/platform.sql supabase/migrations/*.sql supabase/tests/rules.sql \
+		| psql -X -q -o /dev/null -v ON_ERROR_STOP=1 -d lumi_rules
 
 baseline:  ## what every gate reports today, without failing
 	@-python3 tools/repo_checks.py all

@@ -8,13 +8,14 @@
 #   and the suite still sat red for 114 days, because nothing ran it without being
 #   asked. The Makefile closed the first half of F9. This file is the other half.
 #
-#   The gate itself is still `make check`. This file does not add a single check.
-#   It only runs the existing ones somewhere that is not this laptop.
+#   The gate itself is still `make check`, and this file runs the same targets
+#   somewhere that is not this laptop. `make test-db` is the one that usually only
+#   runs here, because it needs a Postgres.
 #
-# Why two jobs instead of one `make check`:
+# Why three jobs instead of one `make check`:
 #   `make check` stops at the first failure, which on a first run hides everything
-#   after it. Split, the backend and Flutter halves report independently, so the
-#   first run says as much as it can. `make check` stays the single command locally.
+#   after it. Split, each part reports on its own, so the first run says as much as
+#   it can. `make check` stays the single command locally.
 #
 # Versions are pinned to what the repo already declares, not to "latest":
 #   Python  3.11   api/Dockerfile line 1 is python:3.11-slim
@@ -48,6 +49,29 @@ jobs:
       # what production runs.
       - name: make test-api
         run: make PYTHON=python3 test-api
+
+  database:
+    name: database rules
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      # psql comes with the runner.
+      - name: make test-db
+        run: make test-db
 
   flutter:
     name: analyze + flutter test

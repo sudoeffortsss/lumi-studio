@@ -15,6 +15,7 @@ import api.services.entitlement_manager as entitlement_manager
 import api.services.generation_requests as generation_requests
 from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
 
+
 @pytest.fixture
 def db(generate_db):
     return generate_db
