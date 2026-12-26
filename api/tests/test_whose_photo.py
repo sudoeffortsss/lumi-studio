@@ -16,6 +16,7 @@ THEIRS = "somebody-else/selfie.jpg"
     [
         THEIRS,
         f"{TEST_USER_ID}/../{THEIRS}",
+        f"{TEST_USER_ID}/..%2F{THEIRS.replace('/', '%2F')}",  # the storage library decodes it
         f"{TEST_USER_ID}/deeper/selfie.jpg",
         f"{TEST_USER_ID}-2/selfie.jpg",
         f"{TEST_USER_ID}/",

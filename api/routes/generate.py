@@ -1,5 +1,6 @@
 """One try-on: a selfie and a look in, a finished photo out."""
 
+import re
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,9 +20,10 @@ router = APIRouter()
 
 def _is_own_photo(user_id: str, path: str) -> bool:
     """The app uploads to "<user id>/<file name>". The backend reads with a key that
-    opens every folder, so nobody else checks this."""
+    opens every folder, so nobody else checks this. Only plain names pass, because the
+    storage library reads "..%2F" as "../", which leads to somebody else's folder."""
     folder, _, name = path.partition("/")
-    return folder == user_id and bool(name) and "/" not in name
+    return folder == user_id and re.fullmatch(r"\w[\w.-]*", name, re.ASCII) is not None
 
 
 def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]:
