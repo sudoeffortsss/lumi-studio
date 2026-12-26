@@ -41,8 +41,8 @@ The service stopped on September 29, 2026. The first three numbers are from that
 | What | Count |
 | --- | --- |
 | Accounts that made a look | 337 |
+| Countries they are in, by the phone's region setting, for the 288 that have one | 29 |
 | Looks in the database | 912 |
-| Countries, by the phone's region setting | 34 |
 | Accounts that answered "What did not work about your finished look?" | 59 |
 | Of those, picked "It did not look like me", one of four answers. More than one could be picked | 31 |
 
