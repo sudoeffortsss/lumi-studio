@@ -58,11 +58,13 @@ time, which are not in this repository. The commits show fewer.
 **What was found.** Storage lists 100 files at a time. The code removed a page and moved its offset
 forward, but removing a page moves the rest up, so every second page stayed. An account with 250
 photos kept 100. And when photos could not be removed at all, the answer was still "deleted". After
-that nobody could ask again, because the user was gone.
+that nobody could ask again, because the user was gone. The copies on the phone stayed as well: the
+app emptied its cache of photos, and the library behind that forgot them and left the files.
 
 **What changed.** The sweep lists from the start until nothing is left (`37a9dac`). The user goes
 last, and only when every photo is gone (`66f6700`). If the answer gets lost, asking again works
-(`f171236`). `api/tests/test_account_deletion.py` has each case.
+(`f171236`). The app deletes the folder with the copies itself (`2b9c565`).
+`api/tests/test_account_deletion.py` has each case on the server.
 
 **What is still so.** Deleting one *look* only takes it out of the list, on purpose since July, to
 see which looks people throw away. Its photos stay until the account is deleted, and the app says so
@@ -93,11 +95,11 @@ and the second one makes a new user.
 **What changed.** A new user is only made when there is no session, or when the server refuses the
 one there is (`app/lib/app/services/sign_in.dart`, `185d219`). The sign-in library also asks for new
 tokens by itself, and drops the session after "too many requests" and after an answer it cannot
-read. So what counts as a refusal is decided before the library sees it (`4548dc8`). Three more
-things came out of it. The first screen took a user for a new one when it could not ask who they
-are, and walked them through the start again (`919732c`). Home asked somebody who had a persona to
-take the quiz (`3967ff1`). And RevenueCat only heard who the user is once, when the app started, so
-a purchase could belong to somebody else than the credits (`1576a69`).
+read. So what counts as a refusal is decided before the library sees it (`4548dc8`, `557e5cc`).
+Three more things came out of it. The first screen took a user for a new one when it could not ask
+who they are, and walked them through the start again (`919732c`). Home asked somebody who had a
+persona to take the quiz (`3967ff1`). And RevenueCat only heard who the user is once, when the app
+started, so a purchase could belong to somebody else than the credits (`1576a69`).
 
 **Did it ever happen?** It cannot be told. In the data it looks like one more installation.
 
@@ -510,8 +512,8 @@ sides in parallel, instead of trusting whichever cache answered first.
 been saved, so it was never sent again (`e960665`). A read could undo a renewal that had just been
 written, and somebody who had paid met the paywall (`9eda21a`). The plan, which that period
 inference guesses from the time that is left, was guessed again at every sync, so a weekly plan
-became a yearly one in its last day (`9a7d8a8`). And somebody at the cap of the week who bought the
-month was still refused until the next day (`32dc945`).
+became a yearly one in its last day (`9a7d8a8`). And somebody who had used up the week and bought
+the month could still be refused until the next day (`32dc945`).
 
 **Evidence.** Seventeen commits over three days, `1156086` through `b90b591`, fifteen of
 them on the subscription path, one of which (`804fdf7`) puts back what the one before it changed.

@@ -193,8 +193,8 @@ class _CreatorHandlesSheetState extends State<_CreatorHandlesSheet> {
     super.dispose();
   }
 
-  /// The sheet closes itself once the handle is saved. Until then nobody
-  /// leaves it, and the banner puts no page on top.
+  /// The sheet closes itself once the handle is saved. Until then the banner
+  /// puts no page on top.
   @override
   Widget build(BuildContext context) =>
       PopScope(canPop: !_saving, child: _sheet(context));
