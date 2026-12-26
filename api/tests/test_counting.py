@@ -166,6 +166,19 @@ def test_a_credit_taken_without_an_answer_pays_for_the_look(user, monkeypatch):
     assert (user["credit_balance"], user["trial_generations_used"]) == (2, 2)
 
 
+def test_a_look_that_ends_during_an_upgrade_does_not_undo_it(user, generate_db):
+    now = subscribe(user, period_generations=34, daily_generations=9)
+    user["last_generation_at"] = now.isoformat()
+
+    def upgrade_first(write):
+        user.update(subscription_period="monthly", period_generations=0, daily_generations=0)
+        return write()
+
+    generate_db.once("update", "users", upgrade_first)
+    entitlement_manager.record_generation(TEST_USER_ID)
+    assert (user["period_generations"], user["daily_generations"]) == (1, 1)
+
+
 def test_without_a_plan_credits_and_tries_add_up(user):
     user.update(trial_generations_used=CAP - 1, credit_balance=1)
     allowed = [entitlement_manager.can_generate(TEST_USER_ID, n).allowed for n in range(3)]

@@ -418,7 +418,8 @@ def _count_look(user_id: str) -> None:
     """Read the counters, work out the new ones, and write them only if no other
     look was counted in between. Two that finish together would otherwise read
     the same number and count as one. total_generations goes up with every look,
-    so it tells whether another one was faster.
+    so it tells whether another one was faster. A bigger plan sets
+    period_generations to 0, and must not get the old number back.
 
     What pays is decided here, and not when the look was let in. A look that
     was being made then may have failed since, and what it would have used is
@@ -445,6 +446,7 @@ def _count_look(user_id: str) -> None:
             })
             .eq("id", user_id)
             .eq("total_generations", seen)
+            .eq("period_generations", int(user.get("period_generations") or 0))
             .execute()
         )
         if written.data:

@@ -117,6 +117,7 @@ def generate_db(monkeypatch, fake_products, model):
             "trial_started_at": "2026-05-12T00:00:00+00:00",
             "trial_generations_used": 0,
             "total_generations": 0,
+            "period_generations": 0,
         }],
         templates=[{"id": LOOK, "archetype_id": "psr_hlh"}],
         generations=[],
