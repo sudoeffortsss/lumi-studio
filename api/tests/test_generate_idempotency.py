@@ -33,7 +33,7 @@ def looks(db):
 
 
 def spent(db):
-    return db.tables["users"][0].get("trial_generations_used", 0)
+    return db.tables["users"][0]["trial_generations_used"]
 
 
 def test_the_same_request_again_returns_the_same_look(client, db):

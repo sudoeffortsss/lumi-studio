@@ -57,6 +57,22 @@ def finished(db, user_id: str, request_id: str) -> dict | None:
     return found.data if found and found.data.get("result_image_path") else None
 
 
+def others_being_made(db, user_id: str, request_id: str | None) -> int:
+    """How many other looks this user has started before this one and not finished."""
+    cutoff = datetime.now(timezone.utc) - ABANDONED_AFTER
+    rows = (
+        db.table("generation_requests")
+        .select("client_request_id, started_at")
+        .eq("user_id", user_id)
+        .gte("started_at", cutoff.isoformat())
+        .execute()
+    ).data or []
+    started = {r["client_request_id"]: datetime.fromisoformat(r["started_at"]) for r in rows}
+    ours = started.pop(request_id, None)
+    # Of two that start together, one has to go first. The id decides a tie.
+    return sum(ours is None or (at, other) < (ours, request_id) for other, at in started.items())
+
+
 def let_go(db, user_id: str, request_id: str) -> None:
     try:
         db.table("generation_requests").delete().eq("user_id", user_id).eq(

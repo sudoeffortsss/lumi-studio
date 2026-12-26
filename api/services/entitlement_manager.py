@@ -197,9 +197,13 @@ class EntitlementCheck:
 # ─────────────────────────────────────────────────────────────────────
 
 
-def can_generate(user_id: str) -> EntitlementCheck:
+def can_generate(user_id: str, being_made: int = 0) -> EntitlementCheck:
     """Single decision point for /api/generate. Reads users row, applies
     V1 policy, returns a typed envelope.
+
+    `being_made` is how many other looks this user has started and not
+    finished. The counters do not have them yet, so they count as used
+    here. Otherwise somebody with one try left could start ten at once.
     """
     user = _load_user(user_id)
     if user is None:
@@ -257,7 +261,8 @@ def can_generate(user_id: str) -> EntitlementCheck:
         period_remaining = max(0, period_cap - period_used)
 
         # (a) Happy path — under both caps, fund from free subscription quota.
-        if daily_used < daily_cap and period_used < period_cap:
+        free_left = min(daily_remaining, period_remaining)
+        if being_made < free_left:
             return EntitlementCheck(
                 allowed=True,
                 reason="subscribed",
@@ -272,8 +277,9 @@ def can_generate(user_id: str) -> EntitlementCheck:
         #     blocking — PAYG credits are bought to bypass exactly this
         #     moment. record_generation will see consumed_from='credit'
         #     and route to credit_manager.consume_credit() (atomic CAS)
-        #     instead of bumping daily/period counters.
-        if credit_balance > 0:
+        #     instead of bumping daily/period counters. The looks being
+        #     made take what is free first, and credits after that.
+        if credit_balance > being_made - free_left:
             return EntitlementCheck(
                 allowed=True,
                 reason="subscribed",
@@ -287,7 +293,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
         # (c) No credit fallback — return granular cap reason so the
         #     client opens the PAYG floating window with the right copy
         #     ("today's quota" vs "this period's quota").
-        if daily_used >= daily_cap:
+        if daily_used + being_made >= daily_cap:
             return EntitlementCheck(
                 allowed=False,
                 reason="daily_cap_hit",
@@ -297,7 +303,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
                 credit_balance=0,
                 can_buy_credits=True,
             )
-        # period_used >= period_cap
+        # The period cap, then.
         return EntitlementCheck(
             allowed=False,
             reason="period_cap_hit",
@@ -333,7 +339,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
     #     case for ex-subscribers — they almost certainly used trial
     #     before subscribing), the user gets trial_exhausted → client
     #     routes to the existing subscription paywall to re-subscribe.
-    if credit_balance > 0:
+    if credit_balance > being_made:
         return EntitlementCheck(
             allowed=True,
             reason="credit_only",
@@ -362,7 +368,7 @@ def can_generate(user_id: str) -> EntitlementCheck:
             trial_gens_remaining=effective_cap,
         )
 
-    gens_remaining = max(0, effective_cap - trial_used)
+    gens_remaining = max(0, effective_cap - trial_used - being_made)
 
     if gens_remaining > 0:
         return EntitlementCheck(
@@ -431,23 +437,13 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
     Idempotent-on-failure: a DB write error is logged but doesn't
     raise; counter drift is preferable to losing the user's image.
     """
-    db = _db()
     try:
-        user = _load_user(user_id)
-        if user is None:
-            return
-
-        now = datetime.now(timezone.utc)
-        new_total = int(user.get("total_generations") or 0) + 1
-
-        # V1.0.1 credit-funded path: decrement balance + bump analytics,
-        # skip the daily/period counter dance entirely. The atomic CAS
-        # in consume_user_credit guarantees we don't decrement below
-        # zero or double-consume under concurrency.
+        # Credit-funded: the balance goes down in one atomic step
+        # (consume_user_credit), and the daily/period counters stay out
+        # of it. The CAS there never goes below zero.
         if consumed_from == "credit":
             from api.services import credit_manager
-            ok = credit_manager.consume_credit(user_id)
-            if not ok:
+            if not credit_manager.consume_credit(user_id):
                 # Race: balance dropped to 0 between can_generate and
                 # here. Generation already happened — under-charging
                 # is the lesser evil than reversing it. Next
@@ -456,53 +452,63 @@ def record_generation(user_id: str, consumed_from: str = "free") -> None:
                     f"[EntitlementManager] credit consume returned "
                     f"false for user={user_id} — race with cap eviction?"
                 )
-            try:
-                db.table("users").update({
-                    "total_generations": new_total,
-                    "last_generation_at": now.isoformat(),
-                }).eq("id", user_id).execute()
-            except Exception as e:
-                print(
-                    f"EntitlementManager.record_generation credit "
-                    f"analytics update failed: {e}"
-                )
-            return
-
-        if _is_subscription_active(user):
-            period = user.get("subscription_period") or "monthly"
-            period_started, period_used = _resolve_current_period(
-                user_id, user, period
-            )
-
-            # Lazy reset of daily_generations on UTC date rollover.
-            # If last_generation_at is None (first ever sub gen) OR
-            # falls on an earlier UTC date, reset to 1; otherwise
-            # increment the cached daily count.
-            last_gen = _parse_ts(user.get("last_generation_at"))
-            if last_gen is not None and last_gen.date() == now.date():
-                new_daily = int(user.get("daily_generations") or 0) + 1
-            else:
-                new_daily = 1
-
-            db.table("users").update({
-                "period_started_at": period_started.isoformat(),
-                "period_generations": period_used + 1,
-                "daily_generations": new_daily,
-                "total_generations": new_total,
-                "last_generation_at": now.isoformat(),
-            }).eq("id", user_id).execute()
-        else:
-            # Trial branch: only the trial counter + lifetime/activity
-            # analytics fields. daily_generations is intentionally
-            # NOT touched here — by design it tracks subscription-day
-            # usage only, mirroring period_generations' scope.
-            db.table("users").update({
-                "trial_generations_used": int(user.get("trial_generations_used") or 0) + 1,
-                "total_generations": new_total,
-                "last_generation_at": now.isoformat(),
-            }).eq("id", user_id).execute()
+        _raise_counters(user_id, consumed_from)
     except Exception as e:
         print(f"EntitlementManager.record_generation failed: {e}")
+
+
+def _raise_counters(user_id: str, consumed_from: str) -> None:
+    """Read the counters, work out the new ones, and write them only if nobody
+    wrote in between. Two looks that finish together would otherwise read the
+    same number and count as one. total_generations goes up with every look,
+    so it tells whether somebody was faster.
+    """
+    for _ in range(20):
+        user = _load_user(user_id)
+        if user is None:
+            return
+        seen = int(user.get("total_generations") or 0)
+        written = (
+            _db()
+            .table("users")
+            .update({
+                **_counters_after(user, consumed_from),
+                "total_generations": seen + 1,
+                "last_generation_at": datetime.now(timezone.utc).isoformat(),
+            })
+            .eq("id", user_id)
+            .eq("total_generations", seen)
+            .execute()
+        )
+        if written.data:
+            return
+    print(f"[EntitlementManager] a look of user={user_id} was not counted")
+
+
+def _counters_after(user: dict, consumed_from: str) -> dict:
+    """What one more look does to the counters that limit this user."""
+    if consumed_from == "credit":
+        return {}
+    if _is_subscription_active(user):
+        period = user.get("subscription_period") or "monthly"
+        period_started, period_used = _resolve_current_period(
+            user["id"], user, period
+        )
+        # Lazy reset of daily_generations on UTC date rollover.
+        # If last_generation_at is None (first ever sub gen) OR
+        # falls on an earlier UTC date, reset to 1; otherwise
+        # increment the cached daily count.
+        last_gen = _parse_ts(user.get("last_generation_at"))
+        same_day = last_gen is not None and last_gen.date() == datetime.now(timezone.utc).date()
+        return {
+            "period_started_at": period_started.isoformat(),
+            "period_generations": period_used + 1,
+            "daily_generations": int(user.get("daily_generations") or 0) + 1 if same_day else 1,
+        }
+    # Trial: only the trial counter. daily_generations is intentionally
+    # NOT touched here — by design it tracks subscription-day usage only,
+    # mirroring period_generations' scope.
+    return {"trial_generations_used": int(user.get("trial_generations_used") or 0) + 1}
 
 
 def apply_subscription_event(

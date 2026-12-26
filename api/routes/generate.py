@@ -162,7 +162,12 @@ def _make_look(
     # BYPASS path.
     consumed_from = "free"
     if not settings.BYPASS_CREDITS:
-        check = entitlement_manager.can_generate(user_id)
+        check = entitlement_manager.can_generate(
+            user_id,
+            being_made=generation_requests.others_being_made(
+                db, user_id, payload.client_request_id
+            ),
+        )
         if not check.allowed:
             # 402 with machine-readable reason. `can_buy_credits=True`
             # tells the client to open the credit-pack window instead of

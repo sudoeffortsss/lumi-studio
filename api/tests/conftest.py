@@ -114,7 +114,12 @@ def model(monkeypatch):
 def generate_db(monkeypatch, fake_products, model):
     """Everything /api/generate touches: one user, one look, one selfie."""
     database = MemoryDB(
-        users=[{"id": TEST_USER_ID, "trial_started_at": "2026-05-12T00:00:00+00:00"}],
+        users=[{
+            "id": TEST_USER_ID,
+            "trial_started_at": "2026-05-12T00:00:00+00:00",
+            "trial_generations_used": 0,
+            "total_generations": 0,
+        }],
         templates=[{"id": LOOK, "archetype_id": "psr_hlh"}],
         generations=[],
         generation_requests=[],

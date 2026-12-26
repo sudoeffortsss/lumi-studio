@@ -1,0 +1,89 @@
+"""Every look counts once, and nobody gets more than they have, also with several at once.
+
+The counters were read, raised in Python and written back. Two looks that finished at the
+same moment both read the same number and wrote the same number. And a user with one try
+left could start two looks, because neither had been counted yet when the other was let in.
+"""
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import api.services.entitlement_manager as entitlement_manager
+from api.tests.conftest import LOOK, SELFIE, TEST_USER_ID
+
+CAP = entitlement_manager.TRIAL_GEN_CAP
+
+
+@pytest.fixture
+def user(generate_db):
+    return generate_db.tables["users"][0]
+
+
+def ask(client, request_id):
+    return client.post(
+        "/api/generate",
+        json={"user_image_path": SELFIE, "template_id": LOOK, "client_request_id": request_id},
+    )
+
+
+def test_looks_that_finish_at_the_same_moment_all_count(user, monkeypatch):
+    load = entitlement_manager._load_user
+
+    def slow_load(user_id):
+        row = load(user_id)
+        time.sleep(0.02)  # long enough for the others to read the same number
+        return row
+
+    monkeypatch.setattr(entitlement_manager, "_load_user", slow_load)
+    with ThreadPoolExecutor(4) as looks:
+        list(looks.map(lambda _: entitlement_manager.record_generation(TEST_USER_ID, "trial"), range(4)))
+    assert (user["trial_generations_used"], user["total_generations"]) == (4, 4)
+
+
+def test_the_last_try_starts_one_look_and_not_two(client, user, model):
+    user["trial_generations_used"] = CAP - 1
+    model.holds = True
+    with ThreadPoolExecutor(1) as phone:
+        first = phone.submit(ask, client, "first")
+        call = model.next_call()
+        second = ask(client, "second")
+        assert (second.status_code, second.json()["detail"]["reason"]) == (402, "trial_exhausted")
+        call.go_on.set()
+        assert first.result().status_code == 200
+    assert user["trial_generations_used"] == CAP
+
+
+def test_a_look_that_fails_gives_its_try_back(client, user, model):
+    user["trial_generations_used"] = CAP - 1
+    model.holds = True
+    with ThreadPoolExecutor(1) as phone:
+        first = phone.submit(ask, client, "first")
+        call = model.next_call()
+        call.fails = True
+        call.go_on.set()
+        assert first.result().status_code == 500
+    model.holds = False
+    assert ask(client, "second").status_code == 200
+
+
+def test_a_subscriber_at_the_cap_goes_on_with_credits(user):
+    """Nine of ten used today, one more being made, one credit in the account."""
+    now = datetime.now(timezone.utc)
+    user.update(
+        is_subscribed=True,
+        subscription_period="weekly",
+        subscription_end_date=(now + timedelta(days=5)).isoformat(),
+        period_started_at=(now - timedelta(days=1)).isoformat(),
+        period_generations=9,
+        daily_generations=9,
+        last_generation_at=now.isoformat(),
+        credit_balance=1,
+    )
+
+    def funded_by(being_made):
+        return entitlement_manager.can_generate(TEST_USER_ID, being_made).consumed_from
+
+    assert [funded_by(n) for n in range(3)] == ["free", "credit", None]

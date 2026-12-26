@@ -271,8 +271,13 @@ The other gap was in the app. It made a new key for every attempt, so trying aga
 paid twice if the first try had finished on the server. A second try now sends the same key
 (`GenerationsStore.retry`).
 
-`api/tests/test_generate_idempotency.py` has these cases, and pins the one that is still not
-covered: two requests without a key are two looks.
+Two *different* looks at once were a gap of their own. The counters were read, raised in Python and
+written back, so looks that finished together counted as one, and somebody with one try left could
+start several. A look that is still being made now counts as used, and a counter is written only if
+nobody else wrote in between.
+
+`api/tests/test_generate_idempotency.py` and `api/tests/test_counting.py` have these cases. One is
+pinned as still not covered: two requests without a key are two looks.
 
 **The store-level guard was kept, not deleted.** It is now the first line rather than the only
 line.
