@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.auth.security import UserPayload, get_current_user as verify_token
 from api.core.database import supabase_admin
+from api.deps import is_own_photo
 from api.schemas import response as res_models
 
 router = APIRouter()
@@ -32,7 +33,13 @@ def get_generations(user: UserPayload = Depends(verify_token)):
             .order("created_at", desc=True)
             .execute()
         )
-        rows = response.data or []
+        # Until 20261226000001 the app's own key could change the paths in a look.
+        # One that names somebody else's photo would open it here.
+        rows = [
+            row
+            for row in response.data or []
+            if is_own_photo(user.id, row["result_image_path"])
+        ]
         if not rows:
             return []
 
@@ -42,7 +49,7 @@ def get_generations(user: UserPayload = Depends(verify_token)):
         )
 
         original_paths = [row.get("original_image_path") for row in rows]
-        has_originals = [p for p in original_paths if p]
+        has_originals = [p for p in original_paths if p and is_own_photo(user.id, p)]
         original_signed_map: dict[str, str] = {}
         if has_originals:
             original_signed = db.storage.from_("user_uploads").create_signed_urls(

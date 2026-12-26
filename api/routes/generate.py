@@ -1,6 +1,5 @@
 """One try-on: a selfie and a look in, a finished photo out."""
 
-import re
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -8,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from api.auth.security import UserPayload
 from api.core.config import settings
 from api.core.database import supabase_admin
-from api.deps import ensure_user_exists
+from api.deps import ensure_user_exists, is_own_photo
 from api.schemas import request as req_models
 from api.schemas import response as res_models
 from api.services import entitlement_manager, generation_requests
@@ -16,14 +15,6 @@ from api.services.ai_painter import ai_painter
 from api.services.product_finder import product_finder
 
 router = APIRouter()
-
-
-def _is_own_photo(user_id: str, path: str) -> bool:
-    """The app uploads to "<user id>/<file name>". The backend reads with a key that
-    opens every folder, so nobody else checks this. Only plain names pass, because the
-    storage library reads "..%2F" as "../", which leads to somebody else's folder."""
-    folder, _, name = path.partition("/")
-    return folder == user_id and re.fullmatch(r"\w[\w.-]*", name, re.ASCII) is not None
 
 
 def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]:
@@ -44,11 +35,15 @@ def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]
     ]
 
 
-def _same_look_again(db, look: dict, template_id: str) -> res_models.GenerateResponse:
+def _same_look_again(
+    db, user_id: str, look: dict, template_id: str
+) -> res_models.GenerateResponse:
     """The answer to a request that already has its look. No charge."""
-    [signed] = db.storage.from_("generations").create_signed_urls(
-        [look["result_image_path"]], 60 * 60 * 24
-    )
+    signed = {}
+    if is_own_photo(user_id, look["result_image_path"]):  # see get_generations
+        [signed] = db.storage.from_("generations").create_signed_urls(
+            [look["result_image_path"]], 60 * 60 * 24
+        )
     if not signed.get("signedURL"):  # never a success without a photo to show
         raise HTTPException(status_code=500, detail="Could not open the photo. Please try again.")
     return res_models.GenerateResponse(
@@ -81,7 +76,7 @@ def generate_image(
 ):
     user_id = user.id
     db = supabase_admin
-    if not _is_own_photo(user_id, payload.user_image_path):
+    if not is_own_photo(user_id, payload.user_image_path):
         raise HTTPException(status_code=403, detail="That photo is not yours.")
 
     # Resolve template_id → ai_prompt + curated picks. Two paths:
@@ -146,7 +141,7 @@ def generate_image(
         with generation_requests.turn(db, user_id, payload.client_request_id) as look:
             if look:
                 print(f"[Generate] user={user_id} → same look {look['id']}, no charge")
-                return _same_look_again(db, look, template_id)
+                return _same_look_again(db, user_id, look, template_id)
             return _make_look(db, user_id, template_id, payload)
     except generation_requests.StillRunning:
         raise HTTPException(
@@ -239,7 +234,7 @@ def _make_look(
         # database refused this one, and its look is the answer.
         look = generation_requests.finished(db, user_id, payload.client_request_id)
         if look:
-            return _same_look_again(db, look, template_id)
+            return _same_look_again(db, user_id, look, template_id)
         print(f"🔥 Generation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

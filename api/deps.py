@@ -1,5 +1,7 @@
-"""What several routes share: the caller's language, and the user row behind a token."""
+"""What several routes share: the caller's language, the user row behind a token, and whose
+photo a path is."""
 
+import re
 from typing import Optional
 
 from fastapi import Depends, Header
@@ -142,3 +144,11 @@ def ensure_user_exists(
             except Exception as e:
                 print(f"⚠️ locale/country backfill non-blocking: {e}")
     return user
+
+
+def is_own_photo(user_id: str, path: str) -> bool:
+    """The app uploads to "<user id>/<file name>". The backend works with a key that
+    opens every folder, so nobody else checks this. Only plain names pass, because the
+    storage library reads "..%2F" as "../", which leads to somebody else's folder."""
+    folder, _, name = path.partition("/")
+    return folder == user_id and re.fullmatch(r"\w[\w.-]*", name, re.ASCII) is not None
