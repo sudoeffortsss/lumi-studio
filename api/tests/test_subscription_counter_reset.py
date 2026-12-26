@@ -12,8 +12,8 @@ fix was one line. Nothing in this repository proved it stays one line.
 
 There are TWO resets in that function and they do not fire together:
 
-    period_generations   resets when (not was_active) OR missing_period
-    daily_generations    resets ONLY when (not was_active)
+    period_generations   resets when (not was_active) OR another plan OR missing_period
+    daily_generations    resets ONLY when (not was_active) OR another plan
 
 The second is narrower on purpose, and the reason is written in the source at
 the daily branch: on a missing_period self-heal the user was already active, so
@@ -207,3 +207,18 @@ def test_the_plan_is_only_guessed_for_a_new_term(monkeypatch, stored_end, plan):
     """The sync says "weekly", which is a guess from the seven days that are left."""
     row = {"is_subscribed": True, "subscription_end_date": stored_end, "subscription_period": "monthly"}
     assert {**row, **_sync(monkeypatch, row)}["subscription_period"] == plan
+
+
+def test_another_plan_starts_with_nothing_used(monkeypatch):
+    """At the cap of the week the app offers the month. The daily count stayed, so what
+    somebody had just paid for was refused until the next day."""
+    row = {
+        "is_subscribed": True,
+        "subscription_end_date": FUTURE,
+        "subscription_period": "weekly",
+        "period_started_at": SOME_PERIOD_START,
+    }
+    in_a_month = (NOW + timedelta(days=30)).isoformat()
+    payload = _sync(monkeypatch, row, end_date=in_a_month, period="monthly")
+    assert (payload["daily_generations"], payload["period_generations"]) == (0, 0)
+    assert payload["period_started_at"] > SOME_PERIOD_START

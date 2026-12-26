@@ -404,8 +404,9 @@ class SubscriptionManager:
         usage-cap period (period_started_at = now, period_generations
         = 0). Without this, the daily-cap check sees pre-subscription
         trial generations as "today's usage" and locks the user out
-        of their first paid generation. Existing subscribers renewing
-        keep their period — don't penalize the calendar boundary.
+        of their first paid generation. The same goes for another plan.
+        Existing subscribers renewing keep their period — don't penalize
+        the calendar boundary.
         """
         payload: dict = {
             "is_subscribed": is_active,
@@ -436,6 +437,8 @@ class SubscriptionManager:
                 payload.pop("subscription_period", None)
             was_active = self._row_is_active(existing)
             missing_period = existing.get("period_started_at") is None
+            old_plan = existing.get("subscription_period")
+            is_new_plan = bool(old_plan) and payload.get("subscription_period", old_plan) != old_plan
             # Period reset triggers (rolling-window window for cap):
             #   1. non-sub → sub transition (matches webhook path)
             #   2. already-sub but period_started_at is NULL — a
@@ -443,17 +446,20 @@ class SubscriptionManager:
             #      this codepath set period_started_at (otherwise
             #      they'd be stuck with prior-trial gens counting
             #      against today's daily cap indefinitely)
-            if not was_active or missing_period:
+            #   3. another plan. At the cap of the week the app offers the
+            #      month, and somebody who buys it gets a whole month.
+            if not was_active or missing_period or is_new_plan:
                 payload["period_started_at"] = datetime.now(
                     timezone.utc
                 ).isoformat()
                 payload["period_generations"] = 0
                 print(
                     f"[Sync] user={user_id} resetting period_started_at "
-                    f"(was_active={was_active}, missing_period={missing_period})"
+                    f"(was_active={was_active}, missing_period={missing_period}, "
+                    f"is_new_plan={is_new_plan})"
                 )
             # Daily counter reset triggers (separate from period):
-            # ONLY on true non-sub → sub transition. Same-day
+            # ONLY on a true non-sub → sub transition or another plan. Same-day
             # re-subscribe after expiry (sandbox: 3 min; prod:
             # billing-issue then payment-fixed, or cancel→resub
             # within one UTC day) otherwise inherits the prior
@@ -475,11 +481,11 @@ class SubscriptionManager:
             # reads `daily_generations` cached value (now 0), and
             # record_generation will increment from 0 → 1 on the
             # next gen via its UTC-date-equality branch.
-            if not was_active:
+            if not was_active or is_new_plan:
                 payload["daily_generations"] = 0
                 print(
                     f"[Sync] user={user_id} resetting daily_generations=0 "
-                    f"(was_active=False, true reactivation)"
+                    f"(was_active={was_active}, is_new_plan={is_new_plan})"
                 )
 
         result = (
