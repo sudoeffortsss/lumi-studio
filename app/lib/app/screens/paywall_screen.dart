@@ -19,11 +19,11 @@ import 'main_shell.dart';
 /// of [MainShell] when the navigator stack would otherwise be empty
 /// after the pop — without this, certain push-replace navigation
 /// paths can land the user on a black screen because no route sits
-/// below the paywall.
-void _safePopFromPaywall(BuildContext context) {
+/// below the paywall. [unlocked] is what [PaywallScreen.show] returns.
+void _safePopFromPaywall(BuildContext context, {bool unlocked = false}) {
   final nav = Navigator.of(context);
   if (nav.canPop()) {
-    nav.pop();
+    nav.pop(unlocked);
     return;
   }
   nav.pushReplacement(
@@ -92,9 +92,9 @@ class PaywallScreen extends StatefulWidget {
     this.restrictToTiers,
   });
 
-  /// Convenience push helper — same MaterialPageRoute / fullscreenDialog
-  /// pattern used elsewhere in the app. Returns true if the user is
-  /// pro after dismiss (caller can chain a retry).
+  /// Convenience push helper. Returns true if the user subscribed, restored
+  /// or redeemed a code here, so the caller can go on. Being subscribed is not
+  /// enough: this page also sells a bigger plan to somebody at the cap of theirs.
   static Future<bool> show(
     BuildContext context, {
     String? contextHeadline,
@@ -106,7 +106,7 @@ class PaywallScreen extends StatefulWidget {
     // except the X chip. As a non-Cupertino-modal pushed route,
     // MaterialPageRoute on iOS uses CupertinoPageTransitionsBuilder
     // which natively supports right-edge swipe to dismiss.
-    await Navigator.of(context, rootNavigator: true).push<void>(
+    final unlocked = await Navigator.of(context, rootNavigator: true).push<bool>(
       MaterialPageRoute(
         builder: (_) => PaywallScreen(
           contextHeadline: contextHeadline,
@@ -114,8 +114,7 @@ class PaywallScreen extends StatefulWidget {
         ),
       ),
     );
-    if (!context.mounted) return false;
-    return EntitlementScope.of(context).isPro;
+    return unlocked ?? false;
   }
 
   @override
@@ -254,7 +253,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
         // navigator's context).
         final welcomeMessage =
             AppLocalizations.of(context)!.paywallWelcomeQueen;
-        _safePopFromPaywall(context);
+        _safePopFromPaywall(context, unlocked: true);
         if (!mounted) return;
         LumiNotifications.show(
           context,
@@ -313,7 +312,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
       if (result.ok && result.restoredPro) {
         final restoredMessage =
             AppLocalizations.of(context)!.paywallSubscriptionRestored;
-        _safePopFromPaywall(context);
+        _safePopFromPaywall(context, unlocked: true);
         if (!mounted) return;
         LumiNotifications.show(
           context,
@@ -396,7 +395,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     await entitlement.syncSubscriptionAndRefresh();
     if (!mounted) return;
     final redeemedMessage = AppLocalizations.of(context)!.paywallCodeRedeemed;
-    _safePopFromPaywall(context);
+    _safePopFromPaywall(context, unlocked: true);
     if (!mounted) return;
     LumiNotifications.show(
       context,

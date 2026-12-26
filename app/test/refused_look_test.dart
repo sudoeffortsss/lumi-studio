@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/data/subscription_manager.dart';
 import 'package:beauty_persona/app/screens/full_look_screen.dart';
+import 'package:beauty_persona/app/screens/paywall_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -112,6 +113,17 @@ void main() {
     expect(server.ids, hasLength(2));
     expect(_failed, findsNothing);
     await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('closing the paywall is not paying, also for a subscriber',
+      (tester) async {
+    final server = _Server('period_cap_hit');
+    await openLook(tester, server, Shop(isPro: true, isOpen: false));
+    expect(find.byType(PaywallScreen), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await frames(tester);
+    expect(server.ids, hasLength(1));
+    expect(find.byType(PaywallScreen), findsNothing);
   });
 
   testWidgets('closing the window leaves a way to try again', (tester) async {
