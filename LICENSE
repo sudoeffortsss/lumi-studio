@@ -1,0 +1,16 @@
+Copyright (c) 2026 Thunder Matrix, Inc. All rights reserved.
+
+This source code is published so that people can read it.
+
+You may view it, you may run it on your own computer to look at how the app
+works, and you may fork it on GitHub as GitHub's Terms of Service allow for any
+public repository. No other permission is given. Without written permission from
+Thunder Matrix, Inc. you may not use this code, or any part of it, in a product
+or service, and you may not copy, change, publish, distribute, sublicense, or
+sell it.
+
+The code is provided "as is", without warranty of any kind. Thunder Matrix, Inc.
+is not liable for any claim or damage that comes from it.
+
+The fonts in app/assets/fonts and app/web/fonts, and the packages this project
+depends on, belong to their authors and keep their own licenses.
