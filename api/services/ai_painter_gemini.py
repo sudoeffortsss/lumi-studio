@@ -60,7 +60,7 @@ class AIPainter:
     # freezes the entire FastAPI worker for the whole generation, so
     # no other request (the same user's or anyone else's) can be
     # served until it finishes. Keeping this a plain `def` lets the
-    # caller hand it to FastAPI's threadpool. Never add `async` here.
+    # caller run it on a thread. Never add `async` here.
     def generate(
         self,
         user_id: str,

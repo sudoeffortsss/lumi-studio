@@ -41,9 +41,9 @@ import httpx
 # Force HTTP/1.1 on every httpx Client constructed in this process —
 # both sync and async classes. See module-header comment for the full
 # rationale. Patching both is defensive: we don't currently use async
-# httpx paths (all handlers are sync `def`), but covering the async
-# class costs nothing and means a future async caller can't silently
-# regress to HTTP/2.
+# httpx paths (all handlers do their work in a sync `def`), but covering
+# the async class costs nothing and means a future async caller can't
+# silently regress to HTTP/2.
 _orig_httpx_client_init = httpx.Client.__init__
 _orig_httpx_async_client_init = httpx.AsyncClient.__init__
 

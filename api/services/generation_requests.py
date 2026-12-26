@@ -24,8 +24,8 @@ ABANDONED_AFTER = timedelta(minutes=2)
 PAUSE = 1.0
 MOST_LOOKS = 75
 
-# A waiting copy holds one of the 40 threads that answer every request here, so only
-# a few may wait at a time. The rest hear "still running" at once.
+# A waiting copy holds a thread and makes nothing, so only a few may wait at a time. The
+# rest hear "still running" at once.
 _places_to_wait = threading.BoundedSemaphore(10)
 
 

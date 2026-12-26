@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from api.auth.security import UserPayload
@@ -15,6 +16,11 @@ from api.services.ai_painter import ai_painter
 from api.services.product_finder import product_finder
 
 router = APIRouter()
+
+# A look keeps its thread for 10 to 30 seconds, and all other endpoints share 40. With
+# threads of their own, looks cannot use those up, however many there are. 80 is how many
+# requests Cloud Run sends to one server at a time (api/cloudbuild.yaml).
+_threads_for_looks = CapacityLimiter(80)
 
 
 def _recommendations(template_id: str) -> list[res_models.ProductRecommendation]:
@@ -62,18 +68,24 @@ def _same_look_again(
 @router.post("/api/generate",
           response_model=res_models.GenerateResponse,
           tags=["Core"])
-# Plain `def`, NOT `async def`. This handler does blocking work end to
-# end: the Gemini call (10-30s) plus several sync Supabase reads/writes.
-# FastAPI runs a plain `def` route in its threadpool, so the asyncio
-# event loop stays free to serve every other request concurrently.
-# Making this `async def` (its previous form) ran all that blocking
-# work directly on the event loop and froze the whole worker for the
-# entire generation — every other request to that instance hung until
-# the generation finished. Never restore `async` to this handler.
-def generate_image(
+async def generate_image(
     payload: req_models.GenerateRequest,
     user: UserPayload = Depends(ensure_user_exists),
 ):
+    # `async` only to choose the threads. All the work is in the plain `def` below.
+    return await to_thread.run_sync(_generate, payload, user, limiter=_threads_for_looks)
+
+
+# Plain `def`, NOT `async def`. This does blocking work end to end: the
+# Gemini call (10-30s) plus several sync Supabase reads/writes. On a
+# thread it leaves the asyncio event loop free to serve every other
+# request. Once this was the route itself, and `async def`: all that
+# blocking work ran directly on the event loop, and every other request
+# to that instance hung until the look was finished. Never add `async`
+# here.
+def _generate(
+    payload: req_models.GenerateRequest, user: UserPayload
+) -> res_models.GenerateResponse:
     user_id = user.id
     db = supabase_admin
     if not is_own_photo(user_id, payload.user_image_path):
@@ -180,9 +192,9 @@ def _make_look(
             )
 
     try:
-        # Direct sync call — `generate_image` is a plain `def` running
-        # in FastAPI's threadpool, and `ai_painter.generate` is a plain
-        # blocking `def`. No `await`: there is no coroutine here.
+        # A direct call: this already runs on a thread, and
+        # `ai_painter.generate` is a plain blocking `def`. No `await`,
+        # there is no coroutine here.
         ai_result = ai_painter.generate(
             user_id=user_id,
             template_id=template_id,

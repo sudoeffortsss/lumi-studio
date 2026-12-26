@@ -26,6 +26,13 @@ steps:
       - '--region=us-east1'
       - '--allow-unauthenticated'
       - '--min-instances=1'
+      # 80 requests to one server at a time is also the default. It is
+      # written down because api/routes/generate.py has a thread for each
+      # look among them. 80 looks at once took 559 MB in the load test
+      # (tools/load_test.py). The default is 512 MB, and a server that
+      # goes over it is stopped, with every look on it.
+      - '--concurrency=80'
+      - '--memory=1Gi'
       # --update-env-vars adds to what is set on the service.
       # --set-env-vars would remove every value that is not listed here.
       # The dev flags cannot be left on that way: with MOCK_AI or
