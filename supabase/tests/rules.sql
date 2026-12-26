@@ -1,6 +1,7 @@
 -- The rules that live in the database, tried on a real Postgres after every migration
 -- has run. `make test-db` stops at the first one that does not hold.
 
+reset client_min_messages;
 create schema test;
 create table test.held (rule text);
 

@@ -1,5 +1,7 @@
 -- What Supabase sets up before the first migration runs: three roles, the sign-in
--- table, and storage. Just enough of it for the migrations and rules.sql.
+-- table, and storage. Just enough of it for the migrations and the tests here.
+set client_min_messages = warning; -- or every `drop if exists` prints a line
+
 do $$
 declare
   who text;

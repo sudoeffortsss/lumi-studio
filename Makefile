@@ -100,12 +100,17 @@ test-api: .venv  ## backend tests: generate, credit purchases, subscription sync
 	@.venv/bin/python -m pytest api/tests -q --no-header -p no:warnings
 
 # Not part of `make check`, because it needs a Postgres to try the rules on. psql finds
-# it through PGHOST, PGUSER and PGPASSWORD; CI starts one. It builds a database called
-# lumi_rules from nothing each time.
-test-db:  ## the rules that live in the database, on a real Postgres: who may do what, and what is unique
-	@psql -X -q -d postgres -c 'drop database if exists lumi_rules' -c 'create database lumi_rules'
+# it through PGHOST, PGUSER and PGPASSWORD; CI starts one. It builds two databases from
+# nothing each time, lumi_rules and lumi_at_once. The last step takes the locks away and
+# wants the test to fail.
+test-db:  ## the rules that live in the database, on a real Postgres: who may do what, and what holds with many at once
+	@psql -X -q -d postgres -c 'set client_min_messages = warning' \
+		-c 'drop database if exists lumi_rules' -c 'create database lumi_rules'
 	@cat supabase/tests/platform.sql supabase/migrations/*.sql supabase/tests/rules.sql \
 		| psql -X -q -o /dev/null -v ON_ERROR_STOP=1 -d lumi_rules
+	@supabase/tests/at_once.sh
+	@supabase/tests/at_once.sh careless >/dev/null; [ $$? = 1 ] \
+		|| { echo "at_once.sh does not notice when the locks are gone"; exit 1; }
 
 baseline:  ## what every gate reports today, without failing
 	@-python3 tools/repo_checks.py all
