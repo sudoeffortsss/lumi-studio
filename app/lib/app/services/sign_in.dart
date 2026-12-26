@@ -1,20 +1,67 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Makes sure somebody is signed in, and never swaps one user for another by
-/// accident.
+/// The HTTP client for Supabase, which keeps the library from losing a user.
 ///
 /// Users are anonymous. There is no password to come back with, so a session
-/// that is thrown away takes the looks and the credits with it. A new user is
-/// only made when there is no session, or when the server refuses the one
-/// there is. After anything else the session stays and the error goes to the
-/// caller, who can try again later.
-///
-/// The library does the same after a lost connection and an error of the
-/// server. But it also drops the session when there were too many requests,
-/// and after an answer it cannot read. Then it is put back here.
+/// that is thrown away takes the looks and the credits with it. The library
+/// throws it away after any answer from 400 to 499 to a refresh, and it
+/// refreshes by itself: at launch, before a token runs out, when the app comes
+/// back. "Too many requests" is such an answer, and so is the page of a hotel's
+/// Wi-Fi. Only the codes below say that the session or the user is gone. After
+/// anything else the library hears "try again later", and keeps the session.
+class KeepsSession extends http.BaseClient {
+  KeepsSession([http.Client? inner]) : _inner = inner ?? http.Client();
+
+  final http.Client _inner;
+
+  /// https://supabase.com/docs/guides/auth/debugging/error-codes
+  static const _gone = {
+    'refresh_token_not_found',
+    'refresh_token_already_used',
+    'session_not_found',
+    'session_expired',
+    'user_not_found',
+    'user_banned',
+  };
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final answer = await _inner.send(request);
+    final isRefresh =
+        request.url.queryParameters['grant_type'] == 'refresh_token';
+    if (!isRefresh || answer.statusCode ~/ 100 != 4) return answer;
+    final body = await answer.stream.toBytes();
+    return http.StreamedResponse(
+      Stream.value(body),
+      _gone.contains(_code(body)) ? answer.statusCode : 503,
+      headers: answer.headers,
+      request: request,
+    );
+  }
+
+  /// Newer servers call it `code`. Older ones call it `error_code`, and `code`
+  /// is the status.
+  static Object? _code(List<int> body) {
+    try {
+      final error = jsonDecode(utf8.decode(body)) as Map<String, dynamic>;
+      return error['error_code'] ?? error['code'];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
+/// Makes sure somebody is signed in, and never swaps one user for another by
+/// accident. A new user is only made when there is no session, or when the
+/// server refuses the one there is. After anything else the session stays and
+/// the error goes to the caller, who can try again later.
 ///
 /// Set [refresh] when the backend refused a token that does not look expired.
 Future<void> ensureSignedIn(GoTrueClient auth, {bool refresh = false}) async {
@@ -22,11 +69,8 @@ Future<void> ensureSignedIn(GoTrueClient auth, {bool refresh = false}) async {
   if (session != null && (refresh || session.isExpired)) {
     try {
       await auth.refreshSession();
-    } catch (error) {
-      final refused = error is AuthApiException && error.statusCode != '429';
-      if (!refused && auth.currentSession == null) {
-        await auth.setInitialSession(jsonEncode(session.toJson()));
-      }
+    } catch (_) {
+      // Only a refusal ends the session, see [KeepsSession].
       if (auth.currentSession != null) rethrow;
     }
   }

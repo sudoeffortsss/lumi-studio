@@ -74,7 +74,7 @@ class _Phone extends LocalStorage {
       url: 'https://auth.test',
       anonKey: 'key',
       debug: false,
-      httpClient: MockClient(authServer),
+      httpClient: KeepsSession(MockClient(authServer)),
       authOptions: FlutterAuthClientOptions(
         localStorage: this,
         detectSessionInUri: false,
@@ -165,24 +165,13 @@ void main() {
     ('something nobody can read', http.Response('<html>', 400)),
   ]) {
     _test('$what from the auth server keeps the user', (tester) async {
-      http.Response? refresh;
-      await _skipPauses(
-        tester,
-        _Phone().open((request) => _authServer(refresh: refresh)(request)),
-      );
-      // The backend says no to a token that is still good.
-      refresh = answer;
-      final status = await _skipPauses(
-        tester,
-        http.runWithClient(
-          () => ApiClient(baseUrl: 'https://api.test')
-              .getJson('/api/looks')
-              .then((_) => 200, onError: (e) => (e as ApiException).statusCode),
-          () => MockClient((_) async => _json(401, {})),
-        ),
-      );
-      expect(status, 401);
+      final phone = _Phone();
+      // The library asks for a new token as soon as the app opens, and the app
+      // asks when the backend refuses the old one.
+      await _skipPauses(tester, phone.open(_authServer(refresh: answer)));
+      expect(await _skipPauses(tester, _call()), 401);
       expect(_auth.currentUser?.id, 'me');
+      expect(phone.stored, contains('refresh-me'));
     });
   }
 }

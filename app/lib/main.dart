@@ -64,7 +64,11 @@ Future<void> main() async {
   // covered by the iOS launch storyboard anyway.
   final splashPrecache = _precacheLaunchSplash();
 
-  await Supabase.initialize(url: Env.supabaseUrl, anonKey: Env.supabaseAnonKey);
+  await Supabase.initialize(
+    url: Env.supabaseUrl,
+    anonKey: Env.supabaseAnonKey,
+    httpClient: KeepsSession(),
+  );
 
   await signInAtLaunch(Supabase.instance.client.auth);
 
