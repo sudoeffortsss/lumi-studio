@@ -6,9 +6,9 @@ whether it is good.
 
 Three decisions worth knowing:
 
-  Verification is local. PyJWKClient fetches Supabase's public keys once from
-  the JWKS endpoint and caches them; every request after that is a signature
-  check inside this process, with no round trip.
+  Verification is local. PyJWKClient fetches Supabase's public keys from the
+  JWKS endpoint and keeps them for five minutes; a request in that time is a
+  signature check inside this process, with no round trip.
 
   The key is chosen by the token's own `kid` header, so a key rotation on
   Supabase's side needs no deploy here. The first token referencing a new key
