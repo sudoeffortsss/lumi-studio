@@ -497,15 +497,13 @@ timing, not design.
 better than usual, because no model was being called. There is no log line for "returned the
 wrong thing successfully".
 
-**What changed, and what did not.** `6c613bb` closed the first window. The second was recorded
-as a manual pre-submission check and **not enforced in code or deploy config**. The real default lives in
-`api/core/config.py:40` (`MOCK_AI: bool = False`), and `api/cloudbuild.yaml` still carries no value
-for it, on purpose.
+**What changed.** `6c613bb` closed the first window, and since September the `deploy` gate in
+`tools/repo_checks.py` looks for a truthy `MOCK_AI` in `api/cloudbuild.yaml`. That catches the April
+shape and cannot catch the May one, because the value it would have to read is on the running
+service. For that one there was only a manual check before each release. On 2026-12-26, after the
+service had stopped, the backend got a check of its own: on Cloud Run it does not start with the
+flag on (`api/core/config.py`), and Cloud Run keeps the revision before it.
 
-**Lesson, and the limit of the fix.** A wrong value that still returns 200 is invisible in logs,
-so it cannot be caught by watching for errors. The `deploy` gate in
-`tools/repo_checks.py` greps `api/cloudbuild.yaml` for a truthy `MOCK_AI`, which catches the
-April shape exactly and cannot catch the May one: the value it would have to read lives in the
-running Cloud Run service. **A repository check cannot verify state that is not in the
-repository.** Closing the May shape needs a deploy-time or startup-time assertion, and there
-isn't one.
+**Lesson.** A wrong value that still returns 200 is invisible in logs, so it cannot be caught by
+watching for errors. **A repository check cannot verify state that is not in the repository.** Only
+the service can check that, when it starts.

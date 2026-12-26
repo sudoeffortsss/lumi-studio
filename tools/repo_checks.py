@@ -339,12 +339,9 @@ def check_deploy() -> Result:
     because no model was being called, and every generation handed the user back their
     own selfie. There is no log line for returning the wrong thing successfully.
 
-    What it cannot prevent: the May shape. cloudbuild.yaml now carries no value for
-    MOCK_AI on purpose, so that a flag toggled by hand on the running service survives
-    the next deploy. This function greps a file in the repository; the value that
-    matters lives in the Cloud Run service. A repository check cannot verify state that
-    is not in the repository, and closing that needs a deploy-time or startup-time
-    assertion, which does not exist yet.
+    What it cannot prevent: the May shape, a flag set by hand on the running service.
+    A repository check cannot verify state that is not in the repository. The server
+    checks that itself when it starts (api/core/config.py).
     """
     r = Result("deploy", "prevents the April shape of F1, a bypass flag true in cloudbuild.yaml")
     cb = ROOT / "api" / "cloudbuild.yaml"

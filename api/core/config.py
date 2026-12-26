@@ -1,8 +1,12 @@
 '''
-Loads api/.env into typed settings at import time and fails fast on a
-missing key, so nothing downstream has to read the file or guess.
+Loads api/.env into typed settings at import time. Without the two
+Supabase keys, and a Gemini key unless MOCK_AI is on, the server does not
+start. Any other missing key turns off what needs it.
 '''
+import os
 from pathlib import Path
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 # Resolve api/.env relative to this file, so the working directory the
@@ -35,15 +39,25 @@ class Settings(BaseSettings):
     # entitlement grants from spoofed requests in dev.
     REVENUECAT_WEBHOOK_AUTH: str | None = None
 
-    # Dev bypass: skip the model and return the input image.
-    # Must never be true in a deploy config. See FINDINGS F1.
+    # For development: skip the model and return the input image.
     MOCK_AI: bool = False
 
-    # Dev/staging: skip entitlement_manager gate on /api/generate (all allowed).
+    # For development: every look is allowed and nothing is counted.
     BYPASS_CREDITS: bool = False
+
+    @model_validator(mode="after")
+    def no_dev_flags_in_production(self):
+        """Every answer would still be a 200, so nobody would notice (docs/findings.md
+        F1). Cloud Run sets K_SERVICE, and it sends no traffic to a revision that does
+        not start, so the one before it stays up."""
+        if os.environ.get("K_SERVICE") and (self.MOCK_AI or self.BYPASS_CREDITS):
+            raise ValueError("MOCK_AI and BYPASS_CREDITS must be off on Cloud Run")
+        return self
 
     class Config:
         env_file = ENV_FILE
         extra = "ignore"
+        hide_input_in_errors = True  # the input is the keys
+
 
 settings = Settings()

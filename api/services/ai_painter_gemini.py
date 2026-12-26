@@ -12,7 +12,7 @@ from api.core.config import settings
 
 # Google AI client. A look takes 10 to 30 seconds. A call that hangs would keep one of
 # the server's threads for good, so it ends after 100 seconds (given in milliseconds).
-client = genai.Client(
+client = None if settings.MOCK_AI else genai.Client(
     api_key=settings.GOOGLE_API_KEY, http_options=types.HttpOptions(timeout=100_000)
 )
 

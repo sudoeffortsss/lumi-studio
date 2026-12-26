@@ -20,7 +20,6 @@ import os
 os.environ.setdefault("SUPABASE_URL", "https://test.supabase.co")
 os.environ.setdefault("SUPABASE_KEY", "test-anon-key")
 os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "test-service-key")
-os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("MOCK_AI", "true")
 
 import threading  # noqa: E402

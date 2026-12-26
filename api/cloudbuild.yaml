@@ -26,13 +26,11 @@ steps:
       - '--region=us-east1'
       - '--allow-unauthenticated'
       - '--min-instances=1'
-      # Use --update-env-vars (additive) instead of --set-env-vars
-      # (replaces all) so manually-toggled dev-only flags like MOCK_AI
-      # and BYPASS_CREDITS persist across deploys. Otherwise every push
-      # to main wipes them back to the values listed here and breaks
-      # ongoing dev testing. Real defaults for those flags live in
-      # api/core/config.py; this file only carries values that need
-      # production overrides.
+      # --update-env-vars adds to what is set on the service.
+      # --set-env-vars would remove every value that is not listed here.
+      # The dev flags cannot be left on that way: with MOCK_AI or
+      # BYPASS_CREDITS the server does not start on Cloud Run
+      # (api/core/config.py).
       - '--update-env-vars=SUPABASE_URL=https://YOUR_PROJECT.supabase.co,RAPID_API_HOST=sephora.p.rapidapi.com,REVENUECAT_PROJECT_ID=YOUR_REVENUECAT_PROJECT'
       # Secrets pulled from Secret Manager — keep grouped by source.
       # REVENUECAT_WEBHOOK_AUTH + CRON_TOKEN added 2026-05-14: both
