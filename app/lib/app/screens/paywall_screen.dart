@@ -300,21 +300,22 @@ class _PaywallScreenState extends State<PaywallScreen> {
           icon: Icons.workspace_premium_rounded,
           tone: LumiCapsuleTone.success,
         );
-      } else if (result.isCancelled) {
-        // Silent — Apple sheet was dismissed.
-      } else {
-        // result.failureMessage is a dev detail (PlatformException text /
-        // "check RC dashboard") — log it, never show it. User gets the
-        // localized capsule.
-        debugPrint(
-          '[Paywall] purchase failed: reason=${result.failureReason} '
-          'detail=${result.failureMessage}',
+      } else if (result.kind == PurchaseResultKind.awaitingApproval) {
+        LumiNotifications.show(
+          context,
+          AppLocalizations.of(context)!.purchaseAwaitingApproval,
+          icon: Icons.hourglass_top_rounded,
+          duration: const Duration(seconds: 4),
         );
+      } else if (result.kind == PurchaseResultKind.failure) {
+        // The message is for the log. The user gets the localized one.
+        debugPrint('[Paywall] purchase failed: ${result.failureMessage}');
         LumiNotifications.show(
           context,
           AppLocalizations.of(context)!.paywallPurchaseFailed,
           icon: Icons.error_outline_rounded,
           tone: LumiCapsuleTone.error,
+          duration: const Duration(seconds: 4),
         );
       }
     } finally {
@@ -1186,15 +1187,12 @@ class _ContinueButton extends StatelessWidget {
     final label = card == null
         ? l10n.paywallContinueButton
         : l10n.paywallContinueWithPlan(card.name);
-    // PillButton is the existing brand-gradient primary CTA. onPressed
-    // is the card's own purchase callback (set by _resolveFromOfferings)
-    // — null in mock mode or while purchasing, which puts the button
-    // in its disabled visual state.
+    // onPressed is the card's own purchase callback, set by
+    // _resolveFromOfferings. Null in mock mode, which disables the button.
     return PillButton(
       label: label,
-      onPressed: purchasing || card?.onSubscribe == null
-          ? null
-          : card!.onSubscribe,
+      onPressed: card?.onSubscribe,
+      busy: purchasing,
       expand: true,
     );
   }

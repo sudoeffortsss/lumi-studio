@@ -192,9 +192,14 @@
     "description": "Snackbar shown immediately after a successful subscription purchase."
   },
 
-  "paywallPurchaseFailed": "Purchase failed",
+  "paywallPurchaseFailed": "That didn't go through. If Apple did charge you, your plan will start by itself.",
   "@paywallPurchaseFailed": {
-    "description": "Fallback snackbar text when RC returns an unrecognized purchase error (most purchases include their own failureMessage)."
+    "description": "Capsule after a subscription purchase ended in an error. The error does not prove that nothing was paid, so it must not invite a second try right away."
+  },
+
+  "purchaseAwaitingApproval": "Waiting for approval. You'll get it as soon as it's approved.",
+  "@purchaseAwaitingApproval": {
+    "description": "Capsule when a purchase needs somebody else's approval first, such as a parent (Apple's Ask to Buy). Used for credit packs and for subscriptions."
   },
 
   "paywallSubscriptionRestored": "Subscription restored ✨",
@@ -695,9 +700,9 @@
     "description": "Fallback success capsule when client doesn't know the credit count for the purchased SKU."
   },
 
-  "creditPackPurchaseError": "Purchase failed. Try again.",
+  "creditPackPurchaseError": "That didn't go through. If Apple did charge you, your credits will appear by themselves.",
   "@creditPackPurchaseError": {
-    "description": "Error message shown inline in the floating window when an Apple IAP purchase fails (not user-cancelled — actual platform error)."
+    "description": "Shown inside the credit pack window when a purchase ended in an error. The error does not prove that nothing was paid, so it must not invite a second try right away."
   },
 
   "creditPackServerProcessing": "Purchase complete — your credits will appear in a moment.",

@@ -36,9 +36,8 @@ import 'env.dart';
 /// API key is empty (dev environments, contributors without RC
 /// access), `configure()` is a logged no-op and all subsequent calls
 /// short-circuit — `isConfigured` stays false, `isPro` stays false,
-/// `loadOfferings()` returns null, `purchase()` returns
-/// [PurchaseFailureReason.notConfigured]. The app continues to boot
-/// and run; the paywall just doesn't function.
+/// `loadOfferings()` returns null, `purchase()` fails. The app continues
+/// to boot and run; the paywall just doesn't function.
 class SubscriptionManager extends ChangeNotifier {
   SubscriptionManager();
 
@@ -200,82 +199,31 @@ class SubscriptionManager extends ChangeNotifier {
     }
   }
 
-  /// Initiate a purchase for the given package. The returned result
-  /// tells PaywallScreen what to do next:
-  ///   - success  → entitlement is now active, dismiss paywall
-  ///   - cancelled→ silent (user backed out of the Apple sheet)
-  ///   - other    → show user-facing error toast
+  /// Subscribe. Apple's sheet, then a check that the plan is really on.
   Future<PurchaseResult> purchase(Package package) async {
-    if (!_configured) {
-      return const PurchaseResult.failure(
-        PurchaseFailureReason.notConfigured,
-        'RevenueCat not configured',
-      );
-    }
-    debugPrint(
-      '[Purchase] start · package=${package.identifier} · '
-      'product=${package.storeProduct.identifier}',
+    final result = await purchaseConsumable(package);
+    if (!result.isSuccess || isPro) return result;
+    return const PurchaseResult.failure(
+      'paid, but no "$proEntitlement" entitlement, check the RevenueCat '
+      'dashboard',
     );
-    try {
-      final info = await Purchases.purchasePackage(package);
-      _onCustomerInfoUpdate(info);
-      final active = info.entitlements.active.keys.toList();
-      final allKeys = info.entitlements.all.keys.toList();
-      final hasExpected = info.entitlements.active.containsKey(proEntitlement);
-      debugPrint(
-        '[Purchase] RC returned · active=$active · all=$allKeys · '
-        'expected="$proEntitlement" · hasExpected=$hasExpected',
-      );
-      if (hasExpected) {
-        return const PurchaseResult.success();
-      }
-      return const PurchaseResult.failure(
-        PurchaseFailureReason.entitlementNotGranted,
-        'Purchase completed but entitlement not granted — check RC dashboard',
-      );
-    } on PlatformException catch (e) {
-      final code = PurchasesErrorHelper.getErrorCode(e);
-      if (code == PurchasesErrorCode.purchaseCancelledError) {
-        return const PurchaseResult.cancelled();
-      }
-      return PurchaseResult.failure(
-        PurchaseFailureReason.platformError,
-        e.message ?? code.toString(),
-      );
-    } catch (e) {
-      return PurchaseResult.failure(
-        PurchaseFailureReason.unknown,
-        e.toString(),
-      );
-    }
   }
 
-  /// Buy a credit pack. Unlike [purchase], success is not about the `pro`
-  /// entitlement, which a credit pack never gives.
+  /// Buy a credit pack, which gives credits and no entitlement.
   ///
   /// The result has no transaction id. [CustomerInfo] can still be without the
   /// new purchase here, and its latest transaction is then an older one.
-  Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async {
+  Future<PurchaseResult> purchaseConsumable(Package package) async {
     if (!_configured) {
-      return const ConsumablePurchaseResult._failure(
-        'RevenueCat not configured',
-      );
+      return const PurchaseResult.failure('RevenueCat not configured');
     }
-    final productId = package.storeProduct.identifier;
     try {
       _onCustomerInfoUpdate(await Purchases.purchasePackage(package));
-      debugPrint('[Consumable Purchase] Apple charged for $productId');
-      return ConsumablePurchaseResult.success(productId: productId);
+      return const PurchaseResult.success();
     } on PlatformException catch (e) {
-      final code = PurchasesErrorHelper.getErrorCode(e);
-      if (code == PurchasesErrorCode.purchaseCancelledError) {
-        return const ConsumablePurchaseResult._cancelled();
-      }
-      return ConsumablePurchaseResult._failure(
-        e.message ?? code.toString(),
-      );
+      return PurchaseResult.fromError(e);
     } catch (e) {
-      return ConsumablePurchaseResult._failure(e.toString());
+      return PurchaseResult.failure('$e');
     }
   }
 
@@ -423,33 +371,41 @@ class SubscriptionManager extends ChangeNotifier {
 // translation.
 // ────────────────────────────────────────────────────────────────────
 
-enum PurchaseResultKind { success, cancelled, failure }
-
-enum PurchaseFailureReason {
-  notConfigured,
-  platformError,
-  entitlementNotGranted,
-  unknown,
-}
+enum PurchaseResultKind { success, cancelled, awaitingApproval, failure }
 
 class PurchaseResult {
   final PurchaseResultKind kind;
-  final PurchaseFailureReason? failureReason;
   final String? failureMessage;
 
-  const PurchaseResult._(this.kind, this.failureReason, this.failureMessage);
+  const PurchaseResult.success()
+      : kind = PurchaseResultKind.success,
+        failureMessage = null;
 
-  const PurchaseResult.success() : this._(PurchaseResultKind.success, null, null);
+  /// The user closed Apple's sheet.
   const PurchaseResult.cancelled()
-      : this._(PurchaseResultKind.cancelled, null, null);
-  const PurchaseResult.failure(
-    PurchaseFailureReason reason,
-    String message,
-  ) : this._(PurchaseResultKind.failure, reason, message);
+      : kind = PurchaseResultKind.cancelled,
+        failureMessage = null;
+
+  /// Somebody else has to agree first, such as a parent (Ask to Buy).
+  const PurchaseResult.awaitingApproval()
+      : kind = PurchaseResultKind.awaitingApproval,
+        failureMessage = null;
+
+  /// Not proof that nothing was paid. RevenueCat's SDK also ends in an error
+  /// when Apple has charged and its own server could not be told.
+  const PurchaseResult.failure(String this.failureMessage)
+      : kind = PurchaseResultKind.failure;
+
+  factory PurchaseResult.fromError(PlatformException error) =>
+      switch (PurchasesErrorHelper.getErrorCode(error)) {
+        PurchasesErrorCode.purchaseCancelledError =>
+          const PurchaseResult.cancelled(),
+        PurchasesErrorCode.paymentPendingError =>
+          const PurchaseResult.awaitingApproval(),
+        final code => PurchaseResult.failure('${code.name}: ${error.message}'),
+      };
 
   bool get isSuccess => kind == PurchaseResultKind.success;
-  bool get isCancelled => kind == PurchaseResultKind.cancelled;
-  bool get isFailure => kind == PurchaseResultKind.failure;
 }
 
 class RestoreResult {
@@ -462,33 +418,4 @@ class RestoreResult {
   const RestoreResult.success({required bool restoredPro})
       : this._(true, restoredPro, null);
   const RestoreResult.failure(String message) : this._(false, false, message);
-}
-
-// ────────────────────────────────────────────────────────────────────
-// V1.0.1 PAYG — typed result for purchaseConsumable.
-// ────────────────────────────────────────────────────────────────────
-
-enum ConsumablePurchaseResultKind { success, cancelled, failure }
-
-class ConsumablePurchaseResult {
-  final ConsumablePurchaseResultKind kind;
-  final String? productId;
-  final String? errorMessage;
-
-  const ConsumablePurchaseResult.success({required String this.productId})
-      : kind = ConsumablePurchaseResultKind.success,
-        errorMessage = null;
-
-  const ConsumablePurchaseResult._cancelled()
-      : kind = ConsumablePurchaseResultKind.cancelled,
-        productId = null,
-        errorMessage = null;
-
-  const ConsumablePurchaseResult._failure(String this.errorMessage)
-      : kind = ConsumablePurchaseResultKind.failure,
-        productId = null;
-
-  bool get isSuccess => kind == ConsumablePurchaseResultKind.success;
-  bool get isCancelled => kind == ConsumablePurchaseResultKind.cancelled;
-  bool get isFailure => kind == ConsumablePurchaseResultKind.failure;
 }

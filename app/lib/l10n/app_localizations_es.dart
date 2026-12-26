@@ -120,7 +120,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get paywallWelcomeQueen => 'Bienvenida a Lumi Queen';
 
   @override
-  String get paywallPurchaseFailed => 'Compra fallida';
+  String get paywallPurchaseFailed =>
+      'No se completó. Si Apple te cobró, tu plan empezará solo.';
+
+  @override
+  String get purchaseAwaitingApproval =>
+      'Esperando aprobación. Lo recibirás en cuanto se apruebe.';
 
   @override
   String get paywallSubscriptionRestored => 'Suscripción restaurada ✨';
@@ -457,7 +462,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String get creditPackPurchaseSuccessGeneric => 'Créditos añadidos';
 
   @override
-  String get creditPackPurchaseError => 'Compra fallida. Inténtalo de nuevo.';
+  String get creditPackPurchaseError =>
+      'No se completó. Si Apple te cobró, tus créditos aparecerán solos.';
 
   @override
   String get creditPackServerProcessing =>

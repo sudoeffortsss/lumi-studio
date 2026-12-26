@@ -467,33 +467,11 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
       final l10n = AppLocalizations.of(context);
       final navigator = Navigator.of(context);
 
-      // Debug log — full purchase chain trace. Added 2026-05-18 after
-      // a reported 50-credits-selected-but-only-5-granted incident.
-      // The log triangulates which layer disagrees:
-      //   - selectedProductId  : what the user SEES selected
-      //   - tilePackageId      : the RC Package the tile points to
-      //   - appleResultProdId  : what Apple actually charged for
-      //   - backendCreditsResp : what server granted
-      debugPrint(
-        '[PAYG._purchase] BEGIN '
-        'selectedProductId=$_selectedProductId '
-        'tilePackageId=${package.identifier} '
-        'tileProductId=${package.storeProduct.identifier}',
-      );
-
       final outcome = await entitlement.purchaseCreditPack(package);
       if (!mounted) return;
 
-      debugPrint(
-        '[PAYG._purchase] OUTCOME '
-        'kind=${outcome.kind} '
-        'appleResultProductId=${outcome.productId} '
-        'newBalance=${outcome.newBalance} '
-        'error=${outcome.errorMessage}',
-      );
-
-      switch (outcome.kind) {
-        case CreditPackPurchaseOutcomeKind.success:
+      switch (outcome) {
+        case CreditPackPurchaseOutcome.success:
           navigator.pop(true);
           if (l10n != null) {
             final credits =
@@ -508,38 +486,30 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
               duration: const Duration(seconds: 3),
             );
           }
-          return;
-        case CreditPackPurchaseOutcomeKind.cancelled:
-          // Stay in dialog. Reset _purchasing so the user can try
-          // again or exit via back chip.
+        case CreditPackPurchaseOutcome.cancelled:
+          // Stay in the window. The user can try again or go back.
           setState(() => _purchasing = false);
-          return;
-        case CreditPackPurchaseOutcomeKind.failure:
-          // Stay in dialog with error message visible. Reset
-          // _purchasing so back chip / retry are usable again.
-          // outcome.errorMessage is a dev detail (logged above) — show the
-          // localized copy, never the raw exception.
+        case CreditPackPurchaseOutcome.failure:
           setState(() {
             _purchasing = false;
-            _errorMessage = l10n?.creditPackPurchaseError ?? 'Purchase failed';
+            _errorMessage = l10n?.creditPackPurchaseError;
           });
-          return;
-        case CreditPackPurchaseOutcomeKind.serverProcessing:
-          // Apple charged but our backend hasn't confirmed yet — NOT a
-          // failure. Close the dialog and reassure via a primary capsule
-          // (error-red inline copy or the word "failed" would invite a
-          // double purchase). The store keeps refreshing until they land.
+        case CreditPackPurchaseOutcome.awaitingApproval:
+        case CreditPackPurchaseOutcome.serverProcessing:
+          // Nothing more to do here. A second purchase would be a mistake, so
+          // the window closes, and the credits come without it.
           navigator.pop(false);
           if (l10n != null) {
             LumiNotifications.show(
               context,
-              l10n.creditPackServerProcessing,
+              outcome == CreditPackPurchaseOutcome.awaitingApproval
+                  ? l10n.purchaseAwaitingApproval
+                  : l10n.creditPackServerProcessing,
               tone: LumiCapsuleTone.primary,
               icon: Icons.hourglass_top_rounded,
               duration: const Duration(seconds: 4),
             );
           }
-          return;
       }
     } finally {
       // Release the global lock regardless of outcome. The dialog
@@ -695,7 +665,8 @@ class _CreditPackDialogState extends State<_CreditPackDialog> {
                 // feedback about what they're about to buy.
                 PillButton(
                   label: l10n.creditPackContinueWith(selectedCredits),
-                  onPressed: _purchasing ? null : _purchase,
+                  onPressed: _purchase,
+                  busy: _purchasing,
                 ),
                 // Trial wall only: subscriptions one tap away. Ghost
                 // (text-only) so the pack CTA stays the visual primary;

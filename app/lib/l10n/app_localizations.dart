@@ -284,11 +284,17 @@ abstract class AppLocalizations {
   /// **'Welcome to Lumi Queen'**
   String get paywallWelcomeQueen;
 
-  /// Fallback snackbar text when RC returns an unrecognized purchase error (most purchases include their own failureMessage).
+  /// Capsule after a subscription purchase ended in an error. The error does not prove that nothing was paid, so it must not invite a second try right away.
   ///
   /// In en, this message translates to:
-  /// **'Purchase failed'**
+  /// **'That didn\'t go through. If Apple did charge you, your plan will start by itself.'**
   String get paywallPurchaseFailed;
+
+  /// Capsule when a purchase needs somebody else's approval first, such as a parent (Apple's Ask to Buy). Used for credit packs and for subscriptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval. You\'ll get it as soon as it\'s approved.'**
+  String get purchaseAwaitingApproval;
 
   /// Snackbar shown after a successful Restore Purchases that re-entitles the user. The sparkle emoji is intentional — keep it.
   ///
@@ -866,10 +872,10 @@ abstract class AppLocalizations {
   /// **'Credits added'**
   String get creditPackPurchaseSuccessGeneric;
 
-  /// Error message shown inline in the floating window when an Apple IAP purchase fails (not user-cancelled — actual platform error).
+  /// Shown inside the credit pack window when a purchase ended in an error. The error does not prove that nothing was paid, so it must not invite a second try right away.
   ///
   /// In en, this message translates to:
-  /// **'Purchase failed. Try again.'**
+  /// **'That didn\'t go through. If Apple did charge you, your credits will appear by themselves.'**
   String get creditPackPurchaseError;
 
   /// Shown when Apple confirmed the credit-pack charge but our backend hasn't recorded it yet (transient). Reassures the user it succeeded; credits land via the server reconcile. Must NOT say 'failed' — that would invite a double purchase.

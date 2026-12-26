@@ -873,62 +873,35 @@ class EntitlementStore extends ChangeNotifier {
   ///      once it lists a purchase of that pack from after that, or `pending`.
   ///   3. `pending` is asked again a few times, then in the background.
   ///
-  /// Outcomes:
-  ///   - the user closes Apple's sheet: [CreditPackPurchaseOutcomeKind.cancelled]
-  ///   - Apple's charge fails: [CreditPackPurchaseOutcomeKind.failure]
-  ///   - Apple charged and the server has not confirmed it yet:
-  ///     [CreditPackPurchaseOutcomeKind.serverProcessing]. Never "failed",
-  ///     which would invite paying twice.
+  /// Once Apple may have charged, this never says "failed", which would invite
+  /// paying twice. It says the credits are on their way, and keeps looking.
   Future<CreditPackPurchaseOutcome> purchaseCreditPack(Package package) async {
+    final before = _creditBalance;
     final sinceOpened = Stopwatch()..start();
     final result = await _subscription.purchaseConsumable(package);
-
-    if (result.isCancelled) {
-      return CreditPackPurchaseOutcome._cancelled();
-    }
-    if (!result.isSuccess) {
-      return CreditPackPurchaseOutcome._failure(
-        result.errorMessage ?? 'Purchase failed',
-      );
-    }
-
-    // Apple took the money. RevenueCat usually lists the purchase at once
-    // and sometimes needs a few seconds, so ask a few times before giving up
-    // on showing the credits in this window.
-    Map<String, dynamic>? added;
-    Object? lastAnswer;
-    const retryDelaysMs = [0, 800, 2000, 4000];
-    for (final delayMs in retryDelaysMs) {
-      if (delayMs > 0) {
-        await Future.delayed(Duration(milliseconds: delayMs));
-      }
-      try {
-        final answer = await _api.postJson(
-          '/api/credits/purchase',
-          body: {
-            'product_id': result.productId,
-            'opened_seconds_ago': sinceOpened.elapsed.inSeconds,
-          },
-        );
-        lastAnswer = answer;
-        if (answer['status'] == 'added') {
-          added = answer;
-          break;
-        }
-      } catch (e) {
-        lastAnswer = e;
-      }
-      debugPrint(
-        'EntitlementStore.purchaseCreditPack not confirmed yet '
-        '(attempt after ${delayMs}ms): $lastAnswer',
-      );
+    switch (result.kind) {
+      case PurchaseResultKind.success:
+        break;
+      case PurchaseResultKind.cancelled:
+        return CreditPackPurchaseOutcome.cancelled;
+      case PurchaseResultKind.awaitingApproval:
+        // RevenueCat's SDK hears about it when it is approved, and
+        // [_onSubscriptionChanged] then asks the server.
+        return CreditPackPurchaseOutcome.awaitingApproval;
+      case PurchaseResultKind.failure:
+        debugPrint('[Credits] purchase failed: ${result.failureMessage}');
+        unawaited(_waitForCredits(before));
+        return CreditPackPurchaseOutcome.failure;
     }
 
+    // The window cannot be closed while this runs, so it does not run long.
+    final added = await _reportPurchase(
+      package.storeProduct.identifier,
+      sinceOpened,
+    ).timeout(const Duration(seconds: 15), onTimeout: () => null);
     if (added == null) {
-      unawaited(_waitForCredits());
-      return CreditPackPurchaseOutcome._serverProcessing(
-        'not confirmed after ${retryDelaysMs.length} tries: $lastAnswer',
-      );
+      unawaited(_waitForCredits(before));
+      return CreditPackPurchaseOutcome.serverProcessing;
     }
 
     // The answer carries the authoritative new balance. Update local
@@ -950,23 +923,42 @@ class EntitlementStore extends ChangeNotifier {
       notifyListeners();
     }
     unawaited(refresh());
-
-    return CreditPackPurchaseOutcome._success(
-      productId: result.productId,
-      newBalance: serverBalance ?? _creditBalance,
-    );
+    return CreditPackPurchaseOutcome.success;
   }
 
-  /// Keep reading for a minute after an unconfirmed purchase. The server asks
-  /// RevenueCat again on each of these reads, so the credits show up without
-  /// the user doing anything. After that, any later read picks them up.
-  Future<void> _waitForCredits() async {
-    final before = _creditBalance;
+  /// The server's answer once the credits are added. RevenueCat usually lists
+  /// a purchase at once and sometimes needs a few seconds, so this asks a few
+  /// times, and gives null when it is still not there.
+  Future<Map<String, dynamic>?> _reportPurchase(
+    String productId,
+    Stopwatch sinceOpened,
+  ) async {
+    for (final delayMs in const [0, 800, 2000, 4000]) {
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      try {
+        final answer = await _api.postJson(
+          '/api/credits/purchase',
+          body: {
+            'product_id': productId,
+            'opened_seconds_ago': sinceOpened.elapsed.inSeconds,
+          },
+        );
+        if (answer['status'] == 'added') return answer;
+      } catch (e) {
+        debugPrint('[Credits] could not report the purchase: $e');
+      }
+    }
+    return null;
+  }
+
+  /// Look for the credits for another minute. A sync makes the server ask
+  /// RevenueCat even when no report got through, so they show up without the
+  /// user doing anything. After that, any later sync finds them.
+  Future<void> _waitForCredits(int before) async {
     for (final seconds in const [0, 5, 10, 20, 25]) {
       await Future<void>.delayed(Duration(seconds: seconds));
-      if (_disposed) return;
-      await refresh();
-      if (_creditBalance > before) return;
+      if (_disposed || _creditBalance > before) return;
+      await syncSubscriptionAndRefresh();
     }
   }
 
@@ -1060,67 +1052,19 @@ class SubscriptionScope extends InheritedNotifier<SubscriptionManager> {
 // just for it is overkill. Inline it.
 void unawaited(Future<void> _) {}
 
-// ────────────────────────────────────────────────────────────────────
-// V1.0.1 PAYG — outcome envelope returned by purchaseCreditPack.
-// ────────────────────────────────────────────────────────────────────
+/// How [EntitlementStore.purchaseCreditPack] ended.
+enum CreditPackPurchaseOutcome {
+  success,
+  cancelled,
 
-enum CreditPackPurchaseOutcomeKind { success, cancelled, failure, serverProcessing }
+  /// Somebody else has to agree first. The credits come after that.
+  awaitingApproval,
 
-class CreditPackPurchaseOutcome {
-  final CreditPackPurchaseOutcomeKind kind;
-  final String? productId;
-  final int? newBalance;
-  final String? errorMessage;
+  /// Apple charged, and the server has not confirmed it yet.
+  serverProcessing,
 
-  const CreditPackPurchaseOutcome._(
-    this.kind,
-    this.productId,
-    this.newBalance,
-    this.errorMessage,
-  );
-
-  factory CreditPackPurchaseOutcome._success({
-    required String? productId,
-    required int? newBalance,
-  }) =>
-      CreditPackPurchaseOutcome._(
-        CreditPackPurchaseOutcomeKind.success,
-        productId,
-        newBalance,
-        null,
-      );
-
-  factory CreditPackPurchaseOutcome._cancelled() =>
-      const CreditPackPurchaseOutcome._(
-        CreditPackPurchaseOutcomeKind.cancelled,
-        null,
-        null,
-        null,
-      );
-
-  factory CreditPackPurchaseOutcome._failure(String message) =>
-      CreditPackPurchaseOutcome._(
-        CreditPackPurchaseOutcomeKind.failure,
-        null,
-        null,
-        message,
-      );
-
-  // Apple charged and the server has not confirmed it yet. NOT a failure:
-  // the credits land on a later refresh. The [message] is a dev-only
-  // detail; the UI shows localized "processing" copy. See
-  // EntitlementStore.purchaseCreditPack.
-  factory CreditPackPurchaseOutcome._serverProcessing(String message) =>
-      CreditPackPurchaseOutcome._(
-        CreditPackPurchaseOutcomeKind.serverProcessing,
-        null,
-        null,
-        message,
-      );
-
-  bool get isSuccess => kind == CreditPackPurchaseOutcomeKind.success;
-  bool get isCancelled => kind == CreditPackPurchaseOutcomeKind.cancelled;
-  bool get isFailure => kind == CreditPackPurchaseOutcomeKind.failure;
+  /// Most likely nothing was paid. See [PurchaseResult.failure].
+  failure,
 }
 
 /// The backend's verdict on one full-survey submission.

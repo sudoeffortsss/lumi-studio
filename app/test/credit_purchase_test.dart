@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:beauty_persona/app/data/subscription_manager.dart';
 import 'package:beauty_persona/app/state/entitlement_store.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,11 +16,14 @@ const _package = Package(
   PresentedOfferingContext('credit_packs', null, null),
 );
 
-/// Apple's side always succeeds here. What matters is what happens after it.
-class _PaidStore extends SubscriptionManager {
+/// Apple's side of it. What matters here is what the app makes of the answer.
+class _Store extends SubscriptionManager {
+  _Store(this.result);
+
+  final PurchaseResult result;
+
   @override
-  Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async =>
-      const ConsumablePurchaseResult.success(productId: _productId);
+  Future<PurchaseResult> purchaseConsumable(Package package) async => result;
 }
 
 /// A server that starts to see the purchase after [listedAfter] questions.
@@ -25,7 +31,7 @@ class _Server extends ApiClient {
   _Server({required this.listedAfter}) : super(baseUrl: '');
 
   final int listedAfter;
-  final reports = <(String, Object?)>[];
+  final reports = <Object?>[];
   int asked = 0;
 
   int get _balance => asked > listedAfter ? 20 : 0;
@@ -33,7 +39,8 @@ class _Server extends ApiClient {
   @override
   Future<Map<String, dynamic>> postJson(String path, {Object? body}) async {
     asked++;
-    reports.add((path, body));
+    if (path != '/api/credits/purchase') return const {}; // the sync
+    reports.add(body);
     return {
       'status': _balance > 0 ? 'added' : 'pending',
       'credit_balance': _balance,
@@ -41,58 +48,106 @@ class _Server extends ApiClient {
   }
 
   @override
-  Future<Map<String, dynamic>> getJson(String path) async {
-    asked++;
-    return {
-      'allowed': _balance > 0,
-      'reason': _balance > 0 ? 'credit_only' : 'trial_exhausted',
-      'credit_balance': _balance,
-    };
-  }
+  Future<Map<String, dynamic>> getJson(String path) async => {
+        'allowed': _balance > 0,
+        'reason': _balance > 0 ? 'credit_only' : 'trial_exhausted',
+        'credit_balance': _balance,
+      };
+}
+
+/// Down since the user paid.
+class _DeadServer extends _Server {
+  _DeadServer() : super(listedAfter: 0);
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, {Object? body}) =>
+      Completer<Map<String, dynamic>>().future;
 }
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  EntitlementStore storeFor(_Server server) {
-    final store = EntitlementStore(api: server, subscription: _PaidStore());
+  (EntitlementStore, Future<CreditPackPurchaseOutcome>) buy(
+    _Server server, [
+    PurchaseResult apple = const PurchaseResult.success(),
+  ]) {
+    final store = EntitlementStore(api: server, subscription: _Store(apple));
     addTearDown(store.dispose);
-    return store;
+    return (store, store.purchaseCreditPack(_package));
+  }
+
+  Future<void> wait(WidgetTester tester, int seconds) async {
+    for (var i = 0; i < seconds; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
   }
 
   testWidgets('a purchase confirmed on the third try shows as added',
       (tester) async {
     final server = _Server(listedAfter: 2);
-    final store = storeFor(server);
-    final purchase = store.purchaseCreditPack(_package);
-    await tester.pump(const Duration(milliseconds: 800));
+    final (store, outcome) = buy(server);
+    await wait(tester, 1);
     expect(store.creditBalance, 0);
-    await tester.pump(const Duration(seconds: 2));
-    final outcome = await purchase;
-    expect(outcome.isSuccess, isTrue);
+    await wait(tester, 2);
+    expect(await outcome, CreditPackPurchaseOutcome.success);
     expect(store.creditBalance, 20);
-    final (path, body) = server.reports.first;
-    expect(path, '/api/credits/purchase');
-    expect(body, {'product_id': _productId, 'opened_seconds_ago': isA<int>()});
+    expect(server.reports, hasLength(3));
+    expect(
+      server.reports.first,
+      {'product_id': _productId, 'opened_seconds_ago': isA<int>()},
+    );
   });
 
   testWidgets('an unconfirmed purchase never shows as added, and still arrives',
       (tester) async {
-    // Four questions in the window, then the background reads.
+    // Four reports in the window, then the background looks.
     final server = _Server(listedAfter: 6);
-    final store = storeFor(server);
-    final purchase = store.purchaseCreditPack(_package);
-    await tester.pump(const Duration(milliseconds: 800));
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pump(const Duration(seconds: 4));
-    final outcome = await purchase;
-    expect(outcome.kind, CreditPackPurchaseOutcomeKind.serverProcessing);
+    final (store, outcome) = buy(server);
+    await wait(tester, 7);
+    expect(await outcome, CreditPackPurchaseOutcome.serverProcessing);
     expect(store.creditBalance, 0);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pump(const Duration(seconds: 10));
+    await wait(tester, 15);
     expect(store.creditBalance, 20);
     final asked = server.asked;
-    await tester.pump(const Duration(minutes: 2));
+    await wait(tester, 120);
     expect(server.asked, asked, reason: 'it stops once the credits are there');
+  });
+
+  testWidgets('credits still arrive when Apple charged and the SDK failed',
+      (tester) async {
+    final (store, outcome) = buy(
+      _Server(listedAfter: 1),
+      const PurchaseResult.failure('networkError'),
+    );
+    expect(await outcome, CreditPackPurchaseOutcome.failure);
+    await wait(tester, 6);
+    expect(store.creditBalance, 20);
+    await wait(tester, 60);
+  });
+
+  testWidgets('a server that does not answer holds the window for 15 seconds',
+      (tester) async {
+    final (_, outcome) = buy(_DeadServer());
+    CreditPackPurchaseOutcome? ended;
+    outcome.then((value) => ended = value);
+    await wait(tester, 14);
+    expect(ended, isNull);
+    await wait(tester, 2);
+    expect(ended, CreditPackPurchaseOutcome.serverProcessing);
+  });
+
+  test('waiting for a parent is not a failure', () {
+    PurchaseResultKind kindOf(PurchasesErrorCode code) =>
+        PurchaseResult.fromError(PlatformException(code: '${code.index}')).kind;
+
+    expect(
+      kindOf(PurchasesErrorCode.paymentPendingError),
+      PurchaseResultKind.awaitingApproval,
+    );
+    expect(
+      kindOf(PurchasesErrorCode.purchaseCancelledError),
+      PurchaseResultKind.cancelled,
+    );
+    expect(kindOf(PurchasesErrorCode.networkError), PurchaseResultKind.failure);
   });
 }

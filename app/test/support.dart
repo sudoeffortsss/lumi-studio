@@ -55,10 +55,8 @@ class Shop extends SubscriptionManager {
       const Offering('credit_packs', '', {}, [pack]);
 
   @override
-  Future<ConsumablePurchaseResult> purchaseConsumable(Package package) async =>
-      ConsumablePurchaseResult.success(
-        productId: package.storeProduct.identifier,
-      );
+  Future<PurchaseResult> purchaseConsumable(Package package) async =>
+      const PurchaseResult.success();
 }
 
 class _Online extends ChangeNotifier implements ConnectivityNotifier {
