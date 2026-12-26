@@ -28,6 +28,8 @@ only one of these gets read.
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import pytest
+
 import api.services.subscription_manager as sm
 
 USER_ID = "11111111-2222-3333-4444-555555555555"
@@ -194,3 +196,14 @@ def test_deactivation_touches_no_counter(monkeypatch):
     assert payload["is_subscribed"] is False
     assert "daily_generations" not in payload
     assert "period_generations" not in payload
+
+
+@pytest.mark.parametrize(
+    "stored_end, plan",
+    [(FUTURE.replace("+00:00", "Z"), "monthly"), (PAST, "weekly")],
+    ids=["the same term", "a new term"],
+)
+def test_the_plan_is_only_guessed_for_a_new_term(monkeypatch, stored_end, plan):
+    """The sync says "weekly", which is a guess from the seven days that are left."""
+    row = {"is_subscribed": True, "subscription_end_date": stored_end, "subscription_period": "monthly"}
+    assert {**row, **_sync(monkeypatch, row)}["subscription_period"] == plan

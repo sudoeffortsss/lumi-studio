@@ -319,6 +319,10 @@ class SubscriptionManager:
         """Infer subscription cadence from time-to-expiry. Used when
         RC V2 /active_entitlements doesn't return product_id.
 
+        A guess, and only a good one early in a term: a month first seen
+        with 13 days to go looks like a week. Asking RevenueCat for the
+        subscription itself would tell.
+
         Bucket strategy handles both Apple sandbox (compressed time:
         weekly→3min, monthly→5min, yearly→1hr) and production
         durations (weekly→7d, monthly→30d, yearly→365d) by switching
@@ -429,7 +433,8 @@ class SubscriptionManager:
             found = (
                 supabase.table("users")
                 .select(
-                    "is_subscribed, subscription_end_date, period_started_at"
+                    "is_subscribed, subscription_end_date, subscription_period, "
+                    "period_started_at"
                 )
                 .eq("id", user_id)
                 .maybe_single()
@@ -437,6 +442,13 @@ class SubscriptionManager:
             )
             # Nobody, when a webhook is about an account that was deleted here.
             existing = found.data if found else {}
+            # Version 2 names no product, so the plan is guessed from the time left.
+            # That is best when a term is new. Guessed again at every sync, a week
+            # with one day to go became a year. The same term is the same plan.
+            if existing.get("subscription_period") and self._same_moment(
+                existing.get("subscription_end_date"), end_date
+            ):
+                payload.pop("subscription_period", None)
             was_active = self._row_is_active(existing)
             missing_period = existing.get("period_started_at") is None
             # Period reset triggers (rolling-window window for cap):
@@ -494,6 +506,15 @@ class SubscriptionManager:
             f"is_subscribed={is_active} end_date={end_date} "
             f"period={period} affected_rows={affected}"
         )
+
+    def _same_moment(self, a: str | None, b: str | None) -> bool:
+        """Postgres and RevenueCat write the same time in different ways."""
+        if not (a and b):
+            return False
+        try:
+            return datetime.fromisoformat(a) == datetime.fromisoformat(b)
+        except ValueError:
+            return False
 
     def _row_is_active(self, row: dict) -> bool:
         """Local copy of entitlement_manager._is_subscription_active —
