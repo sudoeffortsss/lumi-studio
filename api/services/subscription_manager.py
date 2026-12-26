@@ -150,9 +150,10 @@ class SubscriptionManager:
             }
 
         except Exception as e:
+            # Our own database included. A sync that was not saved did not happen.
             print(f"[Sync] ❌ Exception for user={user_id}: {e}")
             traceback.print_exc()
-            return {"success": False, "message": str(e)}
+            return {"success": False, "message": "Sync failed. Please try again."}
 
     def _try_v1(self, user_id: str, rc_key: str):
         """Hit V1 /subscribers/{id}. Returns (is_active, expires, period)
@@ -424,83 +425,82 @@ class SubscriptionManager:
         of their first paid generation. Existing subscribers renewing
         keep their period — don't penalize the calendar boundary.
         """
-        try:
-            payload: dict = {
-                "is_subscribed": is_active,
-                "subscription_end_date": end_date,
-            }
-            if period is not None:
-                payload["subscription_period"] = period
+        payload: dict = {
+            "is_subscribed": is_active,
+            "subscription_end_date": end_date,
+        }
+        if period is not None:
+            payload["subscription_period"] = period
 
-            if is_active:
-                existing = (
-                    supabase.table("users")
-                    .select(
-                        "is_subscribed, subscription_end_date, period_started_at"
-                    )
-                    .eq("id", user_id)
-                    .single()
-                    .execute()
-                ).data or {}
-                was_active = self._row_is_active(existing)
-                missing_period = existing.get("period_started_at") is None
-                # Period reset triggers (rolling-window window for cap):
-                #   1. non-sub → sub transition (matches webhook path)
-                #   2. already-sub but period_started_at is NULL — a
-                #      self-heal for users who subscribed before
-                #      this codepath set period_started_at (otherwise
-                #      they'd be stuck with prior-trial gens counting
-                #      against today's daily cap indefinitely)
-                if not was_active or missing_period:
-                    payload["period_started_at"] = datetime.now(
-                        timezone.utc
-                    ).isoformat()
-                    payload["period_generations"] = 0
-                    print(
-                        f"[Sync] user={user_id} resetting period_started_at "
-                        f"(was_active={was_active}, missing_period={missing_period})"
-                    )
-                # Daily counter reset triggers (separate from period):
-                # ONLY on true non-sub → sub transition. Same-day
-                # re-subscribe after expiry (sandbox: 3 min; prod:
-                # billing-issue then payment-fixed, or cancel→resub
-                # within one UTC day) otherwise inherits the prior
-                # subscription's `daily_generations` value, immediately
-                # tripping the daily cap on the first paid generation
-                # post-resubscribe (caught 2026-05-13 in a sandbox
-                # test — user paid for new weekly and got daily_cap_hit
-                # 402 on the very next /api/generate call).
-                #
-                # NOT triggered on missing_period self-heal because the
-                # user was already active in that branch; their
-                # `daily_generations` value reflects today's actual
-                # usage, not a stale prior subscription's count.
-                #
-                # `last_generation_at` is intentionally NOT cleared —
-                # it drives DAU/WAU analytics and would briefly orphan
-                # the user from "recently active" rollups. Daily reset
-                # works correctly without touching it: can_generate
-                # reads `daily_generations` cached value (now 0), and
-                # record_generation will increment from 0 → 1 on the
-                # next gen via its UTC-date-equality branch.
-                if not was_active:
-                    payload["daily_generations"] = 0
-                    print(
-                        f"[Sync] user={user_id} resetting daily_generations=0 "
-                        f"(was_active=False, true reactivation)"
-                    )
+        if is_active:
+            found = (
+                supabase.table("users")
+                .select(
+                    "is_subscribed, subscription_end_date, period_started_at"
+                )
+                .eq("id", user_id)
+                .maybe_single()
+                .execute()
+            )
+            # Nobody, when a webhook is about an account that was deleted here.
+            existing = found.data if found else {}
+            was_active = self._row_is_active(existing)
+            missing_period = existing.get("period_started_at") is None
+            # Period reset triggers (rolling-window window for cap):
+            #   1. non-sub → sub transition (matches webhook path)
+            #   2. already-sub but period_started_at is NULL — a
+            #      self-heal for users who subscribed before
+            #      this codepath set period_started_at (otherwise
+            #      they'd be stuck with prior-trial gens counting
+            #      against today's daily cap indefinitely)
+            if not was_active or missing_period:
+                payload["period_started_at"] = datetime.now(
+                    timezone.utc
+                ).isoformat()
+                payload["period_generations"] = 0
+                print(
+                    f"[Sync] user={user_id} resetting period_started_at "
+                    f"(was_active={was_active}, missing_period={missing_period})"
+                )
+            # Daily counter reset triggers (separate from period):
+            # ONLY on true non-sub → sub transition. Same-day
+            # re-subscribe after expiry (sandbox: 3 min; prod:
+            # billing-issue then payment-fixed, or cancel→resub
+            # within one UTC day) otherwise inherits the prior
+            # subscription's `daily_generations` value, immediately
+            # tripping the daily cap on the first paid generation
+            # post-resubscribe (caught 2026-05-13 in a sandbox
+            # test — user paid for new weekly and got daily_cap_hit
+            # 402 on the very next /api/generate call).
+            #
+            # NOT triggered on missing_period self-heal because the
+            # user was already active in that branch; their
+            # `daily_generations` value reflects today's actual
+            # usage, not a stale prior subscription's count.
+            #
+            # `last_generation_at` is intentionally NOT cleared —
+            # it drives DAU/WAU analytics and would briefly orphan
+            # the user from "recently active" rollups. Daily reset
+            # works correctly without touching it: can_generate
+            # reads `daily_generations` cached value (now 0), and
+            # record_generation will increment from 0 → 1 on the
+            # next gen via its UTC-date-equality branch.
+            if not was_active:
+                payload["daily_generations"] = 0
+                print(
+                    f"[Sync] user={user_id} resetting daily_generations=0 "
+                    f"(was_active=False, true reactivation)"
+                )
 
-            result = (
-                supabase.table("users").update(payload).eq("id", user_id).execute()
-            )
-            affected = len(result.data) if result.data else 0
-            print(
-                f"[Sync] DB write user={user_id} "
-                f"is_subscribed={is_active} end_date={end_date} "
-                f"period={period} affected_rows={affected}"
-            )
-        except Exception as e:
-            print(f"[Sync] ❌ DB update failed for user={user_id}: {e}")
+        result = (
+            supabase.table("users").update(payload).eq("id", user_id).execute()
+        )
+        affected = len(result.data) if result.data else 0
+        print(
+            f"[Sync] DB write user={user_id} "
+            f"is_subscribed={is_active} end_date={end_date} "
+            f"period={period} affected_rows={affected}"
+        )
 
     def _row_is_active(self, row: dict) -> bool:
         """Local copy of entitlement_manager._is_subscription_active —

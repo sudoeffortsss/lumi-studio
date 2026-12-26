@@ -165,8 +165,8 @@ def revenuecat_webhook(
          (after PaywallScreen purchase/restore) walks the exact same
          code path. One set of behaviors to reason about, not two.
 
-    Returns 200 even on unrecognized event types so RC stops
-    retrying. RC's webhook retry policy:
+    Returns 200 on event types it does not know, so RC stops retrying,
+    and 503 when the sync failed, so it does not. RC's retry policy:
       - up to 5 retries with delay 5/10/20/40/80 minutes
       - manual retry available in RC dashboard's Recent Deliveries
 
@@ -199,25 +199,18 @@ def revenuecat_webhook(
         print(f"⚠️ RC webhook missing app_user_id: {event}")
         return {"status": "ignored", "reason": "missing app_user_id"}
 
-    # TEST events from RC dashboard's "Send test event" use synthetic
-    # user_ids that don't exist in our users table. sync_with_revenuecat
-    # would 404 from RC and write nothing — harmless, but log clearly so
-    # operators can tell test events apart from real ones.
-    print(
-        f"[RC webhook] user={user_id} event_type={event_type} → "
-        f"firing sync_with_revenuecat (canonical pattern)"
-    )
+    # "Send test event" in the dashboard uses a made-up user id.
+    if event_type == "TEST":
+        return {"status": "ok", "event_type": event_type}
+
+    print(f"[RC webhook] user={user_id} event_type={event_type} → full sync")
     result = subscription_manager.sync_with_revenuecat(user_id)
-    print(
-        f"[RC webhook] user={user_id} sync result: "
-        f"success={result.get('success')} "
-        f"is_subscribed={result.get('is_subscribed')} "
-        f"period={result.get('subscription_period')} "
-        f"end_date={result.get('subscription_end_date')}"
-    )
+    print(f"[RC webhook] user={user_id} sync result: {result}")
+    if not result["success"]:
+        # RevenueCat sends the event again if the answer is not a 2xx.
+        raise HTTPException(status_code=503, detail="Sync failed. Please send this again.")
     return {
         "status": "ok",
         "event_type": event_type,
         "user_id": user_id,
-        "sync_result": result.get("success", False),
     }

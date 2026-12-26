@@ -53,7 +53,8 @@ class RevenueCat:
 
     def __init__(self, key_works_with):
         self.key_works_with = key_works_with
-        self.bought, self.asked, self.is_down = [], [], False
+        self.bought, self.asked = [], []
+        self.subscribed = self.is_down = False
 
     def buy(self, transaction_id, at=None, user=TEST_USER_ID, status="owned"):
         at = at or datetime.now(timezone.utc)
@@ -68,7 +69,8 @@ class RevenueCat:
             return self.answer(403, {"message": "this key is for the other version"})
         mine = [b for b in self.bought if f"/{b[0]}" in path]
         if path.startswith("/v1/subscribers/"):
-            return self.answer(200, {"subscriber": {"non_subscriptions": {PACK: [
+            pro = {"pro": {"expires_date": "2099-01-01T00:00:00Z"}} if self.subscribed else {}
+            return self.answer(200, {"subscriber": {"entitlements": pro, "non_subscriptions": {PACK: [
                 {
                     "id": f"rc-{transaction}",
                     "store_transaction_id": transaction,
@@ -93,7 +95,8 @@ class RevenueCat:
         if path.endswith("/products/prod-1"):
             return self.answer(200, {"id": "prod-1", "store_identifier": PACK})
         assert path.endswith("/active_entitlements"), path
-        return self.answer(200, {"items": []})
+        pro = {"entitlement_id": "entl-1", "expires_at": 4070908800000}  # 2099 again
+        return self.answer(200, {"items": [pro] if self.subscribed else []})
 
     @staticmethod
     def answer(status, body):
