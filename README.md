@@ -4,7 +4,7 @@ Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyon
 
 ![Four screens: the gallery, the camera, the finished look, and the same face before](docs/images/demo.jpg)
 
-**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026, and the service behind it is now shut down.
+**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, 337 accounts had made 912 looks.
 
 ```bash
 brew install --cask flutter   # built with Flutter 3.41.6
@@ -13,23 +13,23 @@ make demo                     # the same demo on your machine, at http://localho
 
 ## The hard parts
 
-The last gaps in these were closed in December 2026, while reading the code again before publishing it. The service had already stopped, so those fixes never ran in production.
+- **A retry must not charge twice.** Two copies of one request make one look, even when they arrive at the same time, and the user is charged only after the look is saved. Code: [`generation_requests.py`](api/services/generation_requests.py), [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
+- **The app's word is not enough to hand out credits.** They are added only when RevenueCat lists the purchase, once for each, and the database refuses everyone but the backend. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
+- **Four systems each remember whether you subscribed:** Apple, RevenueCat, the backend, and the app. When the backend says "pay" and the app still says "subscribed", the app drops its copy and both ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
+- **Photos flashed white for six weeks.** It took 11 attempts, and the last cause came from one of them: the code kept one copy of a photo in memory and drew a different one. Both are now the same object. Code: [`user_photo.dart`](app/lib/app/ui/user_photo.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
 
-- **A retry must not charge twice.** Every "generate" request carries an id, and one id makes one look. When two copies of a request arrive at the same time, the second waits and gets the first one's look. The database refuses a second look for the same id, and the user is charged only after the look is saved. Code: [`generation_requests.py`](api/services/generation_requests.py), [`generate.py`](api/routes/generate.py). Story: [F7](docs/findings.md#f7--client-side-debounce-is-not-idempotency).
-- **The app's word is not enough to hand out credits.** It reports a purchase, and credits are added only when RevenueCat lists it, once for each purchase. The database refuses everyone but the backend. While the app was live, neither was true. Code: [`credit_manager.py`](api/services/credit_manager.py). Story: [F12](docs/findings.md#f12--the-apps-own-key-could-hand-out-credits), [F4](docs/findings.md#f4--an-idempotency-guard-has-to-outlive-the-user-row-it-points-at).
-- **Four systems each remember whether you subscribed:** Apple, RevenueCat, the backend, and the app. The bad case is the backend saying "pay" while the app still says "subscribed". The app then drops its copy, and both sides ask RevenueCat again. Code: [`entitlement_store.dart`](app/lib/app/state/entitlement_store.dart), [`subscription_manager.py`](api/services/subscription_manager.py). Story: [F3](docs/findings.md#f3--four-independent-breaks-behind-one-screen-and-the-fix-was-to-stop-guessing).
-- **Photos flashed white for six weeks.** The code kept one copy of a photo in memory and drew a different one. It took 11 attempts to see it. The key that ties the two together is now a required argument, so code that forgets it does not compile. Code: [`pinned_image.dart`](app/lib/app/ui/pinned_image.dart). Story: [F6](docs/findings.md#f6--an-image-pin-protects-the-exact-cache-key-that-is-painted-and-it-was-not-the-one-being-painted).
+Some gaps in these stayed open until December 2026, two of them known since September. While the app was live, the app's word was enough to get credits. The service had already stopped when the gaps were closed, so those fixes never ran in production.
 
 ## How a try-on works
 
 1. The phone checks that the photo has a face in it, then uploads it to private storage.
 2. `POST /api/generate` checks how many looks the user has left, then sends the photo and the look's prompt to Gemini 3.1 Flash Image.
-3. The result goes to private storage, and the app gets a link that expires after one hour.
+3. The result goes to private storage, and the app gets a link to it that expires.
 4. The user is charged one look only after the result exists.
 
 ## Where it ended
 
-The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before.
+The service stopped on September 29, 2026. The first three numbers are from that day, the survey from the day before. Accounts are anonymous, one for each install, so they are not a count of people. The survey said to skip a question about something that went well, so the last two rows are about the people who had a problem to report, not about everybody.
 
 | What | Count |
 | --- | --- |
@@ -46,8 +46,8 @@ That last number is the problem the app did not solve. The survey that found it 
 | Folder | What it is |
 | --- | --- |
 | [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
-| [`api/`](api/) | The FastAPI backend that ran on Cloud Run: 28 endpoints, one file per area in `routes/`. |
-| [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. |
+| [`api/`](api/) | The FastAPI backend, built for Cloud Run: 28 endpoints, one file per area in `routes/`. |
+| [`supabase/`](supabase/) | The Postgres schema, as 32 migrations. The ones dated December 2026 never ran in production. |
 | [`docs/findings.md`](docs/findings.md) | 12 times an assumption turned out to be wrong, with the commits. |
 | [`tools/`](tools/) | Repository checks, and the color matcher that paired looks with products. |
 

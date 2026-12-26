@@ -8,15 +8,17 @@ Each cites the code or the commits it comes from.
 **F1 through F8** come out of building the product between April and July 2026,
 reconstructed from commit history, code comments and the fix attempts recorded against
 each defect. **F9 through F11** come from rebuilding this repository's checks on
-2026-09-15. **F12**, and the parts of F6 and F7 dated December 2026, come from reading it all again
-before publishing it. The service had stopped by then, so none of those fixes ran in
-production.
+2026-09-15. **F12** was found in December 2026, while reading everything again before
+publishing it. F6 and F7 each had a part that was written down here on 2026-09-16 as still
+open, and closed in December. The service stopped on 2026-09-29, so nothing dated December
+ever ran in production.
 
 Two worth reading if you read only two:
 
 - **F6** is the hardest defect in this repository. Eleven attempts, five recurrences,
-  six weeks. It survived that long because the thing being protected and the thing
-  being painted were keyed differently, and nothing in the system could tell.
+  six weeks. There were several causes behind one symptom, and the last one was made by
+  a fix: the thing being protected and the thing being painted got different keys, and
+  nothing in the system could tell.
 - **F3** is eight attempts across three days on a payments path, including one commit
   that reverts the one before it.
 
@@ -49,8 +51,8 @@ against the defect, not elapsed effort.
 **2026-12-25** · payments, database permissions · found by reading the migrations again before
 publishing them
 
-**What was believed.** Only the backend changes credits. It checks the purchase, then calls
-`grant_user_credits()` with the service role.
+**What was believed.** Credits are safe, because the backend checks the purchase before it calls
+`grant_user_credits()`.
 
 **What was found.** The database never required the backend. `grant_user_credits()` takes the user
 id and the amount as arguments, runs with its owner's rights, and was granted to every signed-in
@@ -163,9 +165,8 @@ failure (F9) turned the whole suite red while the fifteen real test cases passed
 **What changed.** Moved in `277e363`, now `app/tool/splash_preview.dart`, reachable through
 `make preview`. It was not repaired into a passing test, because a file that asserts nothing
 should not get a vote on whether the build is green. At the time, a green `make check` then
-meant fifteen test cases and forty-three written assertions passed (77 executed, because two
-of them sit inside loops), with nothing left in `test/` that
-cannot fail.
+meant fifteen test cases and forty-three written assertions passed (77 executed, because some
+sit inside loops), with nothing left in `test/` that cannot fail.
 
 Its header also claimed `google_fonts` fetches over the network on first paint. Fonts became
 bundled static assets in May 2026 (F5). That note had been wrong for four months.
@@ -263,13 +264,15 @@ it does:
 
 **What changed in June.** `aba6e96` added guards 2 to 4 together, with a partial unique index on
 `(user_id, client_request_id)`. The lookup took no lock, and the key was written on the row only
-after the generation had returned.
+after the generation had returned. So two copies that overlap both find no row, both call the model
+and both spend a try. That was written down here on 2026-09-16 as still open (`4de15ef`), with the
+service running, and it was closed on 2026-12-25, after the service had stopped.
 
-**What changed in December,** after the service had stopped. Two copies that overlapped both found no row. Run side by side in a
-test, the June code called the model twice, made two looks and spent two tries. Now the first copy
-writes a row in `generation_requests` before it starts, and the second one waits and gets the same
-look (`api/services/generation_requests.py`). If the first copy fails, the second takes over. If its
-server dies, the row stops counting after two minutes.
+**What changed in December.** Run side by side in a test, the June code did call the model twice,
+make two looks and spend two tries. Now the first copy writes a row in `generation_requests` before
+it starts, and the second one waits and gets the same look (`api/services/generation_requests.py`).
+If the first copy fails, the second takes over. If its server dies, the row stops counting after two
+minutes.
 
 That part only saves a model call. What protects the user is that the look is saved with its key,
 the database refuses a second look with the same key, and the charge comes after that. So when a
@@ -287,6 +290,12 @@ nobody else wrote in between.
 `api/tests/test_generate_idempotency.py` and `api/tests/test_counting.py` have these cases. One is
 pinned as still not covered: two requests without a key are two looks.
 
+**Did it ever happen?** Counting keys cannot tell. The index refuses the second one, and the June
+code swallowed that error, so a doubled look stayed in the table without a key. When the service
+closed there were 912 looks, 905 with a key and 7 without. Those 7 are older than the first key or
+the only look of their account, so none of them is the second half of a pair. The looks of deleted
+accounts were gone by then, so this is not proof that it never happened.
+
 **The store-level guard was kept, not deleted.** It is now the first line rather than the only
 line.
 
@@ -303,32 +312,33 @@ same guarantee and should never be described as one.
 **What was believed.** Pinning a decoded bitmap in the image cache keeps it from being
 evicted, so it will not flash white when the user navigates back to it.
 
-**What was found.** The pin warmed the **full-size** cache entry while the widget painted a
-`memCacheWidth`-resized bitmap, which is a **different key**. The pin was real, the eviction
-was real, and they were about two different objects, for six weeks.
+**What was found.** The white flash was not one defect. It had several causes, one behind the
+other. Photos were pushed out of the cache (`837539c`, 04-29). An entrance animation ran again
+whenever a tile scrolled back into view (`4c91260`, 05-15). The token in the signed URL was part of
+the cache key, so each refresh of the list made every photo a new one (`0e28ba3`, 05-24).
 
-Two further key mismatches sat underneath it. The signed-URL token was part of the cache key,
-so every token rotation invalidated the key on `loadHistory`. And full-bleed photos were
-decoded at source size, so the memory pressure that caused the eviction was itself avoidable.
+The last one was made by that fix. `0e28ba3` also began to decode the tiles at their own size, and a
+resized bitmap is a **different cache entry** from the full-size one. The pin still held the
+full-size one. The pin was real, the eviction was real, and for the next 16 days they were about two
+different objects.
 
-**The scale of it.** Eleven attempts, nine commits, six weeks, across Wardrobe tiles, Gallery
-tiles, the Profile avatar and the FullLook hero. It was worst after the in-app Sephora browser
-ran, because that purged the decoded-image cache. Fixing it needed a database migration and a
-backfill script for a base64 WebP placeholder column.
+**The scale of it.** Wardrobe tiles, Gallery tiles, the Profile avatar and the FullLook hero. It was
+worst after the in-app Sephora browser ran, because that purged the decoded-image cache. Before the
+cause was found, `8ebb8f2` had already added a database column and a backfill script for a tiny
+preview of each photo, which hid the flash.
 
-**What changed.** `b77eb7c` threads one `_tileMemCacheWidth` through display, pin and precache
-so all three agree on the key. `b2ad07a` downsamples full-bleed photos and paints the
-placeholder as an always-present base. The final key is stable by construction: a generation
-id, or the URL with the token stripped.
+**What changed.** `c7b2e67` and `b77eb7c` gave display, pin and precache the same decode size.
+`b2ad07a` did that for the full-bleed photos, which had been decoded at source size, about 48 MP for
+a camera selfie, so the memory pressure itself was avoidable.
 
-**The last one.** The Profile avatar was in the list above, and only half of it was converted. It
-painted on the stripped key and pinned the full signed URL, token included, until this was read
-again on 2026-12-25. Both now take the key from one function, and `pin()` requires it
-(`app/lib/app/ui/pinned_image.dart`), so a caller that leaves it out does not compile.
+**What stayed.** The avatar was only half converted. From 05-25 it painted under the key without
+the token and pinned the one with it. That was written down here on 2026-09-16 and closed on
+2026-12-25. Since the day after, nobody passes a key or a size separately. A photo is one `Photo`,
+the URL and the size to decode at, and what shows it, pins it and shares it all take that
+(`app/lib/app/ui/user_photo.dart`).
 
-**Lesson.** An image pin only protects the exact cache key that is painted. Thread the decode
-dimensions through display, pin and precache together, or you are protecting something nobody
-is looking at.
+**Lesson.** An image pin only protects the exact cache key that is painted. As long as two places
+have to agree on a key, one of them will sooner or later not. Give them the same object.
 
 ---
 
@@ -342,8 +352,8 @@ file covers every weight it declares.
 **What was found.** **iOS CoreText on a real device does not infer the variable-font `wght`
 axis from `TextStyle.fontWeight`.** It renders the file's default instance instead. A plain
 `Text` widget and an identical spec inside a `TextSpan` rendered at different weights on the
-same screen. `TextStyle.merge` also silently drops `fontVariations`, so theme-driven text
-carried no axis at all.
+same screen. And `copyWith(fontWeight: …)` leaves the axis value of the style it copies, so a
+derived style asked for one weight and set the axis to another.
 
 **None of this reproduces on the simulator.** Every attempt looked correct in development and
 wrong on the device, which is why it took three separate font-delivery architectures and a
@@ -351,7 +361,7 @@ month to settle.
 
 **Three architectures, in order.** `google_fonts` fetching at runtime, which hit an iOS
 cold-cache weight bug. Bundled variable fonts with no weight metadata, which rendered the
-default instance on device. Then `f359898`: abandon variable fonts entirely and ship **nine
+default instance on device and were never committed. Then `f359898`: abandon variable fonts entirely and ship **nine
 instanced static `.ttf` files**, each registered with an explicit `weight:`, and the three
 italics with `style: italic`.
 
@@ -360,7 +370,8 @@ helper still passes `FontVariation('wght', …)` (`tokens.dart:184`); against an
 that is a no-op, and it was never removed. `f359898` is the commit that both added that
 machinery and shipped the static files, which is why its subject line still reads "VF font wght
 fix" next to this finding's "abandon variable fonts entirely". The fix also had to be applied
-site by site as each one was spotted, and no systemic guard was added afterward.
+site by site as each one was spotted. Since September the `fonts` check refuses a font file that is
+registered without a weight.
 
 **Lesson.** Stop fighting a platform text engine with workarounds. Remove the interpolation
 step instead of correcting for it.
@@ -389,10 +400,9 @@ the same table. The endpoint and the fix are the same commit (`5ab1bee`), so the
 shipped.
 
 **What changed.** Migration `20260524000001`: `user_id` becomes nullable and the foreign key
-switches from `ON DELETE CASCADE` to `ON DELETE SET NULL`, so the ledger row survives the user,
-anonymized. It is no longer joinable to a person, it stays hidden from every client through the
-existing RLS policy (`auth.uid() = user_id` is never true for a NULL), and it still guards its
-transaction id.
+switches from `ON DELETE CASCADE` to `ON DELETE SET NULL`, so the ledger row survives the user and
+still guards its transaction id. This database then no longer says whose purchase it was. No client
+can read the row. RevenueCat keeps its own record of the customer, which this does not delete.
 
 **Two details worth keeping.** The migration drops the old constraint **by column rather than by
 name**, so a stale cascading foreign key can never silently survive the swap and reopen the hole.
