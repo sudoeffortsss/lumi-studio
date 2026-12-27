@@ -63,7 +63,7 @@ class KeepsSession extends http.BaseClient {
 }
 
 /// Starts Supabase with that client. main() and the tests both come through
-/// here, so a start without it cannot go unnoticed.
+/// here.
 Future<void> startSupabase({
   required String url,
   required String anonKey,
