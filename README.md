@@ -6,7 +6,7 @@ Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyon
 
 The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, its database held 912 looks from 337 accounts.
 
-I started in January 2026, in another repository. People who tried that version said it was hard to use, so in late April I started again, from the interface, and the history here begins there. The app closed at the end of September. The commits from December came later: I read the code again, fixed what I found, and got it ready to publish.
+I started in January 2026, in another repository. People who tried that version said it was hard to use, so in late April I started again, from the interface, and the history here begins there. The app closed at the end of September. The commits from December came later: a second reading of the code before publishing it, and the fixes for what it turned up.
 
 ## What went wrong
 
