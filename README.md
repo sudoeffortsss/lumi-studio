@@ -70,4 +70,4 @@ To run the backend you need your own Supabase, Gemini, and RevenueCat accounts. 
 
 ## License
 
-Copyright 2026 Thunder Matrix, Inc. All rights reserved. You may read this code and run the demo. You may not use, change, or redistribute it. See [LICENSE](LICENSE).
+Copyright 2026 Thunder Matrix, Inc. All rights reserved. You may read this code and run it on your own computer. You may not use, copy, change, or redistribute it, or present it as your own work. See [LICENSE](LICENSE).
