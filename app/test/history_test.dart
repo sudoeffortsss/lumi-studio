@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/state/generations_store.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/state/generations_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Has some looks, and answers a change only when the test says so.

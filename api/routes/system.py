@@ -12,7 +12,7 @@ router = APIRouter()
 # ==================================================================
 @router.get("/health", tags=["System"])
 def health_check():
-    return {"status": "ok", "message": "beauty_persona API is running."}
+    return {"status": "ok", "message": "Lumi Studio API is running."}
 
 
 @router.post("/admin/sync-sephora", tags=["System"])

@@ -27,9 +27,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/screens/splash_screen.dart';
-import 'package:beauty_persona/app/state/profile_store.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/screens/splash_screen.dart';
+import 'package:lumi_studio/app/state/profile_store.dart';
 
 void main() {
   testWidgets('splash preview snapshot', (tester) async {

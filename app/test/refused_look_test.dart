@@ -1,12 +1,12 @@
 import 'dart:convert';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/data/subscription_manager.dart';
-import 'package:beauty_persona/app/screens/full_look_screen.dart';
-import 'package:beauty_persona/app/screens/paywall_screen.dart';
-import 'package:beauty_persona/app/ui/lumi_top_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/data/subscription_manager.dart';
+import 'package:lumi_studio/app/screens/full_look_screen.dart';
+import 'package:lumi_studio/app/screens/paywall_screen.dart';
+import 'package:lumi_studio/app/ui/lumi_top_banner.dart';
 
 import 'support.dart';
 

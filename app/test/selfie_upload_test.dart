@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:beauty_persona/app/services/selfie_uploader.dart';
-import 'package:beauty_persona/demo/demo_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:lumi_studio/app/services/selfie_uploader.dart';
+import 'package:lumi_studio/demo/demo_backend.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 

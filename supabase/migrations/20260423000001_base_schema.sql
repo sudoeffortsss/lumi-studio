@@ -1,7 +1,6 @@
 -- base_schema.sql
--- beauty_persona core tables. Carries the reusable shape from lumistudio-dev
--- (users / templates / products / generations / referral_codes) without
--- the Lumi-specific reading_history / era tables.
+-- The core tables of Lumi Studio: users, templates, products, generations
+-- and referral_codes.
 
 -- ──────────────────────────────────────────────────────────
 -- extensions

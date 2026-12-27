@@ -2,10 +2,10 @@ import 'package:flutter/widgets.dart';
 
 /// Wraps the whole app so a caller can force a full in-process reboot.
 ///
-/// [restart] swaps the key on a [KeyedSubtree] above [BeautyPersonaApp].
+/// [restart] swaps the key on a [KeyedSubtree] above [LumiStudioApp].
 /// Because the key changes, Flutter cannot update the subtree in place:
 /// it tears the old element tree down (running every `dispose()`) and
-/// inflates a fresh one. That recreates `_BeautyPersonaAppState`, so
+/// inflates a fresh one. That recreates `_LumiStudioAppState`, so
 /// `initState` and `_boot()` run again from scratch — every store is a
 /// brand-new instance with no carried-over state.
 ///

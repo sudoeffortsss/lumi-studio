@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io' as io;
 
-import 'package:beauty_persona/app/ui/pinned_image.dart';
-import 'package:beauty_persona/app/ui/user_photo.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file/file.dart';
 import 'package:file/memory.dart';
@@ -10,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/ui/pinned_image.dart';
+import 'package:lumi_studio/app/ui/user_photo.dart';
 
 /// One orange pixel.
 final _png = base64Decode(

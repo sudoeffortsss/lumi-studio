@@ -756,7 +756,7 @@ class _TryOnSelfieScreenState extends State<TryOnSelfieScreen>
     // (screenshot of a UI, hand, blank wall, pet) before we burn a
     // consent prompt + entitlement round-trip + Gemini call. Runs
     // first so a no-face image fails fast and clearly. Mirrors the
-    // post-capture validation pattern from the prior lumistudio app.
+    // post-capture validation pattern from an earlier app.
     setState(() {
       _busy = true;
       _errorMessage = null;

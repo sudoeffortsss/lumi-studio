@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/data/look_bundle_repository.dart';
-import 'package:beauty_persona/app/data/sources/remote_look_bundle_source.dart';
-import 'package:beauty_persona/demo/demo_backend.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/data/look_bundle_repository.dart';
+import 'package:lumi_studio/app/data/sources/remote_look_bundle_source.dart';
+import 'package:lumi_studio/demo/demo_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';

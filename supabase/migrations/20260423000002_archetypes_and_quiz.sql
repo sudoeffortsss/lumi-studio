@@ -1,4 +1,4 @@
--- beauty_persona.sql
+-- archetypes_and_quiz.sql
 -- PSR-specific tables added on top of the base schema.
 --
 --   archetype_bundles  — 8 PSR octant bundles, FK'd to templates.id for prompt.

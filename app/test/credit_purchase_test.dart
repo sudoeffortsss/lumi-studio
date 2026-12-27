@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/data/subscription_manager.dart';
-import 'package:beauty_persona/app/state/entitlement_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/data/subscription_manager.dart';
+import 'package:lumi_studio/app/state/entitlement_store.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:beauty_persona/app/data/subscription_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/subscription_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _RevenueCat extends SubscriptionManager {

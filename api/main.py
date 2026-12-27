@@ -1,4 +1,4 @@
-"""beauty_persona backend. The endpoints are in api/routes, one module per area."""
+"""The Lumi Studio backend. The endpoints are in api/routes, one module per area."""
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -18,7 +18,7 @@ from api.routes import (
     system,
 )
 
-app = FastAPI(title="beauty_persona API", version="0.1.0")
+app = FastAPI(title="Lumi Studio API", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,

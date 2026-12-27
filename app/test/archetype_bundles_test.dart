@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:beauty_persona/app/models/archetype_bundle.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/models/archetype_bundle.dart';
 
 /// The 8 PSR octant IDs — matches lib/app/models/persona_result.dart and is
 /// what history rows and Supabase keys reference. If this test fails because

@@ -20,8 +20,8 @@ import 'package:image/image.dart' as img;
 ///     vector is "user picks a non-selfie from gallery" or "user
 ///     captures with the camera obscured", both caught equally
 ///     well by a single post-capture check.
-///   - This is the pattern that shipped in the prior lumistudio
-///     project, carried over on purpose.
+///   - This is the pattern that shipped in an earlier app, carried
+///     over on purpose.
 ///
 /// Why bake EXIF orientation:
 ///   ML Kit's `InputImage.fromFilePath` reads raw pixels and
@@ -47,7 +47,7 @@ class FaceDetectionService {
       enableLandmarks: false,
       enableContours: false,
       enableTracking: false,
-      // `fast` mode — matches the prior lumistudio implementation.
+      // `fast` mode — matches the earlier app.
       // Earlier we tried `accurate` + minFaceSize/area filters to
       // suppress false positives on book covers, but those
       // tightenings also rejected legitimate selfies (small frame,

@@ -2,11 +2,11 @@ steps:
   # Build Docker image
   - name: 'gcr.io/cloud-builders/docker'
     # $BUILD_ID is always set (local `gcloud builds submit` has no $COMMIT_SHA).
-    args: ['build', '-f', 'api/Dockerfile', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID', '.']
+    args: ['build', '-f', 'api/Dockerfile', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/lumi-studio-api:$BUILD_ID', '.']
 
   # Push to Artifact Registry
   - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID']
+    args: ['push', 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/lumi-studio-api:$BUILD_ID']
 
   # Deploy to Cloud Run
   #
@@ -21,8 +21,8 @@ steps:
     args:
       - 'run'
       - 'deploy'
-      - 'beauty-persona-api'
-      - '--image=us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID'
+      - 'lumi-studio-api'
+      - '--image=us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/lumi-studio-api:$BUILD_ID'
       - '--region=us-east1'
       - '--allow-unauthenticated'
       - '--min-instances=1'
@@ -53,7 +53,7 @@ steps:
       - '--quiet'
 
 images:
-  - 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/beauty-persona-api:$BUILD_ID'
+  - 'us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/lumi-studio-api:$BUILD_ID'
 
 options:
   logging: CLOUD_LOGGING_ONLY

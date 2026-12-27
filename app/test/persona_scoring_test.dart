@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:beauty_persona/app/models/persona_result.dart';
-import 'package:beauty_persona/app/models/quiz.dart';
+import 'package:lumi_studio/app/models/persona_result.dart';
+import 'package:lumi_studio/app/models/quiz.dart';
 
 /// Question index layout (from quiz.dart):
 ///   0  presence    positive

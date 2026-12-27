@@ -1,7 +1,7 @@
-import 'package:beauty_persona/app/data/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
 
 import 'support.dart';
 

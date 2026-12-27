@@ -8,7 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../services/sign_in.dart';
 
-/// Thin HTTP wrapper for the beauty_persona backend. Injects the current
+/// Thin HTTP wrapper for the Lumi Studio backend. Injects the current
 /// Supabase session JWT into every call so the backend can verify_token.
 /// Also injects Accept-Language so the backend's Channel B endpoints
 /// (/api/archetype-bundles, /api/templates) return localized content.

@@ -1,4 +1,4 @@
-package com.beauty.persona.beauty_persona
+package com.thundermatrix.lumistudio
 
 import io.flutter.embedding.android.FlutterActivity
 

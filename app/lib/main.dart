@@ -75,7 +75,7 @@ Future<void> main() async {
   // RestartWidget wraps the app so the Settings "Delete account" flow
   // can force a full reboot (fresh stores, _boot() re-runs against the
   // new anonymous identity). Inert at normal startup.
-  runApp(const RestartWidget(child: BeautyPersonaApp()));
+  runApp(const RestartWidget(child: LumiStudioApp()));
 }
 
 /// Decodes `assets/images/launch_splash.png` into the global image
@@ -104,14 +104,14 @@ Future<void> _precacheLaunchSplash() {
   return completer.future;
 }
 
-class BeautyPersonaApp extends StatefulWidget {
-  const BeautyPersonaApp({super.key});
+class LumiStudioApp extends StatefulWidget {
+  const LumiStudioApp({super.key});
 
   @override
-  State<BeautyPersonaApp> createState() => _BeautyPersonaAppState();
+  State<LumiStudioApp> createState() => _LumiStudioAppState();
 }
 
-class _BeautyPersonaAppState extends State<BeautyPersonaApp>
+class _LumiStudioAppState extends State<LumiStudioApp>
     with WidgetsBindingObserver {
   late final ApiClient _api;
   late final ArchetypeRepository _archetypes;

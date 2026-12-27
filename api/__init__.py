@@ -1,1 +1,1 @@
-# LumiStudio API package
+# Lumi Studio API package

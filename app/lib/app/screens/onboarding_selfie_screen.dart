@@ -456,7 +456,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     // Face presence guard. Reject obviously non-selfie inputs
     // (screenshot, hand, blank wall) before we burn a consent
     // prompt + upload bandwidth + Gemini credit. Mirrors the
-    // post-capture validation pattern from the prior lumistudio app.
+    // post-capture validation pattern from an earlier app.
     setState(() {
       _uploading = true;
       _errorMessage = null;

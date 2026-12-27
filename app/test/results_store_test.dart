@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/models/persona_result.dart';
-import 'package:beauty_persona/app/state/results_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/models/persona_result.dart';
+import 'package:lumi_studio/app/state/results_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Keeps quiz results the way the backend does, as long as it can be reached.

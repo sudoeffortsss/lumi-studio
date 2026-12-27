@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/screens/paywall_screen.dart';
-import 'package:beauty_persona/app/screens/try_on_selfie_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/screens/paywall_screen.dart';
+import 'package:lumi_studio/app/screens/try_on_selfie_screen.dart';
 
 import 'support.dart';
 

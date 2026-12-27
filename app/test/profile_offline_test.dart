@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:beauty_persona/app/data/api_client.dart';
-import 'package:beauty_persona/app/state/profile_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumi_studio/app/data/api_client.dart';
+import 'package:lumi_studio/app/state/profile_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Server extends ApiClient {
