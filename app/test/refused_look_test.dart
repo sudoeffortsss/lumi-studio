@@ -49,7 +49,7 @@ final _buy = find.text('Continue with 50 looks');
 final _failed = find.text("Couldn't create your look");
 
 void main() {
-  setUpAll(signInToDemo);
+  setUpAll(signIn);
 
   Future<void> openLook(WidgetTester tester, _Server server, [Shop? shop]) async {
     await pumpAppWithLook(

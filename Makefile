@@ -8,7 +8,7 @@
 #   A check that is never observed to fail is decoration. Every gate below was
 #   deliberately broken once and observed to fail before being committed.
 
-.PHONY: help demo demo-build check analyze test test-api test-db load-test static baseline preview lock
+.PHONY: help check analyze test test-api test-db load-test static baseline preview lock
 
 # Counted, not typed. The figure written here on 2026-09-15 was exact that day and
 # 8 lines stale the next. A number with nothing forcing it to keep up is a number
@@ -25,23 +25,6 @@ help:  ## show this list
 	@printf "\n  \033[2mRun one repository check on its own:\033[0m\n"
 	@printf "  \033[2m  python3 tools/repo_checks.py [assets|fonts|i18n|migrations|grants|secrets|deploy]\033[0m\n\n"
 
-# The browser demo. The three defines point every request at paths the demo
-# answers itself, so it needs no accounts and makes no outside requests. The rm
-# drops renderer files this build does not use, about half its size.
-DEMO_BASE ?= /
-DEMO_OUT := app/build/web
-
-demo-build:
-	@cd app && flutter build web --release --no-wasm-dry-run --no-web-resources-cdn \
-		-t lib/main_demo.dart --base-href $(DEMO_BASE) \
-		--dart-define=SUPABASE_URL=demo --dart-define=SUPABASE_ANON_KEY=demo --dart-define=API_BASE_URL=demo
-	@rm -f $(DEMO_OUT)/canvaskit/skwasm* $(DEMO_OUT)/canvaskit/wimp* \
-		$(DEMO_OUT)/canvaskit/*.symbols $(DEMO_OUT)/canvaskit/chromium/*.symbols
-
-demo: demo-build  ## run the app in your browser on sample data, at http://localhost:8080
-	@printf "\n\033[32mOpen http://localhost:8080\033[0m  (Ctrl-C stops it)\n"
-	@python3 -m http.server 8080 --bind 127.0.0.1 --directory $(DEMO_OUT) >/dev/null 2>&1
-
 check: static analyze test test-api  ## the gate. run this before saying you verified something
 	@printf "\n\033[32mOK\033[0m  all gates passed\n"
 	@printf "\033[33m!\033[0m   Coverage is narrow and you should know its shape.\n"
@@ -50,7 +33,7 @@ check: static analyze test test-api  ## the gate. run this before saying you ver
 	@printf "    sync and the webhook (F12); deleting an account (F14); what happens when\n"
 	@printf "    the database cannot be read; and the check at the start (F1).\n"
 	@printf "    In the app: the sign-in (F13), paying for a look, trying again, the photo\n"
-	@printf "    cache (F6), the quiz score, and the demo backend.\n"
+	@printf "    cache (F6), and the quiz score.\n"
 	@printf "    These tests imitate the database. \`make test-db\` tries the real rules.\n"
 	@printf "    Not covered: most other paths through $(API_PY_LINES) lines of Python,\n"
 	@printf "    and nearly all pages of the app.\n\n"

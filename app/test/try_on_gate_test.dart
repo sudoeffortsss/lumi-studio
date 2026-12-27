@@ -31,7 +31,7 @@ class _Server extends ApiClient {
 }
 
 void main() {
-  setUpAll(signInToDemo);
+  setUpAll(signIn);
 
   Future<void> openCamera(WidgetTester tester, {required bool isSlow}) async {
     await pumpAppWithLook(

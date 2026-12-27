@@ -4,33 +4,17 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:lumi_studio/app/services/selfie_uploader.dart';
-import 'package:lumi_studio/demo/demo_backend.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support.dart';
 
 /// Takes a photo and never answers.
-class _SilentStorage extends DemoBackend {
-  _SilentStorage() : super(newUser: false);
-
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      request.url.path.contains('/storage/')
-          ? Completer<http.StreamedResponse>().future
-          : super.send(request);
-}
+Future<http.Response> _silentStorage(http.Request request) =>
+    request.url.path.contains('/storage/')
+        ? Completer<http.Response>().future
+        : supabase(request);
 
 void main() {
-  setUpAll(() async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    SharedPreferences.setMockInitialValues({});
-    await Supabase.initialize(
-      url: 'demo',
-      anonKey: 'demo',
-      debug: false,
-      httpClient: _SilentStorage(),
-    );
-    await Supabase.instance.client.auth.signInAnonymously();
-  });
+  setUpAll(() => signIn(server: _silentStorage));
 
   testWidgets('an upload that nobody answers is given up after a minute',
       (tester) async {

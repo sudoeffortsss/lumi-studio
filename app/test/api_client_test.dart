@@ -6,7 +6,7 @@ import 'package:lumi_studio/app/data/api_client.dart';
 import 'support.dart';
 
 void main() {
-  setUpAll(signInToDemo);
+  setUpAll(signIn);
 
   testWidgets('a deletion that takes a while is not sent twice',
       (tester) async {

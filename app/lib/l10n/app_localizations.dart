@@ -242,12 +242,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load subscription options. Check your connection and try again.'**
   String get paywallLoadError;
 
-  /// Shown on the paywall and for 'Buy generation credits' when the build has no store connection, as in the browser demo.
-  ///
-  /// In en, this message translates to:
-  /// **'Purchases are turned off in this demo.'**
-  String get purchasesOff;
-
   /// Shown when RC returned offerings but no usable packages found. Primarily a dev-misconfig signal — Apple reviewer should never see this on a properly configured build.
   ///
   /// In en, this message translates to:

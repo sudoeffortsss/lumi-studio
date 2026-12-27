@@ -29,7 +29,7 @@ class _Server extends ApiClient {
 }
 
 void main() {
-  setUpAll(signInToDemo);
+  setUpAll(signIn);
 
   test('a second try is the same request, a new try-on is not', () async {
     final server = _Server(timeouts: 1);

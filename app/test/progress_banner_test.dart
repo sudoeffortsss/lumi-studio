@@ -24,7 +24,7 @@ class _Server extends ApiClient {
 }
 
 void main() {
-  setUpAll(signInToDemo);
+  setUpAll(signIn);
 
   testWidgets('a tap on "Creating your look" opens the look, once',
       (tester) async {

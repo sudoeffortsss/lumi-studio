@@ -81,22 +81,12 @@ dependencies:
   # TestFlight builds.
   in_app_review: ^2.0.11
 
-  # Used only by lib/demo, the browser demo. It replaces the camera, photo
-  # library, file system and share sheet through the same platform interfaces
-  # the plugins above are built on. All of them were already transitive.
-  camera_platform_interface: ^2.13.0
-  cross_file: ^0.3.5
-  file: ^7.0.1
-  flutter_web_plugins:
-    sdk: flutter
-  image_picker_platform_interface: ^2.11.1
-  path_provider_platform_interface: ^2.1.2
-  share_plus_platform_interface: ^5.0.2
-
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # A file system in memory, for the test of the photo cache.
+  file: ^7.0.1
 
 flutter:
   uses-material-design: true

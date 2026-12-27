@@ -125,9 +125,6 @@ class BottomPanel extends StatefulWidget {
   final double maxSize;
   final VoidCallback onTogglePeek;
 
-  /// False on a view-only look: there is no result to compare with.
-  final bool canCompare;
-
   /// True when there's *something* personalised to save or share —
   /// either a completed in-flight job for this look or a durable past
   /// generation handed in via [FullLookScreen.historicalItem]. False →
@@ -147,7 +144,6 @@ class BottomPanel extends StatefulWidget {
     required this.initSize,
     required this.maxSize,
     required this.onTogglePeek,
-    required this.canCompare,
     required this.canAct,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -237,7 +233,6 @@ class _BottomPanelState extends State<BottomPanel> {
                       minSize: widget.minSize,
                       maxSize: widget.maxSize,
                       onTogglePeek: widget.onTogglePeek,
-                      canCompare: widget.canCompare,
                       canAct: widget.canAct,
                       isFavorite: widget.isFavorite,
                       onToggleFavorite: widget.onToggleFavorite,
@@ -301,11 +296,10 @@ class _PanelHeader extends StatelessWidget {
   final double minSize;
   final double maxSize;
   final VoidCallback onTogglePeek;
-  final bool canCompare;
 
   /// Save / Share enabled when something personalised exists. Compare
-  /// is independent — it works against whatever Before photo is
-  /// available, unless the look is view-only.
+  /// is independent — it always works against whatever Before photo
+  /// is available.
   final bool canAct;
   final bool isFavorite;
   final VoidCallback onToggleFavorite;
@@ -315,7 +309,6 @@ class _PanelHeader extends StatelessWidget {
     required this.minSize,
     required this.maxSize,
     required this.onTogglePeek,
-    required this.canCompare,
     required this.canAct,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -418,7 +411,6 @@ class _PanelHeader extends StatelessWidget {
                       // Dark FullLook panel — bump pebble fill to
                       // stay legible against the gradient.
                       fillAlpha: 0.22,
-                      enabled: canCompare,
                       onTap: onTogglePeek,
                     ),
                     const SizedBox(width: AppSpace.xs),

@@ -26,7 +26,6 @@ import '../ui/tokens.dart';
 import '../ui/user_photo.dart';
 import 'main_shell.dart';
 import 'paywall_screen.dart';
-import 'try_on_selfie_screen.dart';
 import 'full_look/look_panel.dart';
 import 'full_look/photos.dart';
 
@@ -696,9 +695,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           ),
         ),
 
-        if (widget.look.viewOnlyNote case final note? when liveHist == null)
-          _ViewOnlyButton(note: note, sheetSize: _initSize),
-
         // Bottom sheet — slides up over the lower portion of the
         // photo. Save / Share / Compare live inside its top handle
         // row.
@@ -709,7 +705,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
           initSize: _initSize,
           maxSize: _maxSize,
           onTogglePeek: _togglePeeking,
-          canCompare: widget.look.viewOnlyNote == null || liveHist != null,
           // Save / Share are enabled when we have *something*
           // personalised to act on — either a complete in-flight job
           // for this look, or a durable historical entry. For browsing
@@ -833,66 +828,6 @@ class _FullLookLayoutState extends State<_FullLookLayout> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Shown on a look that can be opened but not tried on. Says why, and takes
-/// the user to the first look that can be. Sits on the photo, just above the
-/// resting position of the bottom sheet.
-class _ViewOnlyButton extends StatelessWidget {
-  const _ViewOnlyButton({required this.note, required this.sheetSize});
-
-  final String note;
-
-  /// Resting height of the bottom sheet, as a fraction of the screen.
-  final double sheetSize;
-
-  @override
-  Widget build(BuildContext context) {
-    final target = LookBundleScope.of(context).firstTryOn;
-    return Positioned(
-      left: AppSpace.lg,
-      right: AppSpace.lg,
-      bottom: MediaQuery.sizeOf(context).height * sheetSize + AppSpace.md,
-      child: Center(
-        child: Material(
-          color: brand.accentHi,
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            onTap: target == null
-                ? null
-                : () => TryOnSelfieScreen.open(context, templateId: target.id),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.lg,
-                vertical: AppSpace.sm,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      note,
-                      textAlign: TextAlign.center,
-                      style: AppText.labelStrong().copyWith(
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

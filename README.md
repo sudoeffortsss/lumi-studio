@@ -2,16 +2,9 @@
 
 Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyone who wants to see a look on their face before trying it.
 
-![Four screens: the gallery, the camera, the finished look, and the same face before](docs/images/demo.jpg)
+![Four screens: the gallery, the camera, the finished look, and the same face before](docs/images/screens.jpg)
 
-**[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, its database held 912 looks from 337 accounts.
-
-To run the same demo on your machine, at http://localhost:8080, you need Flutter 3.41.6 or newer:
-
-```bash
-brew install --cask flutter
-make demo
-```
+The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, its database held 912 looks from 337 accounts.
 
 I started in January 2026, in another repository. People who tried that version said it was hard to use, so in late April I started again, from the interface, and the history here begins there. The app closed at the end of September. The commits from December came later: I read the code again, fixed what I found, and got it ready to publish.
 
@@ -56,7 +49,7 @@ That last number is the problem the app did not solve. The survey that found it 
 
 | Folder | What it is |
 | --- | --- |
-| [`app/`](app/) | The Flutter app. The demo is `lib/main_demo.dart` and `lib/demo/`. |
+| [`app/`](app/) | The Flutter app. |
 | [`api/`](api/) | The FastAPI backend, built for Cloud Run: 28 endpoints, one file per area in `routes/`. |
 | [`supabase/`](supabase/) | The Postgres schema, as 33 migrations. The ones dated December 2026 never ran in production. |
 | [`docs/findings.md`](docs/findings.md) | 14 times an assumption turned out to be wrong, with the commits. |
@@ -66,7 +59,7 @@ The history was cleaned before publishing. Private notes, account ids, and all p
 
 ## Test it
 
-`make check` runs 7 repository checks, the Flutter analyzer, 86 Dart tests, and 119 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion.
+With Flutter 3.41.6 or newer installed, `make check` runs 7 repository checks, the Flutter analyzer, 81 Dart tests, and 119 API tests. The API tests cover repeated and overlapping generate requests, credit purchases, the subscription sync, and account deletion.
 
 `make test-db` needs a Postgres. It builds the database from its migrations and tries 76 rules, such as who may read which table. Then 40 accounts claim the same reward 20 times each, over 20 connections at once: 40 rewards, every time. Without the locks the same test has to fail, and it does. CI is set up to run all of this on every push.
 

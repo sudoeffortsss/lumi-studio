@@ -37,11 +37,6 @@ class LookBundle {
   final List<ApplicationStep> applicationSteps;
   final List<ProductPick> picks;
 
-  /// Set when this look can be opened but not tried on. The text says why and
-  /// is shown on the look page. Only the browser demo sets it, for looks that
-  /// have no saved result.
-  final String? viewOnlyNote;
-
   const LookBundle({
     required this.id,
     required this.archetypeId,
@@ -52,7 +47,6 @@ class LookBundle {
     required this.palette,
     this.applicationSteps = const [],
     required this.picks,
-    this.viewOnlyNote,
   });
 
   LookBundle copyWith({
@@ -64,7 +58,6 @@ class LookBundle {
     List<PaletteSwatch>? palette,
     List<ApplicationStep>? applicationSteps,
     List<ProductPick>? picks,
-    String? viewOnlyNote,
   }) => LookBundle(
     id: id,
     archetypeId: archetypeId ?? this.archetypeId,
@@ -75,7 +68,6 @@ class LookBundle {
     palette: palette ?? this.palette,
     applicationSteps: applicationSteps ?? this.applicationSteps,
     picks: picks ?? this.picks,
-    viewOnlyNote: viewOnlyNote ?? this.viewOnlyNote,
   );
 
   factory LookBundle.fromJson(Map<String, dynamic> json) => LookBundle(
@@ -94,7 +86,6 @@ class LookBundle {
     picks: (json['picks'] as List? ?? const [])
         .map((e) => ProductPick.fromJson(e as Map<String, dynamic>))
         .toList(),
-    viewOnlyNote: json['view_only_note'] as String?,
   );
 }
 

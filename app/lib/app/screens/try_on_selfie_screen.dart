@@ -100,13 +100,6 @@ class TryOnSelfieScreen extends StatefulWidget {
     BuildContext context, {
     required String templateId,
   }) async {
-    // A view-only look has no try-on. Show the look itself instead.
-    final look = LookBundleScope.of(context).bundle(templateId);
-    if (look?.viewOnlyNote != null) {
-      await Navigator.of(context).push(FullLookScreen.route(templateId));
-      return;
-    }
-
     // Atomic-purchase-flow guard (2026-05-18). If a PAYG floating
     // window OR PaywallScreen is open right now, the user is mid-
     // purchase. Silently ignore the tap — see EntitlementStore.

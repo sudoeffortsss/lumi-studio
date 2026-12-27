@@ -138,7 +138,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
       if (fresh == null) return;
       final primary = LookBundleScope.of(
         context,
-      ).tryOnBundleFor(fresh.archetypeId);
+      ).primaryBundleFor(fresh.archetypeId);
       if (primary == null) return;
       GenerationsScope.of(context).prefetchProductsForTemplate(primary.id);
     });
@@ -549,7 +549,7 @@ class _OnboardingSelfieScreenState extends State<OnboardingSelfieScreen>
     final fresh = widget.freshResult;
     if (fresh != null) {
       final repo = LookBundleScope.of(context);
-      final primary = repo.tryOnBundleFor(fresh.archetypeId);
+      final primary = repo.primaryBundleFor(fresh.archetypeId);
       if (primary == null) {
         // Library wasn't seeded / refreshed in time. Surface the
         // failure here and bail to MainShell so the user isn't stuck

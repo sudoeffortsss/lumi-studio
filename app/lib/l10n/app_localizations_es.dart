@@ -92,9 +92,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se pudieron cargar las opciones de suscripción. Revisa tu conexión e inténtalo de nuevo.';
 
   @override
-  String get purchasesOff => 'Las compras están desactivadas en esta demo.';
-
-  @override
   String get paywallNoProductsError =>
       'No hay productos de suscripción disponibles. Asegúrate de que tus productos estén configurados en App Store Connect Y vinculados a una Oferta en RevenueCat.';
 

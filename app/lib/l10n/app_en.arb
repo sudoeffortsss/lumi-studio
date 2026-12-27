@@ -139,10 +139,6 @@
     "description": "Shown in place of the tier list when RevenueCat fails to return offerings (timeout or error)."
   },
 
-  "purchasesOff": "Purchases are turned off in this demo.",
-  "@purchasesOff": {
-    "description": "Shown on the paywall and for 'Buy generation credits' when the build has no store connection, as in the browser demo."
-  },
 
   "paywallNoProductsError": "No subscription products available. Make sure your products are configured in App Store Connect AND attached to an Offering in RevenueCat.",
   "@paywallNoProductsError": {
