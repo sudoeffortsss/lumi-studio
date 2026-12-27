@@ -6,9 +6,11 @@ Lumi Studio is an iOS app that shows a makeup look on your own selfie, for anyon
 
 **[Open the demo in your browser](https://sudoeffortsss.github.io/lumi-studio/)**. It is the Flutter code in this repository, running on sample data. The faces are AI-generated. The app was on the App Store until September 30, 2026. When the service behind it stopped, its database held 912 looks from 337 accounts.
 
+To run the same demo on your machine, at http://localhost:8080, you need Flutter 3.41.6 or newer:
+
 ```bash
-brew install --cask flutter   # 3.41.6 or newer
-make demo                     # the same demo on your machine, at http://localhost:8080
+brew install --cask flutter
+make demo
 ```
 
 ## What went wrong
