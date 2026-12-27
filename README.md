@@ -13,6 +13,8 @@ brew install --cask flutter
 make demo
 ```
 
+I started in January 2026, in another repository. People who tried that version said it was hard to use, so in late April I started again, from the interface, and the history here begins there. The app closed at the end of September. The commits from December came later: I read the code again, fixed what I found, and got it ready to publish.
+
 ## What went wrong
 
 Five problems from building and running the app, and what the code does now. The month says when each was fixed. The service had stopped by December, so those fixes never ran in production. The app had no paying customers, so the purchase code was only ever exercised with test purchases.
